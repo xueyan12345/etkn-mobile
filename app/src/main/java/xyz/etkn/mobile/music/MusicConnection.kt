@@ -914,8 +914,21 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                                  * 现在卡片改成了「状态自愈」（服务不在就补拉），
                                  * 不再依赖这个窗口 —— 所以缩回 150ms，
                                  * 既够系统记下「刚播过」，人耳也基本察觉不到。
+                                 *
+                                 * ## 再缩到 50ms（#223）
+                                 *
+                                 * 用户问「150毫秒还能缩成50吗或者20啥的」。
+                                 *
+                                 * 真正决定卡片出不出现的是**这一刻有没有进入 PLAYING**，
+                                 * 系统在 `Player.isPlaying` 变 true 时就记下状态，
+                                 * 不需要在这上面「停留」多久。150→50 只是把音量静音的
+                                 * 听觉窗口再压短，对卡片没有影响。
+                                 *
+                                 * 风险与兜底：万一某些机型回收太快没吃到 PLAYING，
+                                 * 现象是「这次没出现」——但状态自愈逻辑会在下次打开时补上，
+                                 * 不会变成「一次有一次没有」。实测如有异常就退回 150。
                                  */
-                                kotlinx.coroutines.delay(150L)
+                                kotlinx.coroutines.delay(50L)
                                 /**
                                  * 暂停前三重判断，防「用户点了播放被我们停掉」（#184）。
                                  * 规则同 `allowWakeAgain()` 里那段，注释见那里。
@@ -929,7 +942,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                                  * 取 2000ms：既容得下自己的 1200ms，又能识别「用户真的在听」。
                                  */
                                 /** 窗口缩到 150ms 后，阈值同步收到 800ms（容差仍然充足）。 */
-                                val cancelled = wakePauseCancelled || userTouchedPlayback || advanced > 800L
+                                val cancelled = wakePauseCancelled || userTouchedPlayback || advanced > 300L
                                 if (cancelled) {
                                     android.util.Log.i(
                                         "ETKN-Music",
@@ -1934,9 +1947,9 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     wakeStartedAt = System.currentTimeMillis()
                     wakePauseCancelled = false
                     p.play()
-                    /** 窗口拉到 1200ms，理由见 restore 分支里那段（#189）。 */
-                    /** 150ms，理由同 restore 分支（#194：轻播窗口能被用户看见）。 */
-                    kotlinx.coroutines.delay(150L)
+                    /** 窗口拉长历史见 restore 分支（#189 的 1200ms → #194 的 150ms）。 */
+                    /** 50ms，理由同 restore 分支（#223：卡片只看是否进过 PLAYING，不看停留多久）。 */
+                    kotlinx.coroutines.delay(50L)
                     /**
                      * 暂停前做**三重判断**，任何一条成立就不暂停：
                      *
@@ -1951,7 +1964,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                      */
                     val advanced = p.currentPosition - posBefore
                     /** 阈值 2000ms，理由同 restore 分支（要容下自己 1200ms 的静音播放）。 */
-                    val someoneElse = wakePauseCancelled || userTouchedPlayback || advanced > 800L
+                    val someoneElse = wakePauseCancelled || userTouchedPlayback || advanced > 300L
                     if (someoneElse) {
                         android.util.Log.i(
                             "ETKN-Music",
