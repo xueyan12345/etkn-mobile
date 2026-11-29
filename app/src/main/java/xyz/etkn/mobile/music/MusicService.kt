@@ -106,9 +106,18 @@ class MusicService : MediaSessionService() {
         super.onCreate()
 
         val graph = applicationContext.graph
+        /**
+         * 用户口径（#224）**点系统播放卡片直达音乐播放页**。
+         *
+         * 原来的 Intent 只带 `MainActivity`，点卡片就落在首页。
+         * 这里补上 `EXTRA_PAGE = now_playing`，MainActivity → MainShell 会把它
+         * 翻译成 `OpenRequest.NowPlaying` 并跳 `NowPlayingRoute`。
+         */
         val open = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_PAGE, MainActivity.PAGE_NOW_PLAYING),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         /** 通知栏封面走图片客户端（令牌只发给 ETKN 同源）。 */

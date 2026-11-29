@@ -150,6 +150,8 @@ fun MainShell(session: ActiveSession) {
                 is OpenRequest.Title -> nav.to(DetailRoute(request.itemId))
                 OpenRequest.Search -> nav.top(TopLevel.Search)
                 OpenRequest.Downloads -> nav.to(DownloadsRoute)
+                /** 系统播放卡片（#224）：直达音乐播放页。 */
+                OpenRequest.NowPlaying -> nav.to(NowPlayingRoute)
             }
         }
     }

@@ -194,6 +194,8 @@ class MainActivity : ComponentActivity() {
         val request = intent.getStringExtra(EXTRA_ITEM)?.let(OpenRequest::Title) ?: when (intent.getStringExtra(EXTRA_PAGE)) {
             PAGE_SEARCH -> OpenRequest.Search
             PAGE_DOWNLOADS -> OpenRequest.Downloads
+            /** 系统播放卡片点进来（#224）：直达音乐播放页，不落在首页。 */
+            PAGE_NOW_PLAYING -> OpenRequest.NowPlaying
             else -> null
         }
         request?.let(graph.openRequests::tryEmit)
@@ -204,6 +206,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_PAGE = "xyz.etkn.mobile.PAGE"
         const val PAGE_SEARCH = "search"
         const val PAGE_DOWNLOADS = "downloads"
+        const val PAGE_NOW_PLAYING = "now_playing"
     }
 }
 

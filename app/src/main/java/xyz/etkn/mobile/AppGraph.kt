@@ -41,6 +41,20 @@ sealed interface OpenRequest {
     data class Title(val itemId: String) : OpenRequest
     data object Search : OpenRequest
     data object Downloads : OpenRequest
+
+    /**
+     * 用户口径（2026-11-29，#224）**点系统播放卡片要直达音乐播放页**。
+     *
+     * 用户原话：
+     * 「点击这个系统播放音乐的卡片，现在只是打app没有打开具体的音乐定位界面，
+     *   我想让他直接打开音乐播放的界面，带封面和歌词的那个播放界面」
+     *
+     * 之前的 `setSessionActivity(PendingIntent)` 只指向 `MainActivity`，
+     * 不带任何附加信息，所以点卡片 = 打开 App 首页。
+     * 现在加这一个类型，由 MusicService 的 PendingIntent 带上 `PAGE_NOW_PLAYING`，
+     * MainShell 收到后直接 `nav.to(NowPlayingRoute)`。
+     */
+    data object NowPlaying : OpenRequest
 }
 
 class AppGraph(val app: Application) {
