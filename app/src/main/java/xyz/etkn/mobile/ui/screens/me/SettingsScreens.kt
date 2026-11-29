@@ -272,6 +272,16 @@ fun SettingsScreen(page: SettingsPage) {
                             ChoiceRow("默认倍速", listOf(1f, 1.25f, 1.5f, 2f), settings.defaultSpeed, { "${it}×" }) { scope.launch { graph.settings.setDefaultSpeed(it) } }
                             SwitchRow("自动播放下一集", settings.autoPlayNext) { scope.launch { graph.settings.setAutoPlayNext(it) } }
                             SwitchRow("后台播放", settings.backgroundPlay) { scope.launch { graph.settings.setBackgroundPlay(it) } }
+                            /**
+                             * 2026-11-29（#246）**「车载歌词」开关**。
+                             *
+                             * 用户原话：「箭头音乐也是……用CarLife投上去播放，它就显示」
+                             *
+                             * 主流音乐 App 的惯例：连接车机时是否把歌词传给车机，
+                             * 默认关闭（行车安全）。箭头音乐能显示就是因为开了它。
+                             * 这里给同一个开关，默认开。
+                             */
+                            SwitchRow("车载歌词", settings.carLyrics) { scope.launch { graph.settings.setCarLyrics(it) } }
                         }
                         /**
                          * 用户口径（2026-11-29 #237）**「默认音轨 / 默认字幕」整块删掉**。

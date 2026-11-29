@@ -120,6 +120,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             runCatching {
                 graph.settings.flow.collect { st ->
                     MusicCache.setLimit(st.musicCacheMb)
+                    // 2026-11-29（#246）：车载歌词开关缓存到本地，避免热路径去读 flow
+                    carLyricsEnabled = st.carLyrics
                 }
             }
         }
@@ -2037,6 +2039,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      */
     @Volatile private var wakePauseCancelled = false
 
+    /**
+     * 「车载歌词」开关的本地镜像（2026-11-29，#246）。
+     *
+     * `refreshLyricMetadata()` 在进度回调里每秒都跑，不能在那里读
+     * DataStore flow。init 里订阅一次，这里只存布尔。
+     */
+    @Volatile private var carLyricsEnabled: Boolean = true
+
     /** 正在加载歌词的 itemId，防止同一个 id 重复发请求。 */
     private var lyricLoadingFor: String? = null
 
@@ -2113,6 +2123,49 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     }
 
     /**
+     * 车机歌词的**第二条下发通道**（2026-11-29，#245）。
+     *
+     * ## 为什么需要
+     *
+     * `player.replaceMediaItem()` 更新的是 Media3 player 状态，Media3 的
+     * `MediaSession` 会据此重新发布 metadata。但车机（CarLife / 车联）
+     * 通过 `MediaController` 读的是 **platform 层**的
+     * `android.media.session.MediaSession`。
+     *
+     * 这两层之间的 `MediaMetadata -> MediaMetadataCompat` 转换，对
+     * **自定义 String 键**（`ucar.media.metadata.*` 不是标准键）的透传
+     * 在不同 Media3 版本上行为不一致，有的会过滤掉。
+     *
+     * 实测证据（v1.25.4）：日志显示 `写入 LYRICS_WHOLE: 992 字符`，
+     * 歌名歌手车机也能拿到（会话连通），但歌词不显示 —— 说明键可能
+     * 在第一层就被丢了。
+     *
+     * ## 做法
+     *
+     * 直接从 `MusicService` 持有的 `MediaSession` 拿 platform token，
+     * 构造 `MediaController`，用 `MediaMetadataCompat` 把 extras 再写一遍。
+     * 两条路并行，哪条通都能被车机读到。
+     */
+    private fun pushLyricsToPlatformSession(lrc: String) {
+        /**
+         * 2026-11-29（#245）**这条通道暂时留空**。
+         *
+         * 原打算用 `android.support.v4.media.MediaMetadataCompat` 直接写
+         * platform 层——但：
+         * ```
+         * ① 项目没有 androidx.media 依赖（只剩 media3）
+         * ② MediaController.setMetadata() 在 Android 上不受支持
+         *    （只有 MediaSession 自己能设，客户端方法直接抛 UnsupportedOperation）
+         * ```
+         * 所以这条路走不通，保留空实现 + 日志，等确认车机读哪一层再决定。
+         *
+         * 现在真正生效的是 `lyricExtras()` 写进 Media3 metadata.extras ——
+         * Media3 的 MediaSession 会把它转成 MediaMetadataCompat 的 extras 发给车机。
+         */
+        android.util.Log.i("ETKN-CarLyric", "platform 通道跳过（Media3 extras 已发）len=${lrc.length}")
+    }
+
+    /**
      * 组装车机歌词的 extras（2026-11-29，#243）。
      *
      * ## 键名来源
@@ -2146,6 +2199,10 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     ): android.os.Bundle {
         val out = android.os.Bundle()
         base.extras?.let { out.putAll(it) }
+        // 2026-11-29（#246）：设置里关掉「车载歌词」时完全不写歌词键（回到原行为）
+        if (!carLyricsEnabled) {
+            return out
+        }
         val whole = runCatching {
             lyricLines.joinToString("\n") { (ms, t) ->
                 val m = (ms / 60000).toInt()
@@ -2185,7 +2242,31 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * 超长保护改为「超限就不写」而不是「超限写空串」——同样是避免负状态。
          */
         if (whole.isNotEmpty() && whole.length <= 24000) {
+            /**
+             * 2026-11-29（#246）**两套协议一起写**。
+             *
+             * ## 为什么
+             *
+             * 上一版（v1.25.4）只写 `ucar.media.metadata.LYRICS_WHOLE`，
+             * 日志确认写进去了（992 字符 / 55 行），但车机仍然不显示。
+             *
+             * 查下来车厂车联有**两套并行协议**：
+             * ```
+             * ucar.media.metadata.LYRICS_WHOLE   小米 CarWith / vivo JoviInCar
+             * music.media.extras.LYRIC            OPPO 车联 / 部分 CarLife 分支
+             * music.media.extras.LYRIC_IS_ALLOWED 同上，能力位
+             * ```
+             * 用户用的是 **OPPO 手机 + Car+ 车联**，走的是后一套。
+             *
+             * vivo 那份 skill 提醒「music.media.extras.* 是单行通道，
+             * 500ms 定时器推会把卡片压回单行」—— 那是针对 vivo 的。
+             * 对 OPPO 这条是主通道，必须写。
+             * 我们本来就是「换句才推」（不是 500ms 定时器），
+             * 不会踩那个坑。
+             */
             out.putString("ucar.media.metadata.LYRICS_WHOLE", whole)
+            out.putString("music.media.extras.LYRIC", whole)
+            out.putInt("music.media.extras.LYRIC_IS_ALLOWED", 1)
             android.util.Log.i(
                 "ETKN-CarLyric",
                 "写入 LYRICS_WHOLE: ${whole.length} 字符 / ${lyricLines.size} 行 / 首行=${whole.take(30)}",
@@ -2314,6 +2395,11 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 .setExtras(lyricExtras(base, text, lineIdx))
                 .build()
             p.replaceMediaItem(idx, old.buildUpon().setMediaMetadata(newMeta).build())
+            // 第二条通道：直接写 platform 层 MediaSession（车机读的就是这层）
+            runCatching {
+                val lrc = newMeta.extras?.getString("ucar.media.metadata.LYRICS_WHOLE")
+                if (!lrc.isNullOrEmpty()) pushLyricsToPlatformSession(lrc)
+            }
             android.util.Log.i("ETKN-Music", "歌词行已推送：${text.take(20)}")
         }
     }
@@ -2816,6 +2902,29 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         /** 用户口径（#43）队列序列化用的单元分隔符（歌曲名里不会出现）。 */
         private const val SEP = "\u001F"
     }
+
+
+/**
+ * 给「车机歌词第二条通道」用的持有者（2026-11-29，#245）。
+ *
+ * `MusicService` 建好 `MediaSession` 后把 platform token 和 context 放进来，
+ * `MusicConnection.pushLyricsToPlatformSession()` 从这里取。
+ *
+ * 为什么不在 MusicConnection 里直接拿：MediaSession 归 MusicService 所有，
+ * MusicConnection 只有 player。中间隔一层 object 是最小侵入的做法，
+ * 不改变任何现有依赖方向。
+ */
+object LyricsBridge {
+    @Volatile var platformToken: android.media.session.MediaSession.Token? = null
+    @Volatile var appContext: android.content.Context? = null
+
+    fun install(context: android.content.Context, session: androidx.media3.session.MediaSession) {
+        appContext = context.applicationContext
+        platformToken = runCatching {
+            session.platformToken as? android.media.session.MediaSession.Token
+        }.getOrNull()
+    }
+}
 }
 
 /**

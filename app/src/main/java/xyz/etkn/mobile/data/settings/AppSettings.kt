@@ -192,6 +192,20 @@ data class Settings(
     val ingestNotices: Boolean = true,
     /** Keep the sound of a video going when the app goes to the background. */
     val backgroundPlay: Boolean = false,
+    /**
+     * 2026-11-29（#246）**车载歌词开关**。
+     *
+     * 用户原话：「箭头音乐也是之前我安装手机音安装箭头音乐，然后用CarLife
+     * 投上去播放，它就显示」
+     *
+     * 查到的行业惯例：主流音乐 App 都有「车载歌词显示」这个开关，
+     * 而且**默认关闭**（行车安全考虑）。箭头音乐能显示是因为用户在
+     * 它的设置里打开了这个开关。
+     *
+     * 默认 true —— 用户既然明确要这个功能，开箱即用比藏在设置里好。
+     * 关掉时完全不往 metadata 里写歌词键，回到原行为。
+     */
+    val carLyrics: Boolean = true,
 )
 
 /**
@@ -320,6 +334,7 @@ class AppSettings(private val context: Context) {
         val navPosition = stringPreferencesKey("nav_position")
         val ingestNotices = booleanPreferencesKey("ingest_notices")
         val backgroundPlay = booleanPreferencesKey("background_play")
+        val carLyrics = booleanPreferencesKey("car_lyrics")
     }
 
     val flow: Flow<Settings> = context.settingsDataStore.data.map { it.toSettings() }
@@ -368,6 +383,7 @@ class AppSettings(private val context: Context) {
         navPosition = enumOr(this[Keys.navPosition], NavPosition.Side),
         ingestNotices = this[Keys.ingestNotices] ?: true,
         backgroundPlay = this[Keys.backgroundPlay] ?: false,
+        carLyrics = this[Keys.carLyrics] ?: true,
     )
 
     suspend fun setTheme(mode: ThemeMode) = context.settingsDataStore.edit { it[Keys.theme] = mode.name }
@@ -378,6 +394,7 @@ class AppSettings(private val context: Context) {
     suspend fun setSkipMode(value: SkipMode) = context.settingsDataStore.edit { it[Keys.skip] = value.name }
     suspend fun setAutoPlayNext(value: Boolean) = context.settingsDataStore.edit { it[Keys.autoNext] = value }
     suspend fun setDefaultSpeed(value: Float) = context.settingsDataStore.edit { it[Keys.speed] = value }
+    suspend fun setCarLyrics(value: Boolean) = context.settingsDataStore.edit { it[Keys.carLyrics] = value }
 
     suspend fun setTabs(value: Set<String>?) = context.settingsDataStore.edit { if (value == null) it.remove(Keys.tabs) else it[Keys.tabs] = value }
     suspend fun setNavPosition(value: NavPosition) = context.settingsDataStore.edit { it[Keys.navPosition] = value.name }

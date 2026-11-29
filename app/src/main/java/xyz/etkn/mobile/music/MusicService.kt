@@ -382,7 +382,11 @@ class MusicService : MediaSessionService() {
             })
             .build()
         /** 用户口径 #77：交给 WifiExitGuard 在退出前释放，卡片才会立刻消失。 */
-        session?.let { MusicSessionHolder.attach(it) }
+        session?.let {
+            MusicSessionHolder.attach(it)
+            // 2026-11-29（#245）：把 platform token 交给车机歌词的第二条通道
+            LyricsBridge.install(this, it)
+        }
 
         /**
          * 用户口径（2026-11-28，#200）**蓝牙耳机唤醒又坏了，这是回归 bug**。
