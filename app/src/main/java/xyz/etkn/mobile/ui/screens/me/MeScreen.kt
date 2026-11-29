@@ -187,7 +187,7 @@ fun MeScreen() {
                 IosGroupTitle("收藏", first = true)
                 IosGroup {
                     Entry(Icons.Rounded.Favorite, "我的收藏") { nav.to(FavoritesRoute) }
-                    Entry(Icons.Rounded.Download, "下载") { nav.to(DownloadsRoute) }
+                    Entry(Icons.Rounded.Download, "下载管理") { nav.to(DownloadsRoute) }
                     // 用户口径（2026-11-23）：这一项删掉 —— 切号/加号全部走
                     // 「长按底栏我的」弹出的浮层（见 Dock.kt）。
                 }
@@ -197,7 +197,7 @@ fun MeScreen() {
             Column {
                 IosGroupTitle("设置")
                 IosGroup {
-                Entry(Icons.Rounded.Palette, "外观") { nav.to(SettingsRoute(SettingsPage.Appearance.name)) }
+                Entry(Icons.Rounded.Palette, "主题显示") { nav.to(SettingsRoute(SettingsPage.Appearance.name)) }
                 /**
                  * 用户口径（2026-11-27）**「媒体库设置」入口**（外观和播放之间）。
                  *
@@ -216,11 +216,11 @@ fun MeScreen() {
                  * 而 `collectAsStateWithLifecycle()` 会订阅会话状态，
                  * 留着就是徒增重组，一并删掉。
                  */
-                Entry(Icons.Rounded.VideoLibrary, "媒体库") {
+                Entry(Icons.Rounded.VideoLibrary, "媒体库配置") {
                     nav.to(SettingsRoute(SettingsPage.MediaLibrary.name))
                 }
-                Entry(Icons.Rounded.PlayCircle, "播放") { nav.to(SettingsRoute(SettingsPage.Playback.name)) }
-                Entry(Icons.Rounded.ChatBubble, "弹幕") { nav.to(SettingsRoute(SettingsPage.Danmaku.name)) }
+                Entry(Icons.Rounded.PlayCircle, "播放设置") { nav.to(SettingsRoute(SettingsPage.Playback.name)) }
+                Entry(Icons.Rounded.ChatBubble, "弹幕设置") { nav.to(SettingsRoute(SettingsPage.Danmaku.name)) }
                 /**
                  * 2026-11-29（#236/#238）**「检查更新」+「播放器日志」收进「关于」**。
                  *
@@ -235,7 +235,7 @@ fun MeScreen() {
                  *   · 播放器日志    → 播放页最后一张卡（见 SettingsScreens.kt Playback 分支）
                  *   · 弹幕          → 保持独立入口，位置不变
                  */
-                    Entry(Icons.Rounded.Info, "关于") {
+                    Entry(Icons.Rounded.Info, "关于软件") {
                         nav.to(SettingsRoute(SettingsPage.Update.name))
                     }
                 }

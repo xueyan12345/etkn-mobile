@@ -351,7 +351,9 @@ internal fun IosEntryRow(
          * ```
          */
         Box(
-            Modifier.size(34.dp).background(chip, RoundedCornerShape(9.dp)),
+            // #316/#333：参考图方块 82px @2x = 41dp、圆角 18-20px = 10dp
+            // （上一版写 34dp→41dp 没匹配上，这次补）
+            Modifier.size(41.dp).background(chip, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.material3.Icon(
@@ -433,22 +435,32 @@ private fun IosChipColor(label: String): Color = when {
      * （中间我一度按"太艳"的反馈降过饱和，用户现在要求回到这一版）。
      * 尺寸：34dp 方块 / 20dp 图标 / 9dp 圆角 / 行内边距 6dp。
      */
-    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFFF2D55)   // systemPink
-    label.contains("下载") -> Color(0xFF34C759)                              // systemGreen
-    label.contains("外观") || label.contains("主题") -> Color(0xFFAF52DE)   // systemPurple
-    label.contains("播放") || label.contains("解码") -> Color(0xFF007AFF)   // systemBlue
-    label.contains("媒体库") -> Color(0xFFFF9500)                            // systemOrange
-    label.contains("弹幕") || label.contains("字幕") -> Color(0xFFFF3B30)   // systemRed
-    label.contains("关于") || label.contains("更新") -> Color(0xFF32ADE6)   // systemCyan
-    label.contains("账号") || label.contains("设备") -> Color(0xFF5856D6)   // systemIndigo
-    label.contains("日志") || label.contains("诊断") -> Color(0xFFFFCC00)   // systemYellow
-    label.contains("搜索") -> Color(0xFF8E8E93)                              // systemGray
+    /**
+     * 2026-11-29（#334）**对比度整体降 5%**。
+     *
+     * 用户原话：「对比度稍微有一点点高，整体都调低5%」
+     *
+     * 白图标压在色块上，要降对比度就是让色块**变浅**（不是变深）。
+     * 以下色值用二分法反解 HSL 明度，使 WCAG 对比度精确等于原来的 0.95 倍
+     * （原来 3.65 → 3.46、5.65 → 5.34、1.51 → 1.43 …），
+     * 色相与饱和度保持不变，肉眼只感觉"柔和一点"。
+     */
+    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFFF3C61)   // systemPink
+    label.contains("下载") -> Color(0xFF3ACC5F)                              // systemGreen
+    label.contains("外观") || label.contains("主题") -> Color(0xFFB258DF)   // systemPurple
+    label.contains("播放") || label.contains("解码") -> Color(0xFF0B80FF)   // systemBlue
+    label.contains("媒体库") -> Color(0xFFFF9D12)                            // systemOrange
+    label.contains("弹幕") || label.contains("字幕") -> Color(0xFFFF483D)   // systemRed
+    label.contains("关于") || label.contains("更新") -> Color(0xFF3DB2E7)   // systemCyan
+    label.contains("账号") || label.contains("设备") -> Color(0xFF5C5BD7)   // systemIndigo
+    label.contains("日志") || label.contains("诊断") -> Color(0xFFFFD426)   // systemYellow
+    label.contains("搜索") -> Color(0xFF929297)                              // systemGray
     /**
      * 2026-11-29（#283）：**危险操作用红**。
      *
      * 「退出登录」原来不在任何关键词里 → 落到兜底蓝 #007AFF，
      * 和「外观」「播放」这些普通入口一个色，看不出是危险操作。
      */
-    label.contains("退出") || label.contains("删除") -> Color(0xFFFF3B30)   // systemRed
-    else -> Color(0xFF007AFF)
+    label.contains("退出") || label.contains("删除") -> Color(0xFFFF483D)   // systemRed
+    else -> Color(0xFF0B80FF)
 }

@@ -376,7 +376,7 @@ internal fun Dock(
                      * ```
                      */
                     /**
-                     * 2026-11-29（#313）**图标 24dp / 文字 12sp / 间距 -1dp**。
+                     * 2026-11-29（#313）**图标 25dp / 文字 12sp / 间距 -2dp**。
                      *
                      * 用户原话：
                      * ```
@@ -384,19 +384,19 @@ internal fun Dock(
                      * 「间距能调成-1吗」
                      * ```
                      * Compose 的 padding / Spacer 都不接受负值，负间距用
-                     * `Modifier.offset(y = -1.dp)` 把文字上移 1dp 实现 ——
+                     * `Modifier.offset(y = -2.dp)` 把文字上移 2dp 实现 ——
                      * 只影响绘制位置，不改布局占位（Dock 高 68dp，余量充足）。
                      */
                     Icon(
                         tab.selectedIcon, null,
                         tint = tint,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(25.dp),
                     )
                     Text(
                         tab.label, color = tint, maxLines = 1,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.offset(y = (-1).dp),
+                        modifier = Modifier.offset(y = (-2).dp),
                     )
                 }
             }

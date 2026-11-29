@@ -100,16 +100,16 @@ import xyz.etkn.mobile.ui.components.GlassDialog
 import androidx.compose.ui.text.style.TextAlign
 
 enum class SettingsPage(val title: String) {
-    Appearance("外观"),
+    Appearance("主题显示"),
     /**
      * 用户口径（2026-11-27）**新增「媒体库设置」板块**，位置在外观和播放之间。
      *
      * 从「外观」搬过来：首页推荐、隐藏媒体库（都按账号独立）。
      * 从「播放」搬过来：最新列表隐藏已观看（服务端存）、入库与获取通知（本地存）。
      */
-    MediaLibrary("媒体库"),
-    Playback("播放"),
-    Danmaku("弹幕"),
+    MediaLibrary("媒体库配置"),
+    Playback("播放设置"),
+    Danmaku("弹幕设置"),
     /**
      * 2026-11-29（#236）**「检查更新」改成「关于」页**。
      *
@@ -122,7 +122,7 @@ enum class SettingsPage(val title: String) {
      * 枚举项名称保持 `Update` 不变 —— 路由/持久化/深链可能引用这个 name，
      * 改名会影响已有调用方；只把显示标题改成「关于」。
      */
-    Update("关于"),
+    Update("关于软件"),
 }
 
 @Composable
@@ -337,12 +337,30 @@ fun SettingsScreen(page: SettingsPage) {
                          * 万一别处（详情页/播放器）还在读，删函数会编译不过。
                          * 播放器里选音轨/字幕的能力本身也完全不受影响。
                          */
-                        // ── 卡 3：缓存 ──
-                        IosGroupTitle("缓存")
-                        IosGroup {
-                            // 用户口径（2026-11-23）：照参考图的缓存设置六项
-                            CacheSettings(settings)
-                        }
+                        /**
+                         * ── 卡 3/4：缓存（2026-11-29 #337 拆成视频/音乐两块）──
+                         *
+                         * 用户原话：
+                         * ```
+                         * 「我的设置里面播放的设置页，想把缓存那块给它分开，
+                         *   现在的效果很不好。你给它分开，一个是视频缓存，一个是音乐缓存分个类」
+                         * ```
+                         *
+                         * 原来视频六项和音乐一项混在同一张卡里，只靠一条细线 + 一行小标题分隔，
+                         * 视觉上仍是"一坨"，而且「音乐缓存」四个字夹在中间，分不清是标题还是设置项。
+                         *
+                         * 现在拆成两张独立白卡、两个分组标题：
+                         * ```
+                         * 视频缓存：预加载项 / 内存缓存 / 缓存时长 / 磁盘缓存 / 播完清空 / 清空磁盘缓存
+                         * 音乐缓存：音乐缓存大小 / 清空音乐缓存
+                         * ```
+                         * 函数仍是一个（`CacheSettings`），内部按顺序输出两块的业务行；
+                         * 卡片边界由调用处的两个 `IosGroup` 切开。
+                         */
+                        IosGroupTitle("视频缓存")
+                        IosGroup { CacheSettings(settings, part = CachePart.Video) }
+                        IosGroupTitle("音乐缓存")
+                        IosGroup { CacheSettings(settings, part = CachePart.Music) }
                     }
                     SettingsPage.Danmaku -> IosGroup { DanmakuControls(settings.danmaku) { scope.launch { graph.settings.setDanmaku(it) } } }
                     SettingsPage.Update -> AboutSettings(settings) { exportingLog = true }
@@ -555,8 +573,17 @@ private fun SliderRow(
  *  · 播放结束后自动清空磁盘缓存  开关
  *  · 清空磁盘缓存              按钮 + 当前占用
  */
+/**
+ * 缓存设置分两块输出（2026-11-29 #337）。
+ *
+ * `part = Video` 只渲染视频缓存的行，`part = Music` 只渲染音乐缓存的行。
+ * 同一个 composable 被调用两次、分别包在两张 `IosGroup` 里，
+ * 这样业务逻辑不用重复写，卡片边界却真的分开了。
+ */
+internal enum class CachePart { Video, Music }
+
 @Composable
-private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings) {
+private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part: CachePart) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val graph = context.graph
@@ -577,6 +604,7 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings) {
      * 而这里还在读 PlaybackCache.diskUsage() —— 那是旧的自建目录 mediafiles/，
      * 早就没数据了。所以显示永远是 0，清空也清不到地方。
      */
+    if (part == CachePart.Video) {
     LaunchedEffect(settings.cacheDiskGb) {
         withContext(kotlinx.coroutines.Dispatchers.IO) {
             // 先确保缓存实例按新上限建立（这样占用才读得到）
@@ -637,13 +665,10 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings) {
      *  · 音乐有自己的配额（这里选）
      *  · 视频的「最大磁盘缓存大小 / 播放完清空」不会碰到音乐
      */
-    Spacer(Modifier.height(1.dp).fillMaxWidth().background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)))
-    Text(
-        "音乐缓存",
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = ROW_INSET, top = 14.dp, bottom = 2.dp),
-    )
+    }  // end part == Video
+
+    if (part == CachePart.Music) {
+    // #337：分组标题「音乐缓存」已由调用处的 IosGroupTitle 给出，卡内不再重复。
     Text(
         "与视频缓存分开存放。播过的歌留在本地，重启 App 后封面/歌词/进度都能立刻显示，点播放直接本地起播。",
         style = MaterialTheme.typography.bodySmall,
@@ -751,6 +776,7 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    }  // end part == Music
 }
 
 /** 数值型设置行：标签 + 当前值（点了弹选择）。 */

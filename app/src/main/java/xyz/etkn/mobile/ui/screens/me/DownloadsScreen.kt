@@ -91,7 +91,7 @@ fun DownloadsScreen() {
                 }
             }
         }
-        GlassBackBar("下载", collapsed = true, haze = haze, onBack = nav::back)
+        GlassBackBar("下载管理", collapsed = true, haze = haze, onBack = nav::back)
     }
 
     /**

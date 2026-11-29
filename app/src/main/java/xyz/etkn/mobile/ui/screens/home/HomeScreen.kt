@@ -186,10 +186,52 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
          * ```
          * 只做 ① 也已够用；② 是防止某些机型 Insets 上报延迟时露馅。
          */
+        /**
+         * 2026-11-29（#336）**状态栏白条按滚动位置淡入淡出**。
+         *
+         * 用户原话：
+         * ```
+         * 「现在如果不用轮播图的情况下，这个效果非常好，但是如果有轮播图的情况下，
+         *   那个轮播图上面有一个大白条，特别不好看，这个能不能做一个条件？
+         *   就是假如轮播图打开的情况下，状态栏那个白条就给它隐藏掉，
+         *   相当于轮播图可以透过系统的状态栏，但是如果往上翻的时候，
+         *   轮播图越过了状态栏的时候，再把那个白条加上，
+         *   中间可能会有点过渡，这个过渡需要做一下，从没有白条到有白条，
+         *   这个过渡要自然一些」
+         * ```
+         *
+         * ## 做法
+         * ```
+         * ① 有轮播图 → contentPadding top = 0，轮播图真的能画到状态栏下面
+         *    无轮播图 → contentPadding top = statusH，行为与之前完全一致
+         * ② 白条 alpha 由滚动量线性映射：
+         *    顶部 offset=0        → alpha 0（完全透明，轮播图透出）
+         *    滚动 >= FADE_DP(56dp) → alpha 1（白条完全盖住）
+         *    中间连续插值 → 过渡自然，不做硬切
+         * ③ 只有第 0 项被滚走后才可能 >FADE，所以判断 firstVisibleItemIndex==0
+         * ```
+         * `derivedStateOf` 保证只在滚动量真正变化时重组，不会每帧刷整页。
+         */
+        // 56dp 换算成 px 要用 LocalDensity，不能按 dp.value 硬乘密度系数
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val fadePx = with(density) { 56.dp.toPx() }
+        val statusAlpha by remember(hasHero, fadePx) {
+            derivedStateOf {
+                when {
+                    // 没有轮播图：白条恒亮，与改动前行为一致
+                    !hasHero -> 1f
+                    // 第 0 项已被滚走：说明轮播图早越过了状态栏，白条满亮
+                    list.firstVisibleItemIndex != 0 -> 1f
+                    else -> (list.firstVisibleItemScrollOffset / fadePx).coerceIn(0f, 1f)
+                }
+            }
+        }
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize().glassSource(haze),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = statusH),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                top = if (hasHero) 0.dp else statusH,
+            ),
         ) {
             if (hasHero) {
                 item(key = "hero", contentType = "hero") {
@@ -215,7 +257,18 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
                 }
             } else {
                 // 用户口径（2026-11-22）：没有轮播图时不要留 64dp 空档，直接贴状态栏起头。
-                item(key = "top-space") { Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars).height(12.dp)) }
+                /**
+                 * #335：**去掉重复避让**。
+                 *
+                 * 用户原话：「首页媒体库的上方，是不是有一行空」
+                 *
+                 * `LazyColumn` 已设 `contentPadding(top = statusH)`，内容本来就落在
+                 * 状态栏下方；这个 Spacer 又 `windowInsetsPadding(statusBars)` 一次，
+                 * 等于避让了两遍 —— 那多出来的一行就是它。
+                 *
+                 * 现在只留 8dp 呼吸感，不再重复避让。
+                 */
+                item(key = "top-space") { Spacer(Modifier.height(8.dp)) }
             }
             // 用户口径（2026-11-23）：媒体库提到最上面。
             // 用户口径（2026-11-23 后续）：最上面这个「媒体库」标题去掉 > 并且整行不可点
@@ -297,9 +350,10 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
          * 主保险是 `contentPadding(top = statusH)`（内容物理上到不了状态栏），
          * 这层是双保险，防止个别机型 Insets 上报延迟时露馅。
          */
+        // #336：白条按 statusAlpha 渐显；有轮播图且在最顶部时 alpha=0 → 轮播图透出
         Box(
             Modifier.fillMaxWidth().height(statusH)
-                .background(IosSettingsBackground),
+                .background(IosSettingsBackground.copy(alpha = statusAlpha)),
         )
     }
 }
