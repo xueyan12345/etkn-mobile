@@ -194,12 +194,27 @@ fun MainShell(session: ActiveSession) {
                 Modifier.align(if (side) Alignment.BottomEnd else Alignment.BottomCenter)
                     .then(if (wide) Modifier.widthIn(max = if (side) 520.dp else 640.dp) else Modifier).fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    // Same side margin as the top bars and the content, so their edges line up.
-                    .padding(horizontal = Etkn.space.screen)
+                    /**
+                     * 2026-11-29（#284）：**去掉左右内边距，Dock 铺满整宽**。
+                     *
+                     * 用户原话：「底部 Dock 栏怎么缩短了呢？原来是能铺满整个下边了」
+                     *
+                     * 原来这里是 `Etkn.space.screen`（约 16dp）的左右 padding，
+                     * 用来让 Dock 和上面的顶栏/内容边缘对齐 —— 但那会让
+                     * Dock 两侧露出手指宽的空隙，看起来"缩短"了。
+                     *
+                     * 迷你播放条（MiniPlayer）仍保留原边距：
+                     * 它是浮在内容上的卡片，需要留白；Dock 是底部导航条，
+                     * 按用户要求铺到底。
+                     */
                     .padding(bottom = if (dockVisible) 10.dp else 12.dp),
             ) {
                 AnimatedVisibility(showMini, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
-                    MiniPlayer(onOpen = { nav.to(NowPlayingRoute) }, modifier = Modifier.padding(bottom = 10.dp))
+                    // 迷你条保持原来的左右留白（它是浮在内容上的卡片，不是通栏导航条）
+                    MiniPlayer(
+                        onOpen = { nav.to(NowPlayingRoute) },
+                        modifier = Modifier.padding(horizontal = Etkn.space.screen, vertical = 0.dp).padding(bottom = 10.dp),
+                    )
                 }
                 AnimatedVisibility(dockVisible, enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it }) {
                     Dock(

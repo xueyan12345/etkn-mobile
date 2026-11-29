@@ -106,10 +106,27 @@ internal fun Dock(
      *
      * 现在：左右各留 24dp，高度 62dp，圆角 31dp（= 高度一半，标准胶囊）。
      */
+    /**
+     * 2026-11-29（#284）**恢复铺满整宽**。
+     *
+     * 用户原话：「底部 Dock 栏怎么缩短了呢？原来是能铺满整个下边了」
+     *
+     * 上一版（#282）我按参考图的"悬浮胶囊"把左右各缩进 24dp，
+     * 但那不是用户要的 —— 他要的是**铺满整宽**，
+     * 只是质感要像参考图的液体玻璃。
+     *
+     * 现在：
+     * ```
+     * 铺满整宽（fillMaxWidth，与改之前一致）
+     * 高度 62 → 68dp（恢复原来的高度）
+     * 圆角保持大圆角（Corner.panel），不缩进
+     * 液体玻璃的 tint 透明度保留
+     * ```
+     */
     val frame = if (vertical) {
         Modifier.width(Etkn.space.sideDock)
     } else {
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(62.dp)
+        Modifier.fillMaxWidth().height(68.dp)
     }
     BoxWithConstraints(
         modifier.then(frame)
@@ -134,7 +151,7 @@ internal fun Dock(
              * 才有参考图那种"液体玻璃"的通透感。
              */
             .glass(
-                androidx.compose.foundation.shape.RoundedCornerShape(31.dp),
+                Corner.panel,
                 elevation = 6.dp,
                 tint = Color(0x61FFFFFF),
             )

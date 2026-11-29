@@ -377,16 +377,32 @@ private fun IosChipColor(label: String): Color = when {
      *   青 #32ADE6、蓝 #007AFF、紫 #AF52DE、粉 #FF2D55、灰 #8E8E93
      * 这些是苹果系统色，饱和度本来就高，直接用就对。
      */
-    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFFF2D55)   // systemPink
-    label.contains("下载") -> Color(0xFF34C759)                              // systemGreen
-    label.contains("外观") || label.contains("主题") -> Color(0xFFAF52DE)   // systemPurple
-    label.contains("播放") || label.contains("解码") -> Color(0xFF007AFF)   // systemBlue
-    label.contains("媒体库") -> Color(0xFFFF9500)                            // systemOrange
-    label.contains("弹幕") || label.contains("字幕") -> Color(0xFFFF3B30)   // systemRed
-    label.contains("关于") || label.contains("更新") -> Color(0xFF32ADE6)   // systemCyan
-    label.contains("账号") || label.contains("设备") -> Color(0xFF5856D6)   // systemIndigo
-    label.contains("日志") || label.contains("诊断") -> Color(0xFFFFCC00)   // systemYellow
-    label.contains("搜索") -> Color(0xFF8E8E93)                              // systemGray
+    /**
+     * 2026-11-29（#284）**降一档饱和度，找中间值**。
+     *
+     * 用户三个阶段的反馈（都记录在案，别再走回头路）：
+     * ```
+     * ① 「那小图标的颜色就没有人家的鲜艳」「阴死阳活的」
+     *    → 从自调低饱和色抬到苹果系统色原值（#FF2D55 等满饱和）
+     * ② 「对比度太高了，太亮了，太艳了有点」
+     *    → 现在这版：满饱和确实过头
+     * ```
+     *
+     * 所以取**中间值**：把苹果系统色往深、往灰各压一档（约 -18% 亮度、
+     * 略降饱和），既保留识别度，又不会在浅灰页面上"跳"。
+     * 对应 iOS 系统设置里那套图标色其实也不是满饱和 ——
+     * 它在小白块上是偏沉稳的（如 #E8633E / #2FA25B / #9A6BD1）。
+     */
+    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFE05A78)   // 粉（压暗）
+    label.contains("下载") -> Color(0xFF3AAE63)                              // 绿（压暗）
+    label.contains("外观") || label.contains("主题") -> Color(0xFF9B6BD1)   // 紫（压暗）
+    label.contains("播放") || label.contains("解码") -> Color(0xFF3B7FD4)   // 蓝（压暗）
+    label.contains("媒体库") -> Color(0xFFE08A3C)                            // 橙（压暗）
+    label.contains("弹幕") || label.contains("字幕") -> Color(0xFFDE5A52)   // 红（压暗）
+    label.contains("关于") || label.contains("更新") -> Color(0xFF3E9BC4)   // 青（压暗）
+    label.contains("账号") || label.contains("设备") -> Color(0xFF6A68C4)   // 靛（压暗）
+    label.contains("日志") || label.contains("诊断") -> Color(0xFFD4A72C)   // 黄（压暗，白字才看得清）
+    label.contains("搜索") -> Color(0xFF8E8E93)                              // 灰
     /**
      * 2026-11-29（#283）：**危险操作用红**。
      *
