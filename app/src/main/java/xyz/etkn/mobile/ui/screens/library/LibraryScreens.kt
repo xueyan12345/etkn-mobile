@@ -222,20 +222,24 @@ fun LibraryScreen(route: LibraryRoute) {
                                     Modifier.clickable { vm.setView(option) },
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
+                                    /**
+                                     * 2026-11-29（#356）**tab 去下划线**。
+                                     *
+                                     * 用户原话：「这个上部分，我画圈的这一整个部分不都是安卓风吗」
+                                     *
+                                     * Material 的 tab 选中态是「2dp 下划线指示条」（`TabRow` 的
+                                     * `indicator`），这是安卓标签页的标志。iOS 没有下划线这一说，
+                                     * 选中靠**字色变蓝 + 字重加粗**。
+                                     *
+                                     * 现在：选中 = 系统蓝 #007AFF + SemiBold，未选 = #8E8E93，
+                                     * 下划线整块删掉。
+                                     */
                                     Text(
                                         option.label,
                                         maxLines = 1,
-                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontSize = 15.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Box(
-                                        Modifier.padding(top = 6.dp).height(2.dp).width(20.dp)
-                                            .background(
-                                                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                                RoundedCornerShape(1.dp),
-                                            ),
+                                        color = if (selected) Color(0xFF007AFF) else Color(0xFF8E8E93),
                                     )
                                 }
                             }
@@ -250,11 +254,32 @@ fun LibraryScreen(route: LibraryRoute) {
                         ) {
                             SortMenu(query.sort, query.descending, vm::setSort)
                             Spacer(Modifier.weight(1f))
-                            PillToggle(
-                                checked = query.favoritesOnly,
-                                onClick = vm::toggleFavorites,
-                                icon = if (query.favoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            ) { Text("收藏") }
+                            /**
+                             * #356：**「收藏」从胶囊改成纯文字**。
+                             *
+                             * 用户多次明确「我不要那种大胶囊的椭圆按钮」「太丑」。
+                             * iOS 的筛选类开关在这里是纯文字（选中变蓝/实心图标）。
+                             */
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = vm::toggleFavorites)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    if (query.favoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    null,
+                                    Modifier.size(16.dp),
+                                    tint = if (query.favoritesOnly) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                                )
+                                Text(
+                                    "收藏",
+                                    fontSize = 15.sp,
+                                    color = if (query.favoritesOnly) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                                )
+                            }
                             if (paged.total >= 0) {
                                 Text("${paged.total} 项", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -337,27 +362,51 @@ fun FacetScreen(route: FacetRoute) {
 private fun SortMenu(sort: SortKey, descending: Boolean, onSelect: (SortKey) -> Unit) {
     val anchor = rememberPopupAnchor()
     val order = if (descending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward
+    /**
+     * 2026-11-29（#356）**排序按钮去 Material 胶囊**。
+     *
+     * 用户原话：「这个上部分，我画圈的这一整个部分不都是安卓风吗」
+     *
+     * 原来是 `FilledTonalButton` —— Material 的 tonal 填充按钮，
+     * 自带胶囊形、填充底色、涟漪与默认内边距，是安卓最典型的按钮形态。
+     *
+     * iOS 的排序入口是**纯文字 + 图标**（系统「文件」App 的排序就是这么做的）：
+     * 灰色小图标 + 当前排序名 + 升降序箭头，没有底色和外框。
+     */
     Box {
-        FilledTonalButton(
-            onClick = {
-                anchor.open(
-                    SortKey.entries.map { key ->
-                        PopupChoice(
-                            key.label,
-                            selected = key == sort,
-                            trailing = order.takeIf { key == sort && key != SortKey.Random },
-                            onClick = { onSelect(key) },
-                        )
-                    },
-                )
-            },
-            modifier = anchor.modifier,
+        Row(
+            Modifier
+                .then(anchor.modifier)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable {
+                    anchor.open(
+                        SortKey.entries.map { key ->
+                            PopupChoice(
+                                key.label,
+                                selected = key == sort,
+                                trailing = order.takeIf { key == sort && key != SortKey.Random },
+                                onClick = { onSelect(key) },
+                            )
+                        },
+                    )
+                }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(Icons.AutoMirrored.Rounded.Sort, null, Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(sort.label, style = MaterialTheme.typography.labelLarge)
+            Icon(
+                Icons.AutoMirrored.Rounded.Sort, null,
+                Modifier.size(16.dp),
+                tint = Color(0xFF8E8E93),
+            )
+            Text(sort.label, fontSize = 15.sp, color = Color(0xFF007AFF))
             if (sort != SortKey.Random) {
-                Icon(if (descending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward, null, Modifier.padding(start = 4.dp).size(16.dp))
+                Icon(
+                    if (descending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                    null,
+                    Modifier.size(13.dp),
+                    tint = Color(0xFF007AFF),
+                )
             }
         }
     }
@@ -458,7 +507,8 @@ fun PosterGrid(
     }
     LazyVerticalGrid(
         state = grid,
-        columns = GridCells.Adaptive(cell ?: if (LocalWindowLayout.current.wide) 140.dp else 108.dp),
+        // #356：手机 108→132dp，四列变三列（原四列每张仅约 80dp，比探索页三列还挤）
+        columns = GridCells.Adaptive(cell ?: if (LocalWindowLayout.current.wide) 160.dp else 132.dp),
         contentPadding = PaddingValues(start = Etkn.space.screen, end = Etkn.space.screen, top = top, bottom = LocalBottomInset.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),

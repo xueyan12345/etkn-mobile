@@ -441,31 +441,49 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
      * iOS/安卓的常规做法：**只有图片裁圆角，文字区域不裁**。
      * 现在去掉外层 clip，保留海报自己那层。
      */
+    /**
+     * 2026-11-29（#357）**探索页卡片补上 iOS 化**（上一版漏了这个组件）。
+     *
+     * 上一版我只改了公共 `PosterCard`，而探索页用的是**它自己的** `DiscoverCard`，
+     * 所以媒体库页变了、探索页一点没变。用户两次反馈：
+     * ```
+     * 「探索跟之前一样，没啥变化啊」
+     * 「这个上部分，我画圈的这一整个部分不都是安卓风吗」
+     * ```
+     *
+     * 现在与 `PosterCard` 对齐：
+     * ```
+     * · 评分从海报右上角半透明黑胶囊（Material badge）→ 移到片名下那行灰字
+     * · 片名 15sp Medium 纯黑，元信息 13sp #8E8E93
+     * · 海报保留 StatusPill（在库/已订阅）——那是真实状态，不是元数据
+     * ```
+     */
     Column(
         modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clickable(onClick = onClick),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(CardShape)) {
             Artwork(url, Modifier.fillMaxSize(), item.title, placeholder = Icons.Rounded.Movie)
             item.status?.let { StatusPill(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
-            formatRating(item.vote)?.let { rating ->
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), Corner.small)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Star, null, Modifier.size(12.dp), tint = Etkn.tokens.rating)
-                    Spacer(Modifier.width(2.dp))
-                    Text(rating, style = MaterialTheme.typography.labelSmall, color = Color.White)
-                }
-            }
         }
         Text(
-            item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            item.title,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xFF000000),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )
-        if (item.year.isNotEmpty()) {
-            Text(item.year, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 2.dp))
+        // #357：评分并入片名下这行，格式 `8.0 · 2026`
+        val meta = listOfNotNull(formatRating(item.vote), item.year.ifEmpty { null }).joinToString(" · ")
+        if (meta.isNotEmpty()) {
+            Text(
+                meta,
+                fontSize = 13.sp,
+                color = Color(0xFF8E8E93),
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 2.dp, top = 1.dp, bottom = 6.dp),
+            )
         }
     }
 }

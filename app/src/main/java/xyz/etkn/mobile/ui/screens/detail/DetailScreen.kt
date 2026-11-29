@@ -1438,7 +1438,7 @@ private fun ActionRow(
             }
             if (press.enabled) {
                 Box(Modifier.padding(start = 8.dp)) {
-                    FilledTonalIconButton(onClick = press::open, modifier = Modifier.size(SmallAction).then(press.modifier)) {
+                    IconButton(onClick = press::open, modifier = Modifier.size(SmallAction).then(press.modifier)) {
                         Icon(Icons.Rounded.MoreVert, "更多", Modifier.size(20.dp))
                     }
                 }
@@ -1654,7 +1654,7 @@ private fun DownloadButton(item: Item, sourceId: String?) {
     if (session.privateAccount) return
     val entries by graph.downloads.entries.collectAsStateWithLifecycle()
     val saved = remember(entries, item.id) { graph.downloads.find(session, item.id) != null }
-    FilledTonalIconButton(
+    IconButton(
         onClick = {
             if (saved) nav.to(DownloadsRoute)
             else scope.launch {
@@ -1671,7 +1671,7 @@ private fun TrailerButton(trailers: List<String>) {
     val uri = LocalUriHandler.current
     val anchor = rememberPopupAnchor()
     fun open(url: String) = runCatching { uri.openUri(url) }
-    FilledTonalIconButton(
+    IconButton(
         onClick = {
             if (trailers.size == 1) open(trailers.first())
             else anchor.open(trailers.mapIndexed { index, url -> PopupChoice("预告片 ${index + 1}", Icons.Rounded.Theaters) { open(url) } })
@@ -1689,26 +1689,52 @@ private fun PlayButton(label: String, time: String?, progress: Float, enabled: B
     val scheme = MaterialTheme.colorScheme
     val watched = scheme.primary
     val rest = lerp(scheme.primary, scheme.surface, 0.3f)
-    val height = ButtonDefaults.MediumContainerHeight
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = scheme.onPrimary, disabledContainerColor = Color.Transparent),
-        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-        modifier = Modifier.fillMaxWidth().height(height).clip(ButtonDefaults.shape).drawBehind {
-            if (!enabled) return@drawBehind drawRect(scheme.onSurface.copy(alpha = 0.12f))
-            drawRect(if (progress > 0f) rest else watched)
-            if (progress > 0f) drawRect(watched, size = Size(size.width * progress, size.height))
-        },
+    /**
+     * 2026-11-29（#358）**播放按钮去 Material 胶囊**。
+     *
+     * 用户原话：「这个一整个页面没有的改过」（指详情页整套还是老安卓风）
+     *
+     * ## 原来
+     * ```
+     * Material Button + ButtonDefaults.shape（全圆角胶囊）+ ButtonWithIconContentPadding
+     * —— 胶囊形是用户明确说过最反感的形态（「我不想要那种大胶囊的椭圆按钮」「太丑」）。
+     * ```
+     * ## 现在
+     * ```
+     * 用 Box + clickable 自绘：10dp 圆角矩形（不是胶囊）、
+     * 高 50dp、蓝底白字、左侧播放图标、右侧剩余时长半透明白。
+     * 进度分两段绘制（已看/未看）逻辑不变，只是形状和尺寸换成 iOS。
+     * ```
+     */
+    val height = 50.dp
+    Box(
+        Modifier.fillMaxWidth().height(height)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .drawBehind {
+                if (!enabled) return@drawBehind drawRect(scheme.onSurface.copy(alpha = 0.12f))
+                drawRect(if (progress > 0f) rest else watched)
+                if (progress > 0f) drawRect(watched, size = Size(size.width * progress, size.height))
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(ButtonDefaults.iconSizeFor(height)))
-        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-        Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        time?.let {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = scheme.onPrimary)
+            Spacer(Modifier.width(6.dp))
             Text(
-                it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal,
-                modifier = Modifier.padding(start = 10.dp), color = scheme.onPrimary.copy(alpha = 0.78f),
+                label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                color = scheme.onPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            time?.let {
+                Text(
+                    it, fontSize = 15.sp, fontWeight = FontWeight.Normal,
+                    modifier = Modifier.padding(start = 10.dp), color = scheme.onPrimary.copy(alpha = 0.78f),
+                )
+            }
         }
     }
 }
