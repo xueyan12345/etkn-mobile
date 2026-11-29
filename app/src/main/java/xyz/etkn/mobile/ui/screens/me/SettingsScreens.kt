@@ -841,10 +841,22 @@ internal fun WifiExitSettings(settings: Settings) {
             Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("离开此 WiFi 时退出", fontSize = 17.sp, color = IOSText)
-                Text("熄火断网后自动彻底关闭，含后台卡片", fontSize = 13.sp, color = IOSValue)
-            }
+            /**
+             * 2026-11-29（#280）**去掉副行**。
+             *
+             * 用户发参考截图：「你看这个参考图，她只有一行，没有副行」
+             *
+             * 参考图里每一行都只有一个标题 + 右侧当前值/开关，
+             * 没有下面的灰色说明文字。我们这行是唯一的例外。
+             *
+             * 现在跟参考图对齐：只留标题，说明文字移除。
+             */
+            Text(
+                "离开此 WiFi 时退出",
+                fontSize = 17.sp,
+                color = IOSText,
+                modifier = Modifier.weight(1f),
+            )
             Switch(
                 checked = settings.wifiExitEnabled,
                 onCheckedChange = { on ->
@@ -871,21 +883,29 @@ internal fun WifiExitSettings(settings: Settings) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("目标 WiFi", fontSize = 17.sp, color = IOSText, modifier = Modifier.weight(1f))
+            val armed = settings.wifiExitArmed && settings.wifiExitEnabled
             Text(
-                if (settings.wifiExitSsid.isBlank()) "未选择" else settings.wifiExitSsid,
-                fontSize = 17.sp, color = IOSValue,
+                when {
+                    settings.wifiExitSsid.isBlank() -> "未选择"
+                    armed -> "${settings.wifiExitSsid} · 已上膛"
+                    else -> settings.wifiExitSsid
+                },
+                fontSize = 17.sp,
+                color = if (armed) Color(0xFF34C759) else IOSValue,
             )
             IosChevron()
         }
-        if (settings.wifiExitEnabled && settings.wifiExitSsid.isNotBlank()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(
-                    if (settings.wifiExitArmed) "已上膛 · 正在放歌，断网即退出" else "已启用 · 等待上膛",
-                    fontSize = 13.sp,
-                    color = if (settings.wifiExitArmed) Color(0xFF34C759) else IOSValue,
-                )
-            }
-        }
+        /**
+         * 2026-11-29（#280）**去掉独立的状态行**。
+         *
+         * 用户参考图口径：「只有一行，没有副行」
+         *
+         * 原来这里单独占一行放「已启用 · 等待上膛」，
+         * 是整块里唯一的"第三行"。
+         * 现在把状态并入上面「目标 WiFi」那行的右侧值，
+         * 形如 `CarLife · 已上膛` / `CarLife · 等待上膛`，不再多占一行。
+         */
+
     }
 
     if (pickerOpen) {
