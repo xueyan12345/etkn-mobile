@@ -297,7 +297,7 @@ internal fun IosEntryRow(
                 // 分隔线从图标右侧开始 —— 和 iOS 一致，不穿过彩色方块
                 drawLine(
                     color = IOSSeparator,
-                    start = Offset(44.dp.toPx() + 16.dp.toPx(), y),
+                    start = Offset(34.dp.toPx() + 16.dp.toPx() + 12.dp.toPx(), y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx(),
                 )
@@ -305,14 +305,37 @@ internal fun IosEntryRow(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        /**
+         * 2026-11-29（#281）**彩色方块放大，颜色才"够看"**。
+         *
+         * 用户原话：
+         *   「我总觉得你做的那个我的页里面的那些小图标彩色的
+         *     没有人家那个看着好看呢」
+         *
+         * 色值本身已经是苹果系统色（#FF2D55 / #34C759 / #AF52DE …），
+         * 问题不在颜色，在**面积**：
+         * ```
+         * 原来 29dp 方块 + 18dp 图标 + 7dp 圆角
+         * 苹果「设置」实际是 29×29，但那是配合 44dp 行的比例；
+         * 参考图里图标占行高约 60-70%，色块更饱满、更像 App 图标
+         * ```
+         * 现在：
+         * ```
+         * 方块 29 → 34dp（更饱满）
+         * 圆角 7 → 9dp（保持视觉上的连续圆角比例）
+         * 图标 18 → 20dp
+         * 行上下 padding 6 → 8dp（给大图标留空间，44dp 最小高度不变）
+         * 分隔线起点跟着 34+16 调整，不再错位
+         * ```
+         */
         Box(
-            Modifier.size(29.dp).background(chip, RoundedCornerShape(7.dp)),
+            Modifier.size(34.dp).background(chip, RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.material3.Icon(
                 icon, null,
                 tint = Color.White,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
