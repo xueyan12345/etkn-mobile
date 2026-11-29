@@ -625,6 +625,11 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
          * 现在让图片自己决定：Artwork 回调真实宽高比 → 容器 aspectRatio() 撑开。
          */
         var artRatio by remember { mutableStateOf(16f / 9f) }
+        /**
+         * #373：头图高度 = 屏宽 ÷ 素材宽高比。在 BoxWithConstraints 作用域里先算出来，
+         * 因为下面嵌套的 Box 里访问不到隐式接收者的 maxWidth。
+         */
+        val artHeight = maxWidth / artRatio
         val widthPx = maxWidth.px()
         Box(Modifier.fillMaxWidth().aspectRatio(artRatio)) {
             /**
@@ -784,7 +789,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 42% 正好在它们上方、仍留在画面主体区域。
                      */
                     // #373：头图高度已由素材比例决定（= maxWidth / artRatio），据此算 42%
-                    .padding(top = (maxWidth / artRatio) * 0.42f),
+                    .padding(top = artHeight * 0.42f),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (heroLogo != null) {
@@ -870,7 +875,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height((maxWidth / artRatio) * 0.55f)
+                    .height(artHeight * 0.55f)
                     .background(Etkn.tokens.detailPlateScrim),
             )
             Column(
