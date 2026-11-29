@@ -301,8 +301,46 @@ object WifiExitGuard {
          * 现在只要开了开关、设了目标 WiFi、确实离开了那个 WiFi，就退出。
          * armed 仅用于日志，不再当闸门。
          */
+        /**
+         * 用户实测（2026-11-29，#226）**上一版把条件删过头了**。
+         *
+         * 用户原话：
+         * 「wifi断开app关闭这个有严重问题，我要的是指定wifi，
+         *   我设置的wifi压根就不是我现在连的wifi名，wifi断开他也给app退出。
+         *   还有我不连wifi就不能用，打开软件就给我退出」
+         *
+         * ## 上一版错在哪
+         *
+         * 我把 `if (!s.wifiExitArmed) return` 整段删了，只留「当前 SSID ≠ 目标 → 退出」：
+         * ```
+         * 用移动数据（SSID = null）      → 退出 ❌
+         * 连着别的 WiFi（SSID ≠ 目标）    → 退出 ❌
+         * 压根没连 WiFi                  → 退出 ❌
+         * ```
+         * 这不是「离开指定 WiFi」，这是「不在指定 WiFi 上就退出」。
+         *
+         * ## 正确的判据
+         *
+         * 必须两件事同时成立才退出：
+         * ```
+         * ① armed = true   ← 之前确实连着那个指定的 WiFi（在它上面待过）
+         * ② 现在读到的 SSID ≠ 目标
+         * ```
+         * `armed` 就是「我刚才在目标 WiFi 上」这个记忆，不能丢。
+         *
+         * ## 和 #225 要求的兼容
+         *
+         * 用户要删的是「必须正在播放音乐才上膛」那个条件，
+         * **不是删 armed 本身**。现在 armed 纯按 WiFi 校准
+         * （见 onPlaybackChanged / calibrateArmed / syncArmed），
+         * 不再依赖播放状态 —— 两个要求都满足。
+         */
         if (!s.wifiExitArmed) {
-            android.util.Log.i("ETKN-WifiExit", "（armed=false，仅记录，不再阻止退出）")
+            android.util.Log.i(
+                "ETKN-WifiExit",
+                "WiFi 断开但 armed=false（没在目标「${s.wifiExitSsid}」上待过）→ 不退出",
+            )
+            return
         }
         /** 二次确认：切到另一个 WiFi 时 onLost 也会触发，这里再读一次当前 SSID。 */
         val now = currentSsid(context)
