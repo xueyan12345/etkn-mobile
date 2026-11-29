@@ -91,8 +91,55 @@ internal fun Dock(
     var held by remember { mutableStateOf(false) }
     // 2026-11-29（#249）视频里的回弹很克制：1.03（上一版 1.06 太大）
     val lift by animateFloatAsState(if (held) 1.03f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "dockLift")
-    val frame = if (vertical) Modifier.width(Etkn.space.sideDock) else Modifier.fillMaxWidth().height(68.dp)
-    BoxWithConstraints(modifier.then(frame).glass(Corner.panel, elevation = 14.dp).padding(6.dp)) {
+    /**
+     * 2026-11-29（#282）**改成悬浮胶囊，不再横贯整宽**。
+     *
+     * 用户原话：
+     * ```
+     * 「我发你的那个参考图人家那个下面 dock 栏是液体玻璃的感觉，有点半透，
+     *   并且他那个图标也比咱们的好看，咱们的图标安卓风」
+     * ```
+     *
+     * 参考图的 Dock 是**悬浮在内容之上的胶囊**：
+     * 左右两侧和底部都留边距，大圆角，半透明能透出下面的内容。
+     * 我们原来是 `fillMaxWidth()` 横贯整宽、贴死屏幕两边 —— 一眼安卓。
+     *
+     * 现在：左右各留 24dp，高度 62dp，圆角 31dp（= 高度一半，标准胶囊）。
+     */
+    val frame = if (vertical) {
+        Modifier.width(Etkn.space.sideDock)
+    } else {
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(62.dp)
+    }
+    BoxWithConstraints(
+        modifier.then(frame)
+            /**
+             * #282：**液体玻璃观感**。
+             *
+             * 参考图的 Dock 能明显看到下面的内容透上来（模糊但能看出轮廓），
+             * 我们原来用的是 `glass(...)` 默认不透明度，偏实。
+             *
+             * 现在把 elevation 降下来（14 → 6）让玻璃层更薄更透，
+             * 并显式压一层极淡白底，配合 glass 自带的模糊形成"液体玻璃"质感。
+             */
+            /**
+             * #282：**液体玻璃的关键在 tint 的透明度**。
+             *
+             * `glass()` 内部用 Haze 做真实背景模糊，但最终会盖一层
+             * `tokens.glassFlat` / `tokens.glassTint` —— 这两个色是
+             * **完全不透明**的 `#E8E9EE`（alpha 255），把模糊结果整个盖住，
+             * 所以看起来就是一条实心灰条，一点内容都不透。
+             *
+             * 这里显式传半透明 tint（白色 38%），让 Haze 的模糊透出来，
+             * 才有参考图那种"液体玻璃"的通透感。
+             */
+            .glass(
+                androidx.compose.foundation.shape.RoundedCornerShape(31.dp),
+                elevation = 6.dp,
+                tint = Color(0x61FFFFFF),
+            )
+            .padding(4.dp),
+    ) {
         val slot: Dp = if (vertical) SIDE_SLOT else maxWidth / tabs.size.coerceAtLeast(1)
         val slotPx = with(LocalDensity.current) { slot.toPx() }
         // 用户口径（2026-11-23）：禁止滑动底栏切换标签，只能点图标。
@@ -140,9 +187,12 @@ internal fun Dock(
                     }
                 }
                     .then(if (vertical) Modifier.size(Etkn.space.sideDock - 12.dp, slot) else Modifier.width(slot).fillMaxHeight())
-                    .padding(3.dp)
-                    // 6% 黑：视频里那颗胶囊比白底深一点点，极淡
-                    .background(Color(0x0F000000), pillShape),
+                    .padding(2.dp)
+                    /**
+                     * #282：参考图选中项背后是一颗**浅灰胶囊底块**（不是 6% 黑，
+                     * 而是更明显一点的浅灰 #E5E5EA 半透明），让选中位一眼可辨。
+                     */
+                    .background(Color(0x33E5E5EA), pillShape),
             )
         }
 
