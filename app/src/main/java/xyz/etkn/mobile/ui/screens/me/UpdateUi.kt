@@ -128,6 +128,8 @@ internal fun AboutSettings(
                 color = IOSValue,
             )
         }
+        // #345：**自动检查在上、检查更新在下**（用户要求调换位置）
+        SwitchRow("自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp)
                 .clickable(enabled = !state.checking) { graph.updates.check() }
@@ -145,8 +147,6 @@ internal fun AboutSettings(
                 IosChevron()
             }
         }
-        // #262：启动时自动检查从「更新」组提上来，和版本信息放一起
-        SwitchRow("自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
         state.error?.let {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(it, fontSize = 13.sp, color = Color(0xFFD9534F))

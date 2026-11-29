@@ -118,7 +118,21 @@ fun HeroCarousel(
         }
     }
     val widthPx = LocalWindowInfo.current.containerSize.width
-    Box(modifier.fillMaxWidth().height(height).clipToBounds()) {
+    /**
+     * #340：**轮播图铺满整宽，去掉与其他元素之间的边界**。
+     *
+     * 用户原话：「这个轮播图和下边会有一个明显的边界线，这个你看怎么给它搞一下」
+     * 选定方案 1：**卡与卡粘连** —— 去掉中间缝和左右边距，让轮播图铺满整宽，
+     * 只保留底部圆角，视觉上成为一整块。
+     *
+     * 这里保持 `fillMaxWidth()` 满宽（本来就没有水平 padding），
+     * 不再额外加边距；底部圆角由外层 `heroShape` 负责，见下面的 clip。
+     */
+    Box(
+        modifier.fillMaxWidth().height(height)
+            .clip(BottomRoundedShape())
+            .clipToBounds(),
+    ) {
         // 用户口径（2026-11-23）：
         //  · 轮播图必须能左右滑（之前我为了堵手势泄漏把它关了，滑不动了 —— 这是改坏了）
         //  · 但滑到头之后，多余的水平位移不能漏给外层 TabPager（否则整个首页被拖成两页并排）
@@ -333,3 +347,17 @@ private fun heroTitle(item: Item): String =
  */
 private fun episodeLabel(item: Item): String? =
     item.name.takeIf { (item.isEpisode || item.isSeason) && it.isNotBlank() }
+
+
+/**
+ * 只有底角是圆的形状（#340）。
+ *
+ * 轮播图顶部要顶到状态栏（有图时状态栏白条透明），所以上方不能有圆角；
+ * 底部给 12dp 圆角，让图和下面的「媒体库」区块之间有个自然收口，
+ * 而不是一条硬邦邦的直线。
+ */
+private fun BottomRoundedShape(radius: androidx.compose.ui.unit.Dp = 12.dp) =
+    androidx.compose.foundation.shape.RoundedCornerShape(
+        topStart = 0.dp, topEnd = 0.dp,
+        bottomStart = radius, bottomEnd = radius,
+    )

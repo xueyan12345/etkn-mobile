@@ -319,7 +319,7 @@ internal fun IosEntryRow(
                 // 分隔线从图标右侧开始 —— 和 iOS 一致，不穿过彩色方块
                 drawLine(
                     color = IOSSeparator,
-                    start = Offset(16.dp.toPx() + 41.dp.toPx() + 10.dp.toPx(), y),
+                    start = Offset(16.dp.toPx() + 34.dp.toPx() + 10.dp.toPx(), y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx(),
                 )
@@ -351,9 +351,19 @@ internal fun IosEntryRow(
          * ```
          */
         Box(
-            // #316/#333：参考图方块 82px @2x = 41dp、圆角 18-20px = 10dp
-            // （上一版写 34dp→41dp 没匹配上，这次补）
-            Modifier.size(41.dp).background(chip, RoundedCornerShape(10.dp)),
+            /**
+             * #339：**方块回到 34dp，圆角保持 10dp**。
+             *
+             * 用户原话：
+             * ```
+             * 「设置页的尺寸方块，你给我恢复成34，我啥时候说改设置页的尺寸方块了」
+             * 「圆角保持10吧」
+             * ```
+             * 41dp 是我从参考图量出来的（82px @2x），不是用户要求的，属于我自己加的改动。
+             * 现在尺寸回 34dp，圆角按用户选择保持 10dp（比原来的 9dp 稍圆一点）。
+             * 图标 25dp 不变。
+             */
+            Modifier.size(34.dp).background(chip, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.material3.Icon(

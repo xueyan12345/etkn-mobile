@@ -175,11 +175,32 @@ internal fun Dock(
              * 这里显式传半透明 tint（白色 38%），让 Haze 的模糊透出来，
              * 才有参考图那种"液体玻璃"的通透感。
              */
+            /**
+             * 2026-11-29（#341）**玻璃效果加重一点**。
+             *
+             * 用户原话：「dock栏的那个玻璃效果，现在不是特别明显，稍微加重一点点效果」
+             *
+             * ## 为什么之前不明显
+             * ```
+             * ① tint = 0x61FFFFFF（白色 38%）盖在模糊层上 —— 越白越糊，把下面的
+             *    内容冲淡了，看起来就是"一条灰白条"而不是玻璃
+             * ② 模糊半径沿用全局 GlassBlur = 40dp，对 Dock 这种 68dp 高的细条
+             *    偏小，背景轮廓糊不开
+             * ```
+             *
+             * ## 这次
+             * ```
+             * tint 0x61FFFFFF(38%) → 0x4DFFFFFF(30%)：少一层白，下面的图透得更清楚
+             * blur 40dp → 56dp：Dock 高度 68dp，模糊半径接近条高的一半，
+             *                  能明显看出下面卡片的色块走向
+             * elevation 保持 14dp（阴影负责"浮起来"的层次，不动）
+             * ```
+             */
             .glass(
                 Corner.panel,
-                // v1.28.2 是 elevation 14；tint 保留半透明以便仍是「液体玻璃」
                 elevation = 14.dp,
-                tint = Color(0x61FFFFFF),
+                tint = Color(0x4DFFFFFF),
+                blur = 56.dp,
             )
             .padding(6.dp),
     ) {
@@ -390,7 +411,8 @@ internal fun Dock(
                     Icon(
                         tab.selectedIcon, null,
                         tint = tint,
-                        modifier = Modifier.size(25.dp),
+                        // #342：26dp（用户要求「Dock栏里面的4个图标大小改成26，其他的大小不变，间距也不变」）
+                        modifier = Modifier.size(26.dp),
                     )
                     Text(
                         tab.label, color = tint, maxLines = 1,

@@ -630,12 +630,27 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
     SwitchRow("播完清空", settings.cacheClearOnFinish) {
         scope.launch { graph.settings.setCacheClearOnFinish(it) }
     }
+    /**
+     * 2026-11-29（#342）**清空按钮改成 iOS 行**。
+     *
+     * 用户原话：「那个清空磁盘缓存效果不好不好看，还有点像安卓风似的」
+     *
+     * ## 原来为什么安卓风
+     * ```
+     * Material TextButton：自带最小宽度、内边距、涟漪、主题蓝色，
+     * 在一张纯白 iOS 卡片里单独占一行，明显是另一个设计体系的东西。
+     * ```
+     * ## 现在
+     * ```
+     * 和 [IosValueRow] 一模一样的一行：
+     * 左「清空磁盘缓存」17sp 黑、右「4.4 GB」17sp 灰，
+     * 整行可点，无涟漪以外的按钮外框，与上下行同高同字号。
+     * 清空是破坏性操作，点击后仍走原来的 clearAll（逻辑未改）。
+     * ```
+     */
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(
-            onClick = {
+        Modifier.fillMaxWidth()
+            .clickable {
                 /**
                  * 用户口径（2026-11-27）**清空要真的清官方缓存**。
                  * 之前清的是旧目录 mediafiles/，用户的 620MB 一点没动。
@@ -643,14 +658,12 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
                 xyz.etkn.mobile.player.cache.VideoCache.clearAll(context)
                 xyz.etkn.mobile.player.PlaybackCache.clearDisk(context)
                 usage = xyz.etkn.mobile.player.cache.VideoCache.usedBytes()
-            },
-        ) { Text("清空磁盘缓存") }
-        Spacer(Modifier.weight(1f))
-        Text(
-            formatBytes(usage),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            }
+            .padding(horizontal = ROW_INSET, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("清空磁盘缓存", fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
+        Text(formatBytes(usage), fontSize = 17.sp, color = Color(0xFF8E8E93))
     }
 
     /**
@@ -669,11 +682,19 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
 
     if (part == CachePart.Music) {
     // #337：分组标题「音乐缓存」已由调用处的 IosGroupTitle 给出，卡内不再重复。
+    /**
+     * 2026-11-29（#344）**说明文字精简**。
+     *
+     * 用户原话：「下面的那个音乐缓存文字太多了，简要说明就行」
+     *
+     * 原来 47 个字分两句讲原理（分开存放 + 重启后封面歌词进度 + 本地起播），
+     * 现在是 12 个字只说结论。详细机制留在代码注释里，不进界面。
+     */
     Text(
-        "与视频缓存分开存放。播过的歌留在本地，重启 App 后封面/歌词/进度都能立刻显示，点播放直接本地起播。",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = ROW_INSET),
+        "与视频缓存分开存放，播过的歌本地留存。",
+        fontSize = 13.sp,
+        color = Color(0xFF8E8E93),
+        modifier = Modifier.padding(horizontal = ROW_INSET, vertical = 4.dp),
     )
     /**
      * 用户口径（2026-11-27，#1 真根因）**ColorOS 自启动开关引导**。
@@ -694,15 +715,16 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("允许后台运行（ColorOS 需手动开）", style = MaterialTheme.typography.bodyLarge)
+            Text("允许后台运行", fontSize = 17.sp, color = Color.Black)
+            // #344：说明同样精简，只留"为什么点不动 + 打开哪两项"
             Text(
-                "状态栏/车机那个播放按钮点不动，是因为系统拦截了自启动。到这里把「允许自启动」「允许后台活动」都打开。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                "车机/状态栏播放键点不动时，去打开「允许自启动」和「允许后台活动」。",
+                fontSize = 13.sp,
+                color = Color(0xFF8E8E93),
             )
         }
-        TextButton(
-            onClick = {
+        androidx.compose.foundation.layout.Box(
+            Modifier.clickable {
                 val pkg = context.packageName
                 // ColorOS 的自启动管理页，多个候选按序尝试
                 val candidates = listOf(
@@ -743,7 +765,7 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
                     }
                 }
             },
-        ) { Text("去设置") }
+        ) { Text("去设置", fontSize = 17.sp, color = Color(0xFF007AFF), modifier = Modifier.padding(8.dp)) }
     }
     NumberRow("音乐缓存", settings.musicCacheMb, "MB", listOf(512, 1024, 2048, 4096, 8192, 16384, 20480)) {
         /** 同时写进 MusicCache 的内存配额，播放器下次创建就用新值（#39）。 */
@@ -759,22 +781,23 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
             musicUsage = xyz.etkn.mobile.music.MusicCache.sizeBytes()
         }
     }
+    /**
+     * #344：**和视频卡的「清空磁盘缓存」同一套行**。
+     *
+     * 原来这里是 Material `TextButton` + `bodyMedium`，与视频卡改完的样式不一致；
+     * 现在左「清空音乐缓存」17sp 黑、右「0 B」17sp 灰，整行可点。
+     */
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(
-            onClick = {
+        Modifier.fillMaxWidth()
+            .clickable {
                 xyz.etkn.mobile.music.MusicCache.clear()
                 musicUsage = xyz.etkn.mobile.music.MusicCache.sizeBytes()
-            },
-        ) { Text("清空音乐缓存") }
-        Spacer(Modifier.weight(1f))
-        Text(
-            formatBytes(musicUsage),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            }
+            .padding(horizontal = ROW_INSET, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("清空音乐缓存", fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
+        Text(formatBytes(musicUsage), fontSize = 17.sp, color = Color(0xFF8E8E93))
     }
     }  // end part == Music
 }
@@ -787,11 +810,32 @@ private fun NumberRow(label: String, value: Int, unit: String, options: List<Int
         Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = ROW_INSET, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        /**
+         * 2026-11-29（#341）**标签统一到 17sp**。
+         *
+         * 用户原话：
+         * ```
+         * 「这个视频缓存里边的好多项，现在看起来像是小标题一样，
+         *   你直接给他全提到大标题，跟预加载项那个保持一致，
+         *   统一都提到一个标题样式」
+         * ```
+         *
+         * ## 根因：两套排版混用
+         * ```
+         * 开关行（预加载项/播完清空）→ IosSwitchRow → 17.sp IOSText  ← 正确
+         * 数值行（内存/时长/磁盘缓存）→ NumberRow → Material bodyLarge ← 偏小偏灰
+         * ```
+         * `bodyLarge` 是 16sp 且走 Material 的 onSurface（带透明度），
+         * 和 17sp 纯黑的开关行放在同一个卡片里，视觉上就成了"小标题"。
+         *
+         * 现在数值行也用 17.sp / IOSText，数值用 17.sp / IOSValue，
+         * 与 [IosValueRow] 完全同一套规格。
+         */
+        Text(label, fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
         Text(
             "$value $unit",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 17.sp,
+            color = Color(0xFF8E8E93),
         )
     }
     /**
