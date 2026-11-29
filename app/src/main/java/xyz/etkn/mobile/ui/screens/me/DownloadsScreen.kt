@@ -48,6 +48,7 @@ import xyz.etkn.mobile.ui.components.glassSource
 import xyz.etkn.mobile.ui.nav.LocalBottomInset
 import xyz.etkn.mobile.ui.nav.LocalNav
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
 
 /** This account's downloads: progress while running, tap a finished one to play it offline. */
 @Composable
@@ -69,7 +70,11 @@ fun DownloadsScreen() {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    /**
+     * 2026-11-29（#272）：内容区铺 iOS 页面底色 #F2F2F7。
+     * 原来这里是纯白/透明，空态看起来像"没加载完的一张白纸"。
+     */
+    Box(Modifier.fillMaxSize().background(xyz.etkn.mobile.ui.screens.me.IosSettingsBackground)) {
         if (entries.isEmpty()) {
             MessageState("还没有下载内容", icon = Icons.Rounded.Download)
         } else {

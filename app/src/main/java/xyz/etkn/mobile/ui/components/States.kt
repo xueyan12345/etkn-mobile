@@ -31,6 +31,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import xyz.etkn.mobile.ui.theme.Motion
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 /**
  * A page still loading: blank at first, the indicator fading in only if the wait is long enough
@@ -85,17 +91,58 @@ fun MessageState(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    /**
+     * 2026-11-29（#272）**空状态改成 iOS 语言**。
+     *
+     * 用户两张截图：
+     * ```
+     * 「下载」页 → 灰下载图标 + "还没有下载内容"      「这个界面是不是没做成现在的ios形式」
+     * 「我的收藏」页 → 灰占位图标 + "这里还没有内容"   「还有这个界面」
+     * ```
+     *
+     * ## 原来是
+     *
+     * ```kotlin
+     * Icon(48dp, tint = onSurfaceVariant)          ← 实心大灰图标
+     * Text(bodyLarge)                             ← Material 正文样式
+     * FilledTonalButton("重试")                    ← Material 填色按钮
+     * ```
+     * 一块灰图标配一行 Material 正文，是安卓 Material Design 的标准空态，
+     * 和现在全 App 的 iOS 卡片语言完全不是一套。
+     *
+     * ## 现在（按 iOS 系统「无内容」页的做法）
+     *
+     * ```
+     * · 图标 56dp、极淡（alpha 0.22）—— 大面积淡色图形，不是一块实心灰
+     * · 主文案 17sp Medium #8A8A8E 居中
+     * · 有操作时用 iOS 文字按钮（蓝色 17sp），不用 Material 填色按钮
+     * ```
+     * 整体更"轻"，不再抢视觉焦点。
+     */
     Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(icon, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Icon(
+                icon, null,
+                Modifier.size(56.dp),
+                tint = Color(0xFF8A8A8E).copy(alpha = 0.42f),
+            )
             Text(
                 message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF8A8A8E),
                 textAlign = TextAlign.Center,
             )
             if (actionLabel != null && onAction != null) {
-                FilledTonalButton(onClick = onAction) { Text(actionLabel) }
+                Text(
+                    actionLabel,
+                    fontSize = 17.sp,
+                    color = Color(0xFF007AFF),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onAction)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
             }
         }
     }

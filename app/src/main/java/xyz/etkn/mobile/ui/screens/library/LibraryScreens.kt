@@ -391,7 +391,11 @@ fun PosterGridScaffold(
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var barHeight by remember { mutableStateOf(64.dp) }
     val top = status + barHeight + 12.dp
-    Box(modifier.fillMaxSize()) {
+    /**
+     * 2026-11-29（#272）：网格页铺 iOS 页面底色。
+     * 用户截图「我的收藏」空态是一整张白纸，和设置页浅灰不是一套。
+     */
+    Box(modifier.fillMaxSize().background(xyz.etkn.mobile.ui.screens.me.IosSettingsBackground)) {
         Box(Modifier.fillMaxSize().glassSource(haze)) {
             when {
                 paged.items.isEmpty() && paged.loading -> LoadingState()
@@ -406,7 +410,11 @@ fun PosterGridScaffold(
         // 没有底框就不能再靠玻璃吃背景，直接给一层不透明的 surface 色，保证图标清晰。
         Column(
             Modifier.fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
+                /**
+                 * 2026-11-29（#272）：顶栏底色从 Material surface 改成 iOS 页面底色。
+                 * 用户截图里「我的收藏」整页偏白、和设置页的浅灰不是一套。
+                 */
+                .background(xyz.etkn.mobile.ui.screens.me.IosSettingsBackground)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = Etkn.space.screen, vertical = 6.dp)
                 .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
