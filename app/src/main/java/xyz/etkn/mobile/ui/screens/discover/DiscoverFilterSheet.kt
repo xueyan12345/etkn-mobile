@@ -90,10 +90,37 @@ internal fun FilterSheet(
     var picker by remember { mutableStateOf<Picker?>(null) }
     GlassSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+            /**
+             * 2026-11-29（#317）**筛选面板重新设计**。
+             *
+             * 用户原话：
+             * ```
+             * 「探索的筛选界面，还有没有办法不让它这么乱呀，能不能重新给它设计一下啊」
+             * ```
+             *
+             * ## 原来为什么"乱"
+             * ```
+             * · 排序/风格/分级 三组全是平铺标签，视觉重量完全一样
+             * · 风格有十几个，一屏灰块，找不到重点
+             * · 单选和多选长得一模一样，分不出哪个能多选
+             * · 「包含/排除」小控件挤在标题右边
+             * ```
+             *
+             * ## 现在
+             * ```
+             * 排序     → iOS 分段控件（一行，单选，白滑块）
+             * 分级     → iOS 分段控件（一行，单选）
+             * 风格     → 标签块，默认只显示 8 个 + 「更多」展开
+             * 地区/语言 → iOS 值行（左标题 / 右值 / 蓝色箭头）
+             * ```
+             * 单选走分段控件、多选走标签，一眼能分出行为差异。
+             */
             FilterGroup("排序") {
-                DiscoverSort.entries.forEach { sort ->
-                    IosFilterChip(checked = draft.sort == sort, onClick = { draft = draft.copy(sort = sort) }) { Text(sort.label) }
-                }
+                IosSegmented(
+                    options = DiscoverSort.entries.map { it.label },
+                    selectedIndex = DiscoverSort.entries.indexOf(draft.sort),
+                    onPick = { draft = draft.copy(sort = DiscoverSort.entries[it]) },
+                )
             }
             if (options.genres.isNotEmpty()) {
                 FilterGroup("风格", trailing = {
@@ -124,24 +151,36 @@ internal fun FilterSheet(
                         }
                     }
                 }) {
-                    options.genres.forEach { genre ->
+                    var genresExpanded by remember { mutableStateOf(false) }
+                    // 已选中的项永远显示（否则收起后会看不见自己选了什么）
+                    val visible = if (genresExpanded) options.genres
+                        else options.genres.filterIndexed { i, g -> i < 8 || g.value in draft.genres }
+                    visible.forEach { genre ->
                         val selected = genre.value in draft.genres
                         IosFilterChip(
                             checked = selected,
                             onClick = { draft = draft.copy(genres = if (selected) draft.genres - genre.value else draft.genres + genre.value) },
                         ) { Text(genre.label) }
                     }
+                    if (!genresExpanded && options.genres.size > visible.size) {
+                        IosFilterChip(checked = false, onClick = { genresExpanded = true }) {
+                            Text("更多 +${options.genres.size - visible.size}")
+                        }
+                    }
                 }
             }
             if (options.ratings.isNotEmpty()) {
                 FilterGroup("分级") {
-                    options.ratings.forEach { rating ->
-                        val selected = draft.rating == rating.value
-                        IosFilterChip(
-                            checked = selected,
-                            onClick = { draft = draft.copy(rating = if (selected) null else rating.value) },
-                        ) { Text(rating.label.substringAfter(". ")) }
-                    }
+                    // #317：单选也用分段控件，和多选的风格标签区分开
+                    val labels = options.ratings.map { it.label.substringAfter(". ") }
+                    IosSegmented(
+                        options = labels,
+                        selectedIndex = options.ratings.indexOfFirst { it.value == draft.rating },
+                        onPick = { idx ->
+                            val v = options.ratings.getOrNull(idx)?.value
+                            draft = draft.copy(rating = if (v == draft.rating) null else v)
+                        },
+                    )
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -499,4 +538,50 @@ private fun IosFilterChip(
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
+}
+
+
+/**
+ * iOS 分段控件（2026-11-29，#317）。
+ *
+ * 用于筛选面板里的**单选**组（排序、分级）。
+ * ```
+ * 底槽 #E3E3E8 / 9dp 圆角 / 2dp 内边距
+ * 选中块 纯白 / 7dp 圆角
+ * 文字 13sp，选中 SemiBold 黑，未选中 #3C3C43
+ * ```
+ * 和多选的 [IosFilterChip] 形成明确区分：分段=单选，标签=多选。
+ */
+@Composable
+private fun IosSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onPick: (Int) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(Color(0xFFE3E3E8))
+            .padding(2.dp),
+    ) {
+        options.forEachIndexed { index, label ->
+            val sel = index == selectedIndex
+            Box(
+                Modifier.weight(1f)
+                    .clip(RoundedCornerShape(7.dp))
+                    .then(if (sel) Modifier.background(Color.White) else Modifier)
+                    .clickable { onPick(index) }
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    fontSize = 13.sp,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }

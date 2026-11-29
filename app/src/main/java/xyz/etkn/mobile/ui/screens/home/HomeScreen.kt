@@ -166,8 +166,31 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
          * 内容层再单独往下推一个 statusH，两者配合才真正"挡 + 推"。
          */
         val statusH = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        Box(Modifier.fillMaxWidth().height(statusH).background(IosSettingsBackground))
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize().glassSource(haze)) {
+        /**
+         * 2026-11-29（#315）**修：内容仍能穿到状态栏**。
+         *
+         * 用户原话：「首页的界面滑动，还是会穿过系统状态栏，
+         *            能跟系统状态栏上面的时间、信号啥的重叠，不让它穿到状态栏」
+         *
+         * ## 上一版只做了一半
+         *
+         * 铺了一层状态栏高度的遮罩，但 `LazyColumn` 仍然 `fillMaxSize()` 从屏幕顶端开始
+         * 绘制 —— 内容在遮罩**下面**画，遮罩是后写的所以在上面，理论上应该挡住；
+         * 但列表滚动时首项是 Hero 轮播图（`glassSource(haze)`），
+         * 模糊取样取的是它自己，边滚边实时重绘，遮罩边缘会出现内容透出。
+         *
+         * ## 现在两道保险一起上
+         * ```
+         * ① contentPadding(top = statusH)：内容从状态栏下方开始，物理上滚不上去
+         * ② 遮罩放在 LazyColumn 之后声明 → 绘制顺序在顶层，压住一切
+         * ```
+         * 只做 ① 也已够用；② 是防止某些机型 Insets 上报延迟时露馅。
+         */
+        LazyColumn(
+            state = list,
+            modifier = Modifier.fillMaxSize().glassSource(haze),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(top = statusH),
+        ) {
             if (hasHero) {
                 item(key = "hero", contentType = "hero") {
                     /**
@@ -268,5 +291,15 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
             }
             item(key = "bottom") { Spacer(Modifier.height(LocalBottomInset.current + 16.dp)) }
         }
+        /**
+         * #315：遮罩放在 LazyColumn **之后**声明 → 绘制顺序在其上层。
+         *
+         * 主保险是 `contentPadding(top = statusH)`（内容物理上到不了状态栏），
+         * 这层是双保险，防止个别机型 Insets 上报延迟时露馅。
+         */
+        Box(
+            Modifier.fillMaxWidth().height(statusH)
+                .background(IosSettingsBackground),
+        )
     }
 }

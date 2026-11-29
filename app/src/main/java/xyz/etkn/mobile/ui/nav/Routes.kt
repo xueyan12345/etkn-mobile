@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import kotlinx.serialization.Serializable
+import androidx.compose.material.icons.rounded.LibraryMusic
 
 /** Start destination: the top-level tabs in one swipeable pager. */
 @Serializable data object TabsRoute
@@ -103,8 +104,24 @@ enum class TopLevel(val route: Any, val label: String, val icon: ImageVector, va
      */
     Home(HomeRoute, "首页", Icons.Outlined.Home, Icons.Rounded.Home),
     Libraries(LibrariesRoute, "媒体库", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
-    /** MusicNote：单个音符，一笔完成，对应 SF 的 music.note。 */
-    Music(MusicRoute, "音乐", Icons.Outlined.MusicNote, Icons.Rounded.MusicNote),
+    /**
+     * 音乐：换回 `LibraryMusic` 造型（用户截图指定的那个：方框 + 音符 + 后层叠）。
+     *
+     * 2026-11-29（#314）用户原话：
+     * ```
+     * 「Dock栏的图标第二个音乐那个，我想恢复成原来的那个音乐样子，
+     *   但是原来那个音乐它不是纯黑的，它有空白，
+     *   你按照现在的那个设计风格，把那个给我改一下」
+     * 「就是这个，但是现在他的风格跟其他的三个不太符，需要你把它再重新改一改」
+     * ```
+     *
+     * 与其他三个（房子/指南针/人像）的差异：`LibraryMusic` 是**多层带边框**的图形，
+     * 而另外三个都是单层轮廓/单层实心，复杂度不一致所以不协调。
+     *
+     * Dock 统一用 `selectedIcon` 槽位（实心版），两个槽位都填 Rounded，
+     * 让它的视觉重量与另外三个实心图标对齐，不再一深一浅。
+     */
+    Music(MusicRoute, "音乐", Icons.Rounded.LibraryMusic, Icons.Rounded.LibraryMusic),
     /**
      * 探索：保留 Explore（项目里验证过）。
      * TravelExplore 是更简洁的地球+镜，但同样无法确认两个变体都在，

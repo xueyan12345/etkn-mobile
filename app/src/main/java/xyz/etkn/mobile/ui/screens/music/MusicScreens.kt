@@ -705,39 +705,51 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                            androidx.compose.ui.window.Popup(
+                            /**
+                             * 2026-11-29（#311）**修严重 bug：点歌后整页卡死**。
+                             *
+                             * 用户原话：「点击歌曲，直接就变成这样了，整个应用都卡死，点不了」
+                             *
+                             * ## 根因（上一版引入的）
+                             *
+                             * 为了做 iOS 外观，把 `DropdownMenu` 换成了
+                             * `androidx.compose.ui.window.Popup` + `focusable = true`。
+                             * `Popup` 是独立窗口，嵌在 `LazyVerticalGrid` 的 `item { }`
+                             * 里会与列表的焦点管理互相拉扯，触发焦点争抢/无限重组
+                             * → 整页冻住。
+                             *
+                             * ## 现在
+                             *
+                             * 退回 `DropdownMenu`（内部自己管窗口与焦点，Lazy 列表里安全），
+                             * 外观照样做成白底 + 14dp 圆角。
+                             */
+                            DropdownMenu(
+                                expanded = menu,
                                 onDismissRequest = { menu = false },
-                                alignment = Alignment.TopEnd,
-                                properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+                                modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White),
+                                containerColor = Color.White,
                             ) {
-                                Column(
-                                    Modifier.widthIn(min = 150.dp)
-                                        .padding(top = 4.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color.White)
-                                        .padding(vertical = 6.dp),
-                                ) {
-                                    MusicSort.entries.forEach { option ->
-                                        Row(
-                                            Modifier.fillMaxWidth()
-                                                .clickable { vm.setSort(option); menu = false }
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
+                                MusicSort.entries.forEach { option ->
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .clickable { vm.setSort(option); menu = false }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            option.label,
+                                            fontSize = 16.sp,
+                                            color = Color(0xFF000000),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (option == sort) {
                                             Text(
-                                                option.label,
-                                                fontSize = 16.sp,
-                                                color = Color(0xFF000000),
-                                                modifier = Modifier.weight(1f),
+                                                "✓",
+                                                fontSize = 17.sp,
+                                                color = Color(0xFF007AFF),
+                                                fontWeight = FontWeight.SemiBold,
                                             )
-                                            if (option == sort) {
-                                                Text(
-                                                    "✓",
-                                                    fontSize = 17.sp,
-                                                    color = Color(0xFF007AFF),
-                                                    fontWeight = FontWeight.SemiBold,
-                                                )
-                                            }
                                         }
                                     }
                                 }

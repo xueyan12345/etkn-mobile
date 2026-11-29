@@ -73,7 +73,8 @@ internal fun IosGroupTitle(
         fontSize = 13.sp,
         color = IOSLabel,
         modifier = Modifier.padding(horizontal = horizontal + 16.dp, vertical = 0.dp)
-            .padding(top = if (first) 8.dp else 18.dp, bottom = 7.dp),
+            // #316：组间距按参考图从 18dp 提到 42dp（84px @2x）；首组仍留 9dp
+            .padding(top = if (first) 9.dp else 42.dp, bottom = 9.dp),
     )
 }
 
@@ -99,9 +100,10 @@ internal fun IosGroup(
          * iOS 的分组卡片：10dp 圆角（`insetGrouped` 用的是 10pt）、
          * 内容被裁在圆角内、**最后一行没有分隔线**。
          */
-        shape = RoundedCornerShape(10.dp),
+        // #316：参考图量出卡片圆角 44px @2x = 22dp；原 10dp 偏小，看着生硬
+        shape = RoundedCornerShape(22.dp),
         color = IOSCard,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontal).clip(RoundedCornerShape(10.dp)),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontal).clip(RoundedCornerShape(22.dp)),
     ) {
         Column(content = content)
     }
@@ -308,7 +310,8 @@ internal fun IosEntryRow(
 ) {
     val chip = chipColor ?: IosChipColor(label)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp)
+        // #316：行高按参考图 113px @2x = 56dp（原 44dp 偏挤）
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .clickable(onClick = onClick)
             .drawBehind {
                 if (isLast) return@drawBehind          // 组内最后一行不画线
@@ -316,7 +319,7 @@ internal fun IosEntryRow(
                 // 分隔线从图标右侧开始 —— 和 iOS 一致，不穿过彩色方块
                 drawLine(
                     color = IOSSeparator,
-                    start = Offset(34.dp.toPx() + 16.dp.toPx() + 12.dp.toPx(), y),
+                    start = Offset(16.dp.toPx() + 41.dp.toPx() + 10.dp.toPx(), y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx(),
                 )
@@ -354,10 +357,11 @@ internal fun IosEntryRow(
             androidx.compose.material3.Icon(
                 icon, null,
                 tint = Color.White,
-                modifier = Modifier.size(20.dp),
+                // #316：图标占方块 60% → 41dp × 0.6 ≈ 25dp
+                modifier = Modifier.size(25.dp),
             )
         }
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
             // #283：危险操作（退出登录）用传入的红色，其余用标准黑
             Text(label, fontSize = 17.sp, color = textColor ?: IOSText)
             if (summary != null) {

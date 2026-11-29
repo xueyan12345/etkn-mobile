@@ -61,6 +61,7 @@ import xyz.etkn.mobile.ui.nav.AccountsRoute
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.offset
 
 /**
  * Floating glass dock of the tab pager: a bar along the bottom, or a slim column at the side of
@@ -130,10 +131,27 @@ internal fun Dock(
      * v1.28.2 的值：`fillMaxWidth()` + `height(68.dp)` + `glass(Corner.panel, elevation 14dp)` + `padding(6.dp)`。
      * 中间几版改过 62dp/悬浮胶囊/圆角 31dp，现在全部回到 v1.28.2。
      */
+    /**
+     * 2026-11-29（#312）**不铺满：宽度与迷你播放条一致**。
+     *
+     * 用户原话：
+     * ```
+     * 「Dock栏的长度，改成以前的长度，我有一次跟你说铺满整个下边，
+     *   不要铺满整个下边，还改成以前的那个逻辑，好像跟音乐那个播放栏差不太多」
+     * ```
+     *
+     * 迷你播放条（`MiniPlayer`）的宽度 = 屏幕宽 - 左右各 `Etkn.space.screen`。
+     * Dock 用同一组左右边距，两条就对齐了。
+     *
+     * （`MainShell` 里 Dock 与 MiniPlayer 同在一个 Column 内，
+     *   那一层已经去掉了 horizontal padding，所以边距加在这里。）
+     */
     val frame = if (vertical) {
         Modifier.width(Etkn.space.sideDock)
     } else {
-        Modifier.fillMaxWidth().height(68.dp)
+        Modifier.fillMaxWidth()
+            .padding(horizontal = Etkn.space.screen)
+            .height(68.dp)
     }
     BoxWithConstraints(
         modifier.then(frame)
@@ -357,15 +375,28 @@ internal fun Dock(
                      * 间距 2dp → 0dp（Column 的 Arrangement.Center 自然贴紧）
                      * ```
                      */
+                    /**
+                     * 2026-11-29（#313）**图标 24dp / 文字 12sp / 间距 -1dp**。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「图标改成24，文字改成12」
+                     * 「间距能调成-1吗」
+                     * ```
+                     * Compose 的 padding / Spacer 都不接受负值，负间距用
+                     * `Modifier.offset(y = -1.dp)` 把文字上移 1dp 实现 ——
+                     * 只影响绘制位置，不改布局占位（Dock 高 68dp，余量充足）。
+                     */
                     Icon(
                         tab.selectedIcon, null,
                         tint = tint,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                     Text(
                         tab.label, color = tint, maxLines = 1,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
+                        modifier = Modifier.offset(y = (-1).dp),
                     )
                 }
             }
