@@ -136,26 +136,16 @@ fun MeScreen() {
         // 平时只是一条长搜索框，点一下才覆盖一层完整搜索界面（复刻原搜索页），
         // 底栏「搜索」标签已删。
         /**
-         * 2026-11-29（#241）**加页面大标题**。
+         * 2026-11-29（#285）**删掉页面大标题「我的」**。
          *
-         * 参考图顶部是 28-32sp 粗体大标题（「设置」），下面才是分组列表。
-         * 我们原来搜索框直接顶在最上面，缺了这一层视觉锚点，
-         * 所以整页看起来"没有起点"。
+         * 用户原话：「我的界面最上面那个我的俩字不要」
+         *
+         * 这是 #241 加的（当时按参考图的 32sp 粗体大标题做的），
+         * 但用户不需要这层视觉锚点 —— 底栏已经高亮「我的」，
+         * 页面顶部再重复一次是多余的。
+         *
+         * 整块删除；上面那个 statusBars 留白保留，搜索框直接顶上。
          */
-        item {
-            Text(
-                text = "我的",
-                fontSize = 32.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                color = IOSText,
-                modifier = Modifier.padding(
-                    start = Etkn.space.screen + 4.dp,
-                    end = Etkn.space.screen,
-                    top = 4.dp,
-                    bottom = 2.dp,
-                ),
-            )
-        }
         item {
             SearchEntry(
                 Modifier.padding(horizontal = Etkn.space.screen, vertical = 12.dp),
