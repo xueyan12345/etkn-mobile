@@ -413,7 +413,22 @@ private fun DetailContent(
                 shelf("similar", "相似推荐", data.similar) { PosterCard(it, onClick = { nav.open(it) }) }
                 item(key = "bottom") { Spacer(Modifier.height(LocalBottomInset.current + 24.dp)) }
             }
-            GlassBackBar(item.seriesName?.takeIf { item.isEpisode || item.isSeason } ?: item.name, collapsed, haze, nav::back) { onGlass ->
+            GlassBackBar(
+                title = item.seriesName?.takeIf { item.isEpisode || item.isSeason } ?: item.name,
+                collapsed = collapsed,
+                haze = haze,
+                onBack = nav::back,
+                /**
+                 * #366：**分级徽章挂在导航栏标题后面**（用户画红圈那里）。
+                 *
+                 * 用户原话：
+                 * ```
+                 * 「那个分级制度的各种分级，放在我画红圈那块最上边的剧名后边」
+                 * ```
+                 * 有分级就显示，没有就传 null（GlassBackBar 内部不会渲染）。
+                 */
+                badge = item.officialRating?.takeIf { it.isNotBlank() },
+            ) { onGlass ->
                 // 用户口径（2026-11-23）：右上角三个图标 —— 下载 / 收藏 / 已播放。
                 // 原来的搜索按钮删掉（没用），位置换成下载。
                 DetailTopActions(item, null, onGlass, vm)
@@ -748,11 +763,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
-                    // #362：分级徽章紧跟在剧名/艺术字右边；没有分级就整块不渲染
-                    item.officialRating?.takeIf { it.isNotBlank() }?.let {
-                        Spacer(Modifier.width(8.dp))
-                        RatingBadge(it)
-                    }
+                    // #366：分级已移到导航栏标题后面（GlassBackBar.badge），这里不再重复渲染
                 }
             }
             /**
@@ -1086,6 +1097,14 @@ private fun MetaLines(item: Item, source: MediaSource?, align: Alignment.Horizon
 
 @Composable
 private fun RatingBadge(text: String) {
+    /**
+     * #366：**当前无调用点**（分级已改由 `GlassBackBar(badge = ...)` 渲染在导航栏标题后）。
+     *
+     * 保留这个函数是因为它承载了「分级徽章要有阴影、压在海报上要能看清」
+     * 这一套已经调好的样式参数，将来若要再往海报上放分级可以直接复用。
+     * 编译器不会警告未使用的 private 函数，但**不要**再在详情页头部调用它，
+     * 否则分级会出现两次。
+     */
     // 用户口径（2026-11-26）：分级徽章现在画在深色渐变上，固定用浅色
     val color = Color.White.copy(alpha = 0.78f)
     Text(

@@ -152,6 +152,17 @@ fun GlassBackBar(
     collapsed: Boolean,
     haze: HazeState,
     onBack: () -> Unit,
+    /**
+     * 2026-11-29（#366）**标题后面的小徽章**（详情页用来挂分级，如「青少年」）。
+     *
+     * 用户原话：
+     * ```
+     * 「那个分级制度的各种分级，放在我画红圈那块最上边的剧名后边」
+     * ```
+     * 即：接在导航栏居中的标题后面，不是放在海报上。
+     * 传 null 就完全不渲染（有的剧没有分级）。
+     */
+    badge: String? = null,
     actions: @Composable RowScope.(onGlass: Boolean) -> Unit = {},
 ) {
     /**
@@ -247,14 +258,34 @@ fun GlassBackBar(
              * 挤过的话会偏）。左右各留 44dp 让位给按钮。
              */
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text(
-                    title,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF000000),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                /**
+                 * #366：标题 + 分级徽章同一行，整体仍居中。
+                 *
+                 * 徽章样式：13sp、#8E8E93，前面一个 4dp 间隔，不画背景框
+                 * —— iOS 导航栏里这种附属信息都是纯文字，加边框会显得像按钮。
+                 */
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        title,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF000000),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!badge.isNullOrBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            badge,
+                            fontSize = 13.sp,
+                            color = Color(0xFF8E8E93),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
             /**
              * 2026-11-29（#362）**修：右上角三个按钮只显示一个**。
