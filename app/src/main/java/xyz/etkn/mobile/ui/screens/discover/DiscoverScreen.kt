@@ -92,6 +92,7 @@ import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.Corner
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
+import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 
 @Composable
 fun DiscoverScreen() {
@@ -185,7 +186,14 @@ fun DiscoverScreen() {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    /**
+     * 2026-11-29（#252）**补实色背景**。
+     *
+     * 原来最外层只有 `glassSource(haze)`（模糊源声明），没有画自己的底 →
+     * 整页透明，透出来的是下层页签的玻璃灰，看着"底色不纯"。
+     * 用户对搜索页提过这个问题，这里是同一个根因。
+     */
+    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
         Box(Modifier.fillMaxSize().glassSource(haze)) {
             when {
                 paged.items.isEmpty() && paged.loading -> LoadingState()

@@ -96,6 +96,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.clip
+import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 
 @Composable
 fun SearchScreen() {
@@ -131,7 +132,20 @@ fun SearchScreen() {
         if (!active && focused) focusManager.clearFocus()
     }
 
-    Box(Modifier.fillMaxSize()) {
+    /**
+     * 2026-11-29（#252）**搜索页补上自己的实色背景**。
+     *
+     * 用户原话：「你看那个搜索栏，它那个底色好像也是跟那个 Dock 栏现在一样」
+     *
+     * 根因：这个页面最外层只有 `glassSource(haze)`（声明「我是模糊源」），
+     * **没有画自己的底**。于是整页是透明的，透出来的是下层页签
+     * （首页/资源库…）的玻璃底色 —— 而玻璃色是我上一版刚改成中性灰的，
+     * 所以搜索页看着跟 Dock 一样灰。
+     *
+     * iOS 的搜索页是不透明浅灰底（#F2F2F7），不叠在别的页面上透。
+     * 这里补上实色，同时也把 haze 留着（顶栏还要用它做模糊）。
+     */
+    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
         Box(Modifier.fillMaxSize().glassSource(haze)) {
             /**
              * 用户口径（2026-11-23）：库内结果和探索（在线）结果**永远同时展示**，

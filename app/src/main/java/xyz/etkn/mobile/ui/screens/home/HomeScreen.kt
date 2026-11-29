@@ -59,6 +59,8 @@ import xyz.etkn.mobile.ui.nav.LocalStartInset
 import xyz.etkn.mobile.ui.nav.TopLevel
 import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.LocalSettings
+import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
+import androidx.compose.foundation.background
 
 @Composable
 fun HomeScreen() {
@@ -119,7 +121,8 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
     }
     val haze = rememberHazeState()
 
-    Box(Modifier.fillMaxSize()) {
+    // 2026-11-29（#252）：补实色底，同搜索页/探索页（原来透明透出下层玻璃灰）
+    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().glassSource(haze)) {
             if (hasHero) {
                 item(key = "hero", contentType = "hero") {
