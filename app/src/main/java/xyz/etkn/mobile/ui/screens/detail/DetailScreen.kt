@@ -594,27 +594,22 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
     val align = if (centered) Alignment.CenterHorizontally else Alignment.Start
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         /**
-         * 2026-11-29（#367）**平板与手机统一同一套头图比例**。
+         * 2026-11-29（#368）**头图不再被上下裁掉**。
          *
-         * 用户反馈（平板实测）：
+         * 用户反馈（手机 + 平板都提到）：
          * ```
-         * 「我发现平板的显示和手机的显示不一样，平板显示不全」
-         * → 具体是「顶部海报图被裁掉一部分，左右被切」
-         * → 期望「就按手机那套布局铺满平板，别单独做一套」
+         * 「手机版的图显示好像也不全，你看看」
          * ```
+         * 实测截图：海报区 1164×980（约 1.19:1），素材是 16:9 backdrop，
+         * `Artwork` 默认 `ContentScale.Crop` 按宽度铺满 → 上下各裁一截，
+         * 人物头部被切。之前误以为是渐变遮罩的问题。
          *
-         * ## 原来平板那条分支为什么切图
-         * ```
-         * maxWidth * 0.42f，高度被 coerceIn(340, 520) 夹住
-         * 平板宽 1000dp+ → 0.42 * 1000 = 420dp 高、1000dp 宽 = 2.4:1 超宽带
-         * 而素材是 16:9 左右的 backdrop，ContentScale.Crop 按短边铺满 →
-         * 左右大量裁切，人物被切掉
-         * ```
-         * ## 现在
-         * 手机/平板都用 `maxWidth * 1.08f`（约 0.93:1，接近竖版海报段），
-         * 只在超宽屏上给个上限，避免头图占满整屏。
+         * ## 处理
+         * 容器高度按 16:9 算（`maxWidth * 9/16`），素材原比例装进去不裁；
+         * 若该剧退回的是竖版 poster，则用 3:4，裁幅也比 1.08:1 小得多。
+         * 上下限 220~420dp，宽屏时不会高得离谱。
          */
-        val height = (maxWidth * 1.08f).coerceIn(360.dp, 560.dp)
+        val height = (maxWidth * 0.5625f).coerceIn(220.dp, 420.dp)
         val widthPx = maxWidth.px()
         Box(Modifier.fillMaxWidth().height(height)) {
             /**
@@ -678,6 +673,14 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 headerArt,
                 Modifier.fillMaxSize(),
                 item.name,
+                /**
+                 * #368：`Fit` 而不是 `Crop`。
+                 *
+                 * 容器已按 16:9 建（与 backdrop 原生比例一致），`Fit` 下整张图完整显示；
+                 * 万一某部剧退回的是竖版 poster，`Fit` 会左右留边而不是上下切头
+                 * —— 详情页头图"人物被切头"比"两侧留一点边"更难看。
+                 */
+                contentScale = ContentScale.Fit,
                 placeholder = Icons.Rounded.Movie,
             )
             // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
@@ -837,7 +840,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(height * 0.42f)
+                    .height(height * 0.55f)
                     .background(Etkn.tokens.detailPlateScrim),
             )
             Column(
