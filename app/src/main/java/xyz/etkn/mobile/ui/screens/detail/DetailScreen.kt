@@ -152,6 +152,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.CheckCircle
 import kotlin.math.abs
+import androidx.compose.foundation.shape.CircleShape
 
 @Composable
 fun DetailScreen(id: String) {
@@ -782,7 +783,8 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 评分/日期那块在底部渐变里（约 62% 起），
                      * 42% 正好在它们上方、仍留在画面主体区域。
                      */
-                    .padding(top = height * 0.42f),
+                    // #373：头图高度已由素材比例决定（= maxWidth / artRatio），据此算 42%
+                    .padding(top = (maxWidth / artRatio) * 0.42f),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (heroLogo != null) {
@@ -868,7 +870,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(height * 0.55f)
+                    .height((maxWidth / artRatio) * 0.55f)
                     .background(Etkn.tokens.detailPlateScrim),
             )
             Column(
