@@ -419,15 +419,20 @@ private fun DetailContent(
                 haze = haze,
                 onBack = nav::back,
                 /**
-                 * #366：**分级徽章挂在导航栏标题后面**（用户画红圈那里）。
+                 * 2026-11-29（#367）**分级从导航栏撤下**。
                  *
                  * 用户原话：
                  * ```
-                 * 「那个分级制度的各种分级，放在我画红圈那块最上边的剧名后边」
+                 * 「首先分级制度放在最上面不好看，把它拿下来，
+                 *   放到三行媒体信息的最右边上方的位置，
+                 *   显示形式跟之前的一样带点阴影和动态调节的防止看不清」
+                 * 「然后拿掉分级之后，剩下的剧名要在上面居中」
                  * ```
-                 * 有分级就显示，没有就传 null（GlassBackBar 内部不会渲染）。
+                 *
+                 * 分级改由 `MediaInfoSection` 渲染在右栏三行媒体信息的右上角，
+                 * 那里是压在渐变上的白字，所以沿用 `RatingBadge`（带阴影）。
                  */
-                badge = item.officialRating?.takeIf { it.isNotBlank() },
+                badge = null,
             ) { onGlass ->
                 // 用户口径（2026-11-23）：右上角三个图标 —— 下载 / 收藏 / 已播放。
                 // 原来的搜索按钮删掉（没用），位置换成下载。
@@ -588,8 +593,28 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
     val urls = images()
     val align = if (centered) Alignment.CenterHorizontally else Alignment.Start
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Phones: a tall poster-like header; tablets: a wide band so the details stay on screen.
-        val height = if (maxWidth >= 600.dp) (maxWidth * 0.42f).coerceIn(340.dp, 520.dp) else (maxWidth * 1.08f).coerceIn(360.dp, 560.dp)
+        /**
+         * 2026-11-29（#367）**平板与手机统一同一套头图比例**。
+         *
+         * 用户反馈（平板实测）：
+         * ```
+         * 「我发现平板的显示和手机的显示不一样，平板显示不全」
+         * → 具体是「顶部海报图被裁掉一部分，左右被切」
+         * → 期望「就按手机那套布局铺满平板，别单独做一套」
+         * ```
+         *
+         * ## 原来平板那条分支为什么切图
+         * ```
+         * maxWidth * 0.42f，高度被 coerceIn(340, 520) 夹住
+         * 平板宽 1000dp+ → 0.42 * 1000 = 420dp 高、1000dp 宽 = 2.4:1 超宽带
+         * 而素材是 16:9 左右的 backdrop，ContentScale.Crop 按短边铺满 →
+         * 左右大量裁切，人物被切掉
+         * ```
+         * ## 现在
+         * 手机/平板都用 `maxWidth * 1.08f`（约 0.93:1，接近竖版海报段），
+         * 只在超宽屏上给个上限，避免头图占满整屏。
+         */
+        val height = (maxWidth * 1.08f).coerceIn(360.dp, 560.dp)
         val widthPx = maxWidth.px()
         Box(Modifier.fillMaxWidth().height(height)) {
             /**
@@ -657,7 +682,8 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
             )
             // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
             Box(Modifier.fillMaxWidth().height(96.dp).background(Etkn.tokens.heroTopScrim))
-            Box(Modifier.fillMaxSize().background(Etkn.tokens.detailScrim))
+            // （#367：满屏 detailScrim 已移除 —— 它 55% 起过渡到 scheme.surface，
+            //   与底部 detailPlateScrim 重叠，导致海报下缘一块又黑又厚的实心块）
                         /**
              * 用户口径（2026-11-23）**头部按参考图重做（第一层 + 第二层共用）**。
              *
@@ -709,9 +735,10 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
              */
             Column(
                 Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.TopCenter)
                     .fillMaxWidth(0.78f)
-                    .padding(start = Etkn.space.screen)
+                    // #367：分级拿走后，剩下的剧名/艺术字在顶部**居中**
+                    .padding(horizontal = Etkn.space.screen)
                     /**
                      * 2026-11-29（#365）**艺术字往下移，放到评分上方**。
                      *
@@ -2353,6 +2380,31 @@ private fun MediaTechRows(
     val currentSub = subs.firstOrNull { it.isDefault }
 
     Column(Modifier.fillMaxWidth()) {
+        /**
+         * 2026-11-29（#367）**分级徽章放在三行媒体信息的右上角**。
+         *
+         * 用户原话：
+         * ```
+         * 「首先分级制度放在最上面不好看，把它拿下来，
+         *   放到三行媒体信息的最右边上方的位置，显示形式跟之前的一样
+         *   带点阴影和动态调节的防止看不清，我给你画圈了大概位置」
+         * ```
+         *
+         * ## 为什么这里需要阴影
+         * 这一块压在**海报的彩色区域 + 底部渐变**上，底色深浅不定（有雪地、有黑夜、有火光）。
+         * 纯白字在亮背景上会糊掉，所以沿用 `RatingBadge` 那套已经调过的参数：
+         * ```
+         * 颜色 Color.White 78%
+         * 阴影 黑 75% / offset(0,2) / blur 12  ← 亮背景压暗一圈，暗背景完全看不出
+         * ```
+         * 位置：这一栏是右对齐的，徽章放在最上面一行、靠右（`Alignment.End`），
+         * 与下面三行的右边缘对齐。
+         */
+        item.officialRating?.takeIf { it.isNotBlank() }?.let {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                RatingBadge(it)
+            }
+        }
         // ① 视频
         MediaTechRow(
             icon = Icons.Rounded.Movie,
