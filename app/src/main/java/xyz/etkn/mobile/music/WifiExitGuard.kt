@@ -136,6 +136,14 @@ object WifiExitGuard {
                         runCatching {
                             context.applicationContext.graph.settings.rememberWifi(now)
                         }
+                        /**
+                         * 用户口径（#225）**连上目标 WiFi 就上膛，不必等放歌。**
+                         *
+                         * 原来这里只记候选项，armed 只在 `onPlaybackChanged`
+                         * （播放状态变化）时才可能被置上 —— 不放歌就永远不上膛，
+                         * 也就永不退出。现在连上的瞬间就校准一次。
+                         */
+                        runCatching { calibrateArmed(context.applicationContext) }
                     }
                 }
             }
@@ -241,27 +249,39 @@ object WifiExitGuard {
                 "判定: enabled=${s.wifiExitEnabled} target=「${s.wifiExitSsid}」armed=${s.wifiExitArmed}",
             )
             if (!s.wifiExitEnabled) return@launch
-            if (playing) {
-                val now = currentSsid(context)
-                android.util.Log.i("ETKN-WifiExit", "当前 SSID=「$now」")
-                if (now == null) {
-                    android.util.Log.w(
-                        "ETKN-WifiExit",
-                        "!! 读不到 SSID —— 检查①位置权限是否授予 ②手机定位开关是否打开",
-                    )
-                } else if (now == s.wifiExitSsid && !s.wifiExitArmed) {
-                    context.graph.settings.setWifiExitArmed(true)
-                    android.util.Log.i("ETKN-WifiExit", "✅ 已上膛：连着「$now」且在放歌")
-                } else if (now != s.wifiExitSsid) {
-                    android.util.Log.i(
-                        "ETKN-WifiExit",
-                        "当前 WiFi「$now」≠ 目标「${s.wifiExitSsid}」，不上膛",
-                    )
-                }
-            } else if (s.wifiExitArmed) {
+
+            /**
+             * 用户口径（2026-11-29，#225）**不再要求「正在播放音乐」。**
+             *
+             * 用户原话：
+             * 「现在的条件不是必须播放音乐时候断开才退出吗，
+             *   你给我把播放音乐这个条件删掉，只要是检测到设置的wifi断了，
+             *   直接就退出app」
+             *
+             * 原逻辑：`playing==true` 且 SSID==目标 → 上膛；`playing==false` → 解除。
+             * 结果就是必须先放歌，否则永远不会退出。
+             *
+             * 现在只看 WiFi：连着目标就上膛，不在目标就解除。
+             * `playing` 参数保留在签名里（调用方还在传），但不参与判定。
+             */
+            val now = currentSsid(context)
+            android.util.Log.i("ETKN-WifiExit", "当前 SSID=「$now」playing=$playing（已不参与判定）")
+            if (now == null) {
+                android.util.Log.w(
+                    "ETKN-WifiExit",
+                    "!! 读不到 SSID —— 检查①位置权限是否授予 ②手机定位开关是否打开",
+                )
+            } else if (now == s.wifiExitSsid && !s.wifiExitArmed) {
+                context.graph.settings.setWifiExitArmed(true)
+                android.util.Log.i("ETKN-WifiExit", "✅ 已上膛：连着「$now」（不再要求放歌）")
+            } else if (now != s.wifiExitSsid && s.wifiExitArmed) {
                 context.graph.settings.setWifiExitArmed(false)
-                android.util.Log.i("ETKN-WifiExit", "已解除：停止播放")
+                android.util.Log.i(
+                    "ETKN-WifiExit",
+                    "当前 WiFi「$now」≠ 目标「${s.wifiExitSsid}」，解除上膛",
+                )
             }
+
         }
     }
 
@@ -269,9 +289,20 @@ object WifiExitGuard {
         if (exiting) return
         val s = context.graph.settings.flow.first()
         if (!s.wifiExitEnabled || s.wifiExitSsid.isBlank()) return
+
+        /**
+         * 用户口径（#225）**不因为「没上膛」而跳过**。
+         *
+         * 原代码这里是：
+         * ```kotlin
+         * if (!s.wifiExitArmed) { Log.i(..., "未上膛（这次没放歌），不退出"); return }
+         * ```
+         * 配合「必须放歌才上膛」，效果就是「不放歌时断 WiFi 不退出」。
+         * 现在只要开了开关、设了目标 WiFi、确实离开了那个 WiFi，就退出。
+         * armed 仅用于日志，不再当闸门。
+         */
         if (!s.wifiExitArmed) {
-            android.util.Log.i("ETKN-WifiExit", "WiFi 断开但未上膛（这次没放歌），不退出")
-            return
+            android.util.Log.i("ETKN-WifiExit", "（armed=false，仅记录，不再阻止退出）")
         }
         /** 二次确认：切到另一个 WiFi 时 onLost 也会触发，这里再读一次当前 SSID。 */
         val now = currentSsid(context)
@@ -325,13 +356,62 @@ object WifiExitGuard {
         android.os.Process.killProcess(android.os.Process.myPid())
     }
 
+    /**
+     * 按当前 SSID 校准 armed（连着目标 → true；不在目标 → false）。
+     *
+     * 与 `syncArmed` 逻辑相同，但用于「WiFi 状态变化时」的实时校准
+     * （#225：不再依赖播放状态才上膛）。
+     */
+    private suspend fun calibrateArmed(context: Context) {
+        val s = context.graph.settings.flow.first()
+        if (!s.wifiExitEnabled || s.wifiExitSsid.isBlank()) return
+        val now = currentSsid(context) ?: return
+        val should = (now == s.wifiExitSsid)
+        if (should != s.wifiExitArmed) {
+            context.graph.settings.setWifiExitArmed(should)
+            android.util.Log.i(
+                "ETKN-WifiExit",
+                "WiFi 变化校准：「$now」目标「${s.wifiExitSsid}」→ armed=$should",
+            )
+        }
+    }
+
+    /**
+     * 启动校准上膛状态。
+     *
+     * 用户口径（2026-11-29，#225）**改成双向校准**。
+     *
+     * 原实现只做「清」不做「置」：
+     * ```
+     * armed=true 但当前不在目标 WiFi → 清掉
+     * armed=false 且当前就在目标 WiFi → 什么都不做（等下一次 onPlaybackChanged）
+     * ```
+     * 而 `onPlaybackChanged` 只在播放状态变化时才被调用，
+     * 所以「App 启动时就连着目标 WiFi、但没放歌」这个情形永远不会上膛。
+     *
+     * 现在启动时直接按当前 SSID 校准：
+     * ```
+     * 在目标 WiFi 上   → armed = true
+     * 不在目标 WiFi 上 → armed = false
+     * ```
+     */
     private suspend fun syncArmed(context: Context) {
         val s = context.graph.settings.flow.first()
-        if (!s.wifiExitEnabled) return
+        if (!s.wifiExitEnabled || s.wifiExitSsid.isBlank()) return
         val now = currentSsid(context)
-        if (s.wifiExitArmed && now != s.wifiExitSsid) {
-            context.graph.settings.setWifiExitArmed(false)
-            android.util.Log.i("ETKN-WifiExit", "启动校准：当前「$now」≠目标，清除上膛")
+        if (now == null) {
+            android.util.Log.w("ETKN-WifiExit", "启动校准：读不到 SSID，保持原状态 armed=${s.wifiExitArmed}")
+            return
+        }
+        val should = (now == s.wifiExitSsid)
+        if (should != s.wifiExitArmed) {
+            context.graph.settings.setWifiExitArmed(should)
+            android.util.Log.i(
+                "ETKN-WifiExit",
+                "启动校准：当前「$now」目标「${s.wifiExitSsid}」→ armed=$should",
+            )
+        } else {
+            android.util.Log.i("ETKN-WifiExit", "启动校准：状态已正确 armed=$should（「$now」）")
         }
     }
 
