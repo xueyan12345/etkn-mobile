@@ -92,6 +92,7 @@ import androidx.compose.foundation.layout.Arrangement
 import xyz.etkn.mobile.ui.components.GlassSheet
 import xyz.etkn.mobile.ui.components.EtknLoading
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 /** Long-press / overflow menu of the current shell; null outside it (previews, player). */
 val LocalItemMenu = staticCompositionLocalOf<ItemMenu?> { null }
