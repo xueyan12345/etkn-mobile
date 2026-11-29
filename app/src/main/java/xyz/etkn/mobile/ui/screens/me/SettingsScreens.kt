@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -84,6 +85,9 @@ import androidx.compose.runtime.LaunchedEffect
 import xyz.etkn.mobile.data.settings.HiddenLibrariesPerAccount
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.fillMaxHeight
 
 enum class SettingsPage(val title: String) {
     Appearance("外观"),
@@ -115,9 +119,30 @@ fun SettingsScreen(page: SettingsPage) {
                 .verticalScroll(rememberScrollState())
                 .padding(top = glassBarClearance()),
         ) {
-            SettingsGroup {
+            /**
+             * 2026-11-29（#235）**二级页从「一个大卡包所有行」拆成多张卡**。
+             *
+             * 用户原话：
+             *   「人家这个设置里边是带各种分类的，咱们那个就设置就是一长条全下来，
+             *    一点也不好看，不美观」
+             *   「反正就是整体，我想把这个设计成 iOS 的感觉」
+             *
+             * iOS 设置二级页的样子是：一页里 3-5 张独立卡片，
+             * 每张卡 2-4 行（比如「播放行为」「缓存」「音轨字幕」各一张），
+             * 卡与卡之间有 18dp 留白和可选的分组标题。
+             *
+             * 我们原来是一个 `SettingsGroup` 把所有行都装进去 ——
+             * 十几行连成一条，既没有层次也不好扫读。
+             *
+             * 现在外层不再包组，每个 page 分支自己铺若干 `IosGroup`。
+             * **业务行（ChoiceRow/SwitchRow/CacheSettings…）一个都没动**，
+             * 只是换外层容器。
+             */
+            Column(Modifier.padding(top = 8.dp)) {
                 when (page) {
                     SettingsPage.Appearance -> {
+                        IosGroupTitle("主题")
+                        IosGroup {
                         ChoiceRow("主题", ThemeMode.entries, settings.themeMode, { it.label }) { scope.launch { graph.settings.setTheme(it) } }
                         val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ColorSource.entries else listOf(ColorSource.Server)
                         if (sources.size > 1) {
@@ -142,11 +167,18 @@ fun SettingsScreen(page: SettingsPage) {
                                 (context as? Activity)?.recreate()
                             }
                         }
+                        }
                         val wide = LocalWindowLayout.current.wide
                         if (wide) {
-                            ChoiceRow("导航位置", NavPosition.entries, settings.navPosition, { it.label }) { scope.launch { graph.settings.setNavPosition(it) } }
+                            IosGroupTitle("导航栏")
+                            IosGroup {
+                                ChoiceRow("导航位置", NavPosition.entries, settings.navPosition, { it.label }) { scope.launch { graph.settings.setNavPosition(it) } }
+                            }
                         }
-                        TabPicker(settings, side = wide && settings.navPosition == NavPosition.Side) { scope.launch { graph.settings.setTabs(it) } }
+                        IosGroupTitle(if (wide && settings.navPosition == NavPosition.Side) "侧栏项目" else "底栏项目")
+                        IosGroup {
+                            TabPicker(settings, side = wide && settings.navPosition == NavPosition.Side) { scope.launch { graph.settings.setTabs(it) } }
+                        }
                     }
                     /**
                      * 用户口径（2026-11-27）**新板块：媒体库设置**（位置 = 外观和播放之间）。
@@ -163,6 +195,8 @@ fun SettingsScreen(page: SettingsPage) {
                         val heroNow = remember(mlSessionKey, settings.heroMode) {
                             HeroModePerAccount.read(mlContext, mlSessionKey, settings.heroMode)
                         }
+                        IosGroupTitle("首页")
+                        IosGroup {
                         ChoiceRow("首页推荐", HeroMode.entries, heroNow, { it.label }) {
                             // 只写当前账号，绝不改全局默认值（沿用 11-23 的口径）
                             HeroModePerAccount.write(mlContext, mlSessionKey, it)
@@ -179,26 +213,40 @@ fun SettingsScreen(page: SettingsPage) {
                         }
                         /** 服务端存的开关，见 ServerPreferences.kt 的 ServerHideWatchedLatest。 */
                         ServerHideWatchedLatest()
-                        /** 本地存的通知开关，生效点 MainShell.kt 的 IngestNoticesEffect。 */
-                        SwitchRow("入库与获取通知", settings.ingestNotices) {
-                            scope.launch { graph.settings.setIngestNotices(it) }
+                        }
+                        IosGroupTitle("通知")
+                        IosGroup {
+                            /** 本地存的通知开关，生效点 MainShell.kt 的 IngestNoticesEffect。 */
+                            SwitchRow("入库与获取通知", settings.ingestNotices) {
+                                scope.launch { graph.settings.setIngestNotices(it) }
+                            }
                         }
                     }
                     SettingsPage.Playback -> {
-                        ChoiceRow("播放内核", PlayerEngine.entries, settings.engine, { it.label }) { scope.launch { graph.settings.setEngine(it) } }
-                        ChoiceRow("解码", DecoderPreference.entries, settings.decoder, { it.label }) { scope.launch { graph.settings.setDecoder(it) } }
-                        ChoiceRow("片头片尾", SkipMode.entries, settings.skipMode, { it.label }) { scope.launch { graph.settings.setSkipMode(it) } }
-                        ChoiceRow("默认倍速", listOf(1f, 1.25f, 1.5f, 2f), settings.defaultSpeed, { "${it}×" }) { scope.launch { graph.settings.setDefaultSpeed(it) } }
-                        SwitchRow("自动播放下一集", settings.autoPlayNext) { scope.launch { graph.settings.setAutoPlayNext(it) } }
-                        SwitchRow("后台播放", settings.backgroundPlay) { scope.launch { graph.settings.setBackgroundPlay(it) } }
+                        // ── 卡 1：播放行为（内核/解码/倍速/连播）──
+                        IosGroupTitle("播放")
+                        IosGroup {
+                            ChoiceRow("播放内核", PlayerEngine.entries, settings.engine, { it.label }) { scope.launch { graph.settings.setEngine(it) } }
+                            ChoiceRow("解码", DecoderPreference.entries, settings.decoder, { it.label }) { scope.launch { graph.settings.setDecoder(it) } }
+                            ChoiceRow("片头片尾", SkipMode.entries, settings.skipMode, { it.label }) { scope.launch { graph.settings.setSkipMode(it) } }
+                            ChoiceRow("默认倍速", listOf(1f, 1.25f, 1.5f, 2f), settings.defaultSpeed, { "${it}×" }) { scope.launch { graph.settings.setDefaultSpeed(it) } }
+                            SwitchRow("自动播放下一集", settings.autoPlayNext) { scope.launch { graph.settings.setAutoPlayNext(it) } }
+                            SwitchRow("后台播放", settings.backgroundPlay) { scope.launch { graph.settings.setBackgroundPlay(it) } }
+                        }
+                        // ── 卡 2：音轨与字幕偏好（服务端存）──
                         ServerPlaybackPreferences()
-                        // 用户口径（2026-11-23）：照参考图的缓存设置六项
-                        CacheSettings(settings)
+                        // ── 卡 3：缓存 ──
+                        IosGroupTitle("缓存")
+                        IosGroup {
+                            // 用户口径（2026-11-23）：照参考图的缓存设置六项
+                            CacheSettings(settings)
+                        }
+                        // ── 卡 4：WiFi 退出 ──
                         // 用户口径（2026-11-27 #74）：放最后
                         WifiExitSettings(settings)
                     }
-                    SettingsPage.Danmaku -> DanmakuControls(settings.danmaku) { scope.launch { graph.settings.setDanmaku(it) } }
-                    SettingsPage.Update -> UpdateSettings(settings)
+                    SettingsPage.Danmaku -> IosGroup { DanmakuControls(settings.danmaku) { scope.launch { graph.settings.setDanmaku(it) } } }
+                    SettingsPage.Update -> IosGroup { UpdateSettings(settings) }
                 }
             }
             Spacer(Modifier.height(LocalBottomInset.current + 16.dp))
@@ -365,15 +413,63 @@ private fun SliderRow(
     val steps = (((range.endInclusive - range.start) / step).roundToInt() - 1).coerceAtLeast(0)
     Column(Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text(format(local), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            // #233：和 IosValueRow 同一套字号/颜色，不再用 Material typography
+            Text(label, fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
+            Text(format(local), fontSize = 17.sp, color = Color(0xFF8A8A8E))
         }
-        val state = remember(steps, range) { SliderState(local, steps, range) }
-        state.value = local
+        /**
+         * 2026-11-29（#233）**滑块改成 iOS 样子**。
+         *
+         * 用户原话：「那个缩放那个一看就是老安卓风」。
+         *
+         * Material 3 的 Slider 默认视觉：
+         * ```
+         * · 轨道上有一排小圆点刻度
+         * · 滑块是一根竖线（3dp 宽）
+         * · 已走过的一段是饱和主色（紫/蓝）
+         * ```
+         * 这就是典型的安卓感。iOS 的滑块是：
+         * ```
+         * · 细轨道 4dp，圆角，无刻度点
+         * · 滑块是白色圆点 + 柔和投影
+         * · 已走过的一段用中性灰，不用饱和色
+         * ```
+         * 用 `thumb` / `track` 两个 slot 手工画，绕开默认样式。
+         *
+         * 用 `Slider(value, onValueChange, ...)` 这个老重载而不是 `SliderState`，
+         * 因为前者在所有 Compose 版本上都有 thumb/track slot，签名稳定。
+         */
         Slider(
-            state = state,
+            value = local,
             onValueChange = { local = it },
             onValueChangeFinished = { onCommit(local) },
+            valueRange = range,
+            steps = steps,
+            thumb = {
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .shadow(2.dp, CircleShape)
+                        .background(Color.White, CircleShape),
+                )
+            },
+            track = { sliderState ->
+                val span = range.endInclusive - range.start
+                val fraction = if (span > 0f) {
+                    ((sliderState.value - range.start) / span).coerceIn(0f, 1f)
+                } else 0f
+                Box(
+                    Modifier.fillMaxWidth().height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0x1F000000)),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(fraction).fillMaxHeight()
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFF8E8E93)),
+                    )
+                }
+            },
         )
     }
 }

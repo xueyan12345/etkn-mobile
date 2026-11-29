@@ -87,6 +87,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.VideoLibrary
 import xyz.etkn.mobile.data.settings.HiddenLibrariesPerAccount
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun MeScreen() {
@@ -384,27 +385,43 @@ fun AccountsScreen() {
  * 只是个入口 —— 点一下才弹出完整搜索界面（SearchScreen），平时不占功能。
  */
 @Composable
+/**
+ * 顶部搜索入口（点开是整层搜索界面）。
+ *
+ * 2026-11-29（#234）**从 Material 大胶囊改成 iOS 搜索框**。
+ *
+ * 原来：
+ * ```
+ * shape = Corner.panel（28dp 大圆角）
+ * color = surfaceContainerHigh（带主题色相）
+ * 高 44dp 左右，整条是个饱满的"药丸"
+ * ```
+ * 用户对这类大胶囊明确表达过反感（「我不想要那种大胶囊的椭圆按钮」），
+ * 而且 iOS 设置页顶部的搜索框是**10dp 圆角的浅灰条**，不是药丸。
+ *
+ * 现在：10dp 圆角、`#E3E3E8`（iOS 的 quaternary fill 量级）、
+ * 图标与文字用次级灰，高度 36dp，和卡片同宽。
+ */
 private fun SearchEntry(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        shape = Corner.panel,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.fillMaxWidth(),
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFFE3E3E8))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Rounded.Search, "搜索",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "搜索电影、剧集、音乐",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Icon(
+            Icons.Rounded.Search, "搜索",
+            tint = Color(0xFF8A8A8E),
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "搜索电影、剧集、音乐",
+            fontSize = 17.sp,
+            color = Color(0xFF8A8A8E),
+        )
     }
 }
