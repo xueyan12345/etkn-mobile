@@ -98,7 +98,6 @@ fun MeScreen() {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = Settings())
     val session = (graph.sessions.state.collectAsStateWithLifecycle().value as? SessionState.SignedIn)?.session ?: return
     var confirmLogout by remember { mutableStateOf(false) }
-    var exportingLog by remember { mutableStateOf(false) }
     // 用户口径（2026-11-23）：搜索覆盖层开关（搜索已从底栏挪到这里）
     var showSearch by remember { mutableStateOf(false) }
 
@@ -156,14 +155,23 @@ fun MeScreen() {
                 }
                 Entry(Icons.Rounded.PlayCircle, "播放", "解码 · ${settings.decoder.label}") { nav.to(SettingsRoute(SettingsPage.Playback.name)) }
                 Entry(Icons.Rounded.ChatBubble, "弹幕", if (settings.danmaku.enabled) "开启" else "关闭") { nav.to(SettingsRoute(SettingsPage.Danmaku.name)) }
-                Entry(Icons.Rounded.SystemUpdate, "检查更新", "v${BuildConfig.VERSION_NAME} · ${if (settings.autoUpdate) "自动" else "手动"}") {
+                /**
+                 * 2026-11-29（#236/#238）**「检查更新」+「播放器日志」收进「关于」**。
+                 *
+                 * 用户原话三条：
+                 *   「把那个播放日志移动到播放的里边」
+                 *   「单开一个关于的设置，把检查更新和这个界面最下边显示的版本号移动到关于里边」
+                 *   「弹幕那个必须得单开一个还跟现在一样」
+                 *
+                 * 所以「我的」页这里只剩一个「关于」入口：
+                 *   · 检查更新      → 关于页的第二张卡
+                 *   · 版本号        → 关于页的第一张卡（原来挂在页面最底部的 Text 已删）
+                 *   · 播放器日志    → 播放页最后一张卡（见 SettingsScreens.kt Playback 分支）
+                 *   · 弹幕          → 保持独立入口，位置不变
+                 */
+                Entry(Icons.Rounded.Info, "关于", "v${BuildConfig.VERSION_NAME}") {
                     nav.to(SettingsRoute(SettingsPage.Update.name))
                 }
-                /**
-                 * 用户口径（2026-11-26）**入口改名「播放器日志」**。
-                 * 需求原文：「导出日志功能改成播放日志」
-                 */
-                Entry(Icons.Rounded.BugReport, "播放器日志") { exportingLog = true }
             }
         }
         item {
@@ -171,18 +179,9 @@ fun MeScreen() {
                 Entry(Icons.AutoMirrored.Rounded.Logout, "退出登录", tint = MaterialTheme.colorScheme.error, chevron = false) { confirmLogout = true }
             }
         }
-        item {
-            Text(
-                "ETKN Mobile ${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(24.dp),
-            )
-        }
     }
     }
 
-    if (exportingLog) PlayerLogsScreen(onDismiss = { exportingLog = false }, graph = graph)
 
     // 用户口径（2026-11-23）：点击搜索框后覆盖一层完整搜索界面（复刻原搜索页）
     if (showSearch) {

@@ -49,37 +49,84 @@ import xyz.etkn.mobile.graph
 import xyz.etkn.mobile.ui.components.GlassSheet
 import androidx.compose.runtime.LaunchedEffect
 import xyz.etkn.mobile.ui.components.EtknLoading
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
 
-/** Settings → 检查更新. */
+/**
+ * Settings → 关于。
+ *
+ * 2026-11-29（#236）**从「检查更新」扩成「关于」**，并接管原来挂在
+ * 「我的」页最底下的版本号 —— 用户原话：
+ *   「单开一个关于的设置，把检查更新和这个界面最下边显示的版本号
+ *    移动到关于里边」
+ *
+ * iOS 的「关于本机」就是这种样子：版本号是一行只读信息，
+ * 更新检查是它下面一行可点项。
+ *
+ * ★ 逻辑零改动：`graph.updates.check()`、`setAutoUpdate`、
+ *   `state.checking` / `upToDate` / `release` / `error` 全部原样使用，
+ *   只是把 Material 的 `FilledTonalButton` 换成 iOS 行的点击态。
+ */
 @Composable
-internal fun UpdateSettings(settings: Settings) {
+internal fun AboutSettings(settings: Settings) {
     val graph = LocalContext.current.graph
     val scope = rememberCoroutineScope()
     val state by graph.updates.state.collectAsStateWithLifecycle()
-    SwitchRow("启动时自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("当前版本", style = MaterialTheme.typography.bodyLarge)
+
+    // ── 卡 1：版本信息（只读）──
+    IosGroupTitle("版本")
+    IosGroup {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("当前版本", fontSize = 17.sp, color = IOSText, modifier = Modifier.weight(1f))
             Text(
                 "v${BuildConfig.VERSION_NAME}" + when {
                     state.upToDate -> " · 已是最新"
                     state.release != null -> " · 可更新到 v${state.release!!.version}"
                     else -> ""
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 15.sp,
+                color = IOSValue,
             )
         }
-        if (state.checking) {
-            EtknLoading(Modifier.size(40.dp), size = 7.dp)
-        } else {
-            FilledTonalButton(onClick = { graph.updates.check() }) { Text("检查更新") }
+        // 检查更新 —— 有 loading 时右侧换成转圈，其余情况是「检查 ›」
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .clickable(enabled = !state.checking) { graph.updates.check() }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("检查更新", fontSize = 17.sp, color = if (state.checking) IOSValue else IOSText,
+                modifier = Modifier.weight(1f))
+            if (state.checking) {
+                EtknLoading(Modifier.size(20.dp), size = 5.dp)
+            } else {
+                IosChevron()
+            }
+        }
+        state.error?.let {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(it, fontSize = 13.sp, color = Color(0xFFD9534F))
+            }
         }
     }
-    state.error?.let {
-        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+
+    // ── 卡 2：更新行为 ──
+    IosGroupTitle("更新")
+    IosGroup {
+        SwitchRow("启动时自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
     }
-    if (state.release != null) UpdatePanel(state)
+
+    if (state.release != null) {
+        IosGroupTitle("新版本")
+        IosGroup { UpdatePanel(state) }
+    }
 }
 
 /** Shown once after an automatic check finds a newer release. */

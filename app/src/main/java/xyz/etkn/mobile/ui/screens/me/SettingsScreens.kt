@@ -100,7 +100,19 @@ enum class SettingsPage(val title: String) {
     MediaLibrary("媒体库设置"),
     Playback("播放"),
     Danmaku("弹幕"),
-    Update("检查更新"),
+    /**
+     * 2026-11-29（#236）**「检查更新」改成「关于」页**。
+     *
+     * 用户原话：
+     *   「单开一个关于的设置，把检查更新和这个界面最下边显示的版本号移动到关于里边」
+     *
+     * 参考 iOS：设置最底层是「通用 → 关于本机」，版本号、更新检查都收在里面。
+     * 原来版本号孤零零挂在「我的」页最底下，检查更新单独占一个入口，两处分散。
+     *
+     * 枚举项名称保持 `Update` 不变 —— 路由/持久化/深链可能引用这个 name，
+     * 改名会影响已有调用方；只把显示标题改成「关于」。
+     */
+    Update("关于"),
 }
 
 @Composable
@@ -110,6 +122,14 @@ fun SettingsScreen(page: SettingsPage) {
     val scope = rememberCoroutineScope()
     val settings = LocalSettings.current
     val haze = rememberHazeState()
+    /**
+     * 2026-11-29（#236）**播放器日志弹窗挂在设置页自己身上**。
+     *
+     * 原来这个 `exportingLog` 状态在 MeScreen 里，点击后弹 PlayerLogsScreen。
+     * 现在入口搬进「播放」页，状态跟着搬过来 —— 这样 `SettingsScreen`
+     * 的对外签名（只有一个 `page` 参数）不用动，NavGraph 那边零改动。
+     */
+    var exportingLog by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
         Column(
@@ -233,8 +253,15 @@ fun SettingsScreen(page: SettingsPage) {
                             SwitchRow("自动播放下一集", settings.autoPlayNext) { scope.launch { graph.settings.setAutoPlayNext(it) } }
                             SwitchRow("后台播放", settings.backgroundPlay) { scope.launch { graph.settings.setBackgroundPlay(it) } }
                         }
-                        // ── 卡 2：音轨与字幕偏好（服务端存）──
-                        ServerPlaybackPreferences()
+                        /**
+                         * 用户口径（2026-11-29 #237）**「默认音轨 / 默认字幕」整块删掉**。
+                         * 原话：「默认音轨和默认字幕那个可以删掉，我觉得不要了」
+                         *
+                         * 只删界面入口，函数 `ServerPlaybackPreferences()` 保留在
+                         * ServerPreferences.kt 里没有删 —— 服务端那两个偏好值还在，
+                         * 万一别处（详情页/播放器）还在读，删函数会编译不过。
+                         * 播放器里选音轨/字幕的能力本身也完全不受影响。
+                         */
                         // ── 卡 3：缓存 ──
                         IosGroupTitle("缓存")
                         IosGroup {
@@ -244,9 +271,22 @@ fun SettingsScreen(page: SettingsPage) {
                         // ── 卡 4：WiFi 退出 ──
                         // 用户口径（2026-11-27 #74）：放最后
                         WifiExitSettings(settings)
+                        /**
+                         * 2026-11-29（#236）**「播放器日志」从「我的」页搬到这里**。
+                         *
+                         * 用户原话：「把那个播放日志移动到播放的里边」
+                         * 日志导出本来只收播放相关（ETKN-Play/ETKN-Music 等 tag），
+                         * 放在「播放」页比放在一级更合理。
+                         *
+                         * 点击行为完全不变：仍然是 `onOpenLogs()` → 同一层 PlayerLogsScreen。
+                         */
+                        IosGroupTitle("诊断")
+                        IosGroup {
+                            IosValueRow("播放器日志", "导出") { exportingLog = true }
+                        }
                     }
                     SettingsPage.Danmaku -> IosGroup { DanmakuControls(settings.danmaku) { scope.launch { graph.settings.setDanmaku(it) } } }
-                    SettingsPage.Update -> IosGroup { UpdateSettings(settings) }
+                    SettingsPage.Update -> AboutSettings(settings)
                 }
             }
             Spacer(Modifier.height(LocalBottomInset.current + 16.dp))
@@ -254,6 +294,7 @@ fun SettingsScreen(page: SettingsPage) {
     }
     Box(Modifier.widthIn(max = 720.dp)) { GlassBackBar(page.title, collapsed = true, haze = haze, onBack = nav::back) }
     }
+    if (exportingLog) PlayerLogsScreen(onDismiss = { exportingLog = false }, graph = graph)
 }
 
 /**

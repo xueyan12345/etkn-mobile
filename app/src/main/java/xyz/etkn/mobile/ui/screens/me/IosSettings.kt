@@ -45,10 +45,10 @@ import xyz.etkn.mobile.ui.theme.Etkn
 private val IOSGroupBg = Color(0xFFF2F2F7)
 private val IOSCard = Color(0xFFFFFFFF)
 private val IOSLabel = Color(0xFF8A8A8E)
-private val IOSValue = Color(0xFF8A8A8E)
+internal val IOSValue = Color(0xFF8A8A8E)
 private val IOSChevron = Color(0xFFC7C7CC)
-private val IOSSeparator = Color(0xFFE5E5EA)
-private val IOSText = Color(0xFF000000)
+internal val IOSSeparator = Color(0xFFE5E5EA)
+internal val IOSText = Color(0xFF000000)
 private val IOSGreen = Color(0xFF34C759)
 private val IOSSwitchOff = Color(0xFFE9E9EB)
 
@@ -130,7 +130,7 @@ private fun IosValueText(text: String) {
 
 /** 右侧箭头。 */
 @Composable
-private fun IosChevron() {
+internal fun IosChevron() {
     Text("›", fontSize = 22.sp, color = IOSChevron, modifier = Modifier.padding(start = 4.dp))
 }
 
