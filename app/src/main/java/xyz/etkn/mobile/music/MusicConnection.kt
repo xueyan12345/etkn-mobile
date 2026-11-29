@@ -2460,6 +2460,35 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 val lrc = newMeta.extras?.getString("ucar.media.metadata.LYRICS_WHOLE")
                 if (!lrc.isNullOrEmpty()) pushLyricsToPlatformSession(lrc)
             }
+            /**
+             * 2026-11-29（#270）**加一条可验证的诊断日志**。
+             *
+             * 用户口径：「carlife 上的卡片歌词显示不好使，卡片还是不显示歌词」
+             *
+             * 上一版（#247）写好了三套厂商键，日志也显示
+             * 「写入 LYRICS_WHOLE: 992 字符」，但车机卡片依旧没有歌词。
+             *
+             * 现在必须分清是**哪一段断了**，不能再靠猜：
+             * ```
+             * ① 键有没有写进 player 的 MediaItem     ← old/new 的 extras
+             * ② replaceMediaItem 后 player 里还在不在 ← 回读 getMediaItemAt
+             * ③ Media3 session 的 platform token 有没有 ── 有没有可写的会话
+             * ```
+             * 这三条都能在同一条日志里看到，用户导一次日志就能定位。
+             */
+            runCatching {
+                val after = runCatching { p.getMediaItemAt(idx) }.getOrNull()
+                val afterExtras = after?.mediaMetadata?.extras
+                android.util.Log.i(
+                    "ETKN-CarLyric",
+                    "推送校验 line=$lineIdx text=${text.take(16)} " +
+                        "beforeKeys=${newMeta.extras?.keySet()?.size ?: 0} " +
+                        "afterLRC=${afterExtras?.getString("ucar.media.metadata.LYRICS_WHOLE")?.length ?: -1} " +
+                        "afterLyric=${afterExtras?.getString("music.media.extras.LYRIC")?.length ?: -1} " +
+                        "afterLyricInfo=${afterExtras?.getString("lyricInfo")?.length ?: -1} " +
+                        "token=${LyricsBridge.platformToken != null}",
+                )
+            }
             android.util.Log.i("ETKN-Music", "歌词行已推送：${text.take(20)}")
         }
     }

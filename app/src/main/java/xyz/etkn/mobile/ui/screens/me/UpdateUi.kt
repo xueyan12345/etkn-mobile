@@ -160,9 +160,20 @@ internal fun AboutSettings(
         IosGroup { UpdatePanel(state) }
     }
 
-    // #262：网络块从「播放」页搬来
-    IosGroupTitle("网络")
-    IosGroup { WifiExitSettings(settings) }
+    /**
+     * #262：网络块从「播放」页搬来。
+     *
+     * ★ 2026-11-29（#271）**不要在外层再包 IosGroupTitle + IosGroup**。
+     *
+     * 用户原话：「这个网络这块跟别的长得不一样啊」（附截图）
+     *
+     * `WifiExitSettings` 内部已经自带 `IosGroupTitle("网络") + IosGroup { }`，
+     * 外面再包一层就变成「标题套标题、白卡套白卡」，
+     * 看起来比上下的「版本」「诊断」两组都厚一圈、还有双重缩进。
+     *
+     * 直接调用即可，它自己就是一组完整卡片。
+     */
+    WifiExitSettings(settings)
 
     IosGroupTitle("诊断")
     IosGroup {
