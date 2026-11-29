@@ -129,6 +129,8 @@ fun IosSlider(
 fun IosSlider(
     state: androidx.compose.material3.SliderState,
     modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
     height: Dp = 32.dp,
     accent: Color = Color(0xFF007AFF),
     onValueChange: ((Float) -> Unit)? = null,
@@ -137,8 +139,8 @@ fun IosSlider(
         value = state.value,
         onValueChange = { onValueChange?.invoke(it); state.value = it },
         modifier = modifier,
-        valueRange = state.valueRange,
-        steps = state.steps,
+        valueRange = valueRange,
+        steps = steps,
         height = height,
         accent = accent,
     )

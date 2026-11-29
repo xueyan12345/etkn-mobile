@@ -131,7 +131,12 @@ internal fun FilterSheet(
             val voteState = remember { SliderState(vote, 19, 0f..9.5f) }
             voteState.value = vote
             // 2026-11-29（#255）：换 iOS 造型，与设置页滑块统一
-            IosSlider(state = voteState, onValueChange = { draft = draft.copy(minVote = it.takeIf { v -> v > 0f }) })
+            IosSlider(
+                state = voteState,
+                valueRange = 0f..9.5f,
+                steps = 19,
+                onValueChange = { draft = draft.copy(minVote = it.takeIf { v -> v > 0f }) },
+            )
             Row(
                 Modifier.fillMaxWidth().clickable { draft = draft.copy(hideInLibrary = !draft.hideInLibrary) }.padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
