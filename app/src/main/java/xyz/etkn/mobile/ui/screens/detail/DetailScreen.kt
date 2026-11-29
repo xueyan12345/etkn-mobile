@@ -693,8 +693,14 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 headerArt,
                 Modifier.fillMaxSize(),
                 item.name,
-                // #373：容器已按素材比例撑开，铺满即可（不裁不留边）
-                contentScale = ContentScale.FillBounds,
+                /**
+                 * #373b：容器靠 `aspectRatio(artRatio)` 撑开，这里 `Fit` 铺满即可。
+                 *
+                 * 用 `Fit` 而不是 `FillBounds`：万一比例回调还没到（首帧），
+                 * `Fit` 至少能保证整张图可见（左右或上下留一点边），
+                 * 而 `FillBounds` 会被压变形。
+                 */
+                contentScale = ContentScale.Fit,
                 placeholder = Icons.Rounded.Movie,
                 onRatio = { r -> if (abs(r - artRatio) > 0.02f) artRatio = r },
             )

@@ -122,10 +122,19 @@ fun Artwork(
                  * #373：拿到真实比例就回调。`intrinsicSize` 无效（宽或高为 0/NaN）时报 0，
                  * 调用方会忽略。
                  */
+                /**
+                 * #373b：**用 `result.image` 的真实像素尺寸**，不用 `painter.intrinsicSize`。
+                 *
+                 * `painter.intrinsicSize` 在 `onSuccess` 回调那一刻可能还是 `Unspecified`（图刚解码完、
+                 * painter 尚未测量），实测导致回调从未触发 → 容器一直停在 16:9 兜底，
+                 * 而 `aspectRatio` 又拿不到新值 → 头图仍是扁的。
+                 *
+                 * `st.result.image` 是解码出来的 `Image`，`width/height` 一定有值。
+                 */
                 onSuccess = { st ->
                     onRatio?.let { cb ->
-                        val sz = st.painter.intrinsicSize
-                        if (sz.width > 0f && sz.height > 0f) cb(sz.width / sz.height)
+                        val img = st.result.image
+                        if (img.width > 0 && img.height > 0) cb(img.width.toFloat() / img.height.toFloat())
                     }
                 },
                 contentDescription = contentDescription,
