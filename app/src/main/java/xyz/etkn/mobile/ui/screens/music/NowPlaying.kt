@@ -115,6 +115,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.border
 
 /** Polls the shared player position at [intervalMs] while composed. */
 @Composable
@@ -202,19 +203,40 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
          * 底部直线进度条
          * ```
          */
+        /**
+         * 2026-11-29（#261b）**迷你播放条按用户截图重做**。
+         *
+         * 用户指着自己手机截图说：「我说的就是这个小条」。
+         *
+         * ## 用户截图里量到的规格
+         *
+         * ```
+         * 形状       四角都圆的独立圆角矩形（不是只有上面两个角）
+         * 底色       浅灰半透明（比页面白卡略灰，能透出底下列表）
+         * 描边       一圈极细的浅灰边
+         * 位置       悬浮在列表上方，和下面 Dock 之间留一点空隙
+         * 封面       圆形，带细边
+         * 歌词       三行（中行加粗放大），底部一条细进度条 + 圆点
+         * 按钮       播放/下一首/播放列表 三个，深灰线框
+         * ```
+         *
+         * ## 上一版做错的地方
+         *
+         * 我改成了「实色白卡 + 只有上圆角 + 贴底」—— 那是"底部抽屉"的形态，
+         * 而用户截图里是**一颗独立的悬浮胶囊**，四个角都圆、四周都有边距。
+         *
+         * 现在：
+         * · RoundedCornerShape(22.dp) 四角全圆
+         * · 底色 #F7F7F9（浅灰，不是纯白，能看出层级）
+         * · 1dp 细边 #E5E5EA
+         * · 左右留 12dp、下面留 8dp（不和 Dock 黏在一起）
+         */
         Column(
             modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                .background(Color.White)
-                .drawBehind {
-                    // 顶部 hairline
-                    drawLine(
-                        color = Color(0x14000000),
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width, 0f),
-                        strokeWidth = 0.5.dp.toPx(),
-                    )
-                }
+                .padding(vertical = 4.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFFF7F7F9))
+                .border(1.dp, Color(0xFFE5E5EA), RoundedCornerShape(22.dp))
                 .clickable(onClick = onOpen),
         ) {
             Row(
@@ -232,7 +254,11 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                     animationSpec = infiniteRepeatable(tween(20_000, easing = LinearEasing)),
                     label = "angle",
                 )
-                Box(Modifier.size(48.dp).clip(CircleShape)) {
+                // 圆形封面 + 1dp 细边（用户截图里封面边缘有一圈浅灰）
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape)
+                        .border(0.5.dp, Color(0x14000000), CircleShape),
+                ) {
                     /**
                      * 用户口径（2026-11-27，#38）**重启后也要显示封面**。
                      *
@@ -311,6 +337,7 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                         Icon(
                             if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             if (state.isPlaying) "暂停" else "播放",
+                            tint = Color(0xFF1C1C1E),
                             modifier = Modifier.size(26.dp),
                         )
                     }
