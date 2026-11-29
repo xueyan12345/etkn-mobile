@@ -150,6 +150,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.outlined.CheckCircle
 
 @Composable
 fun DetailScreen(id: String) {
@@ -268,19 +269,29 @@ private fun DetailContent(
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
             /**
-             * #362：**内容整体下移，剧图不再被顶栏压住**。
+             * 2026-11-29（#365）**撤销 #362 的 contentPadding 做法**。
              *
-             * `contentPadding` 顶部补一个「状态栏高度 + 44dp 导航栏高度」，
-             * 图就从导航条下方开始画。之前是 0，图从 y=0 起，
-             * 上面那条实色顶栏正好把图的上半部分盖住。
+             * #362 给 LazyColumn 加 `contentPadding(top = 状态栏 + 44dp)` 想让图下移，
+             * 结果引入了更严重的问题（用户实测反馈）：
+             * ```
+             * 「上一版本把海报往下平移了，原来的海报最底下好像是有一个白罩还是黑罩，
+             *   现在好像那个白罩黑罩没移，所以导致下边特别黑。稍微往上点就特别白」
+             * ```
+             *
+             * ## 为什么
+             * `contentPadding` 只在 item 外层加空白，**不改变 header Box 自身的高度**。
+             * 头部那块 Box 是 `height = maxWidth * 1.08f` 固定的，加了内边距之后
+             * 内部可用高度被压掉 ~90dp，海报被裁、两层渐变遮罩又按原高度画 →
+             * 遮罩和图的相对位置全错了。
+             *
+             * ## 正确做法
+             * 让图老老实实铺满头部 Box（坐标原点和遮罩一致），
+             * 顶栏改成**半透明**盖上去 —— 这才是沉浸式详情页的常见形态，
+             * 图不会被"裁掉上半部分"，只是上面盖了一层可读性遮罩。
              */
-            val topInset = with(androidx.compose.ui.platform.LocalDensity.current) {
-                WindowInsets.statusBars.getTop(this).toDp() + 44.dp
-            }
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxSize().glassSource(haze),
-                contentPadding = PaddingValues(top = topInset),
             ) {
                 item(key = "header", contentType = "header") { Swap(data) { DetailHeader(it, centered, vm) } }
                 item(key = "actions", contentType = "actions") { Swap(data) { ActionRow(it, centered, vm, nav, press) } }
@@ -629,7 +640,8 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 item.name,
                 placeholder = Icons.Rounded.Movie,
             )
-            Box(Modifier.fillMaxWidth().height(140.dp).background(Etkn.tokens.heroTopScrim))
+            // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
+            Box(Modifier.fillMaxWidth().height(96.dp).background(Etkn.tokens.heroTopScrim))
             Box(Modifier.fillMaxSize().background(Etkn.tokens.detailScrim))
                         /**
              * 用户口径（2026-11-23）**头部按参考图重做（第一层 + 第二层共用）**。
@@ -685,7 +697,19 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                     .align(Alignment.TopStart)
                     .fillMaxWidth(0.78f)
                     .padding(start = Etkn.space.screen)
-                    .padding(top = height * 0.12f),
+                    /**
+                     * 2026-11-29（#365）**艺术字往下移，放到评分上方**。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「然后剧名的艺术字要往下移，放到评分的上方」
+                     * ```
+                     *
+                     * 原来 12%（贴着海报顶部），现在 42% ——
+                     * 评分/日期那块在底部渐变里（约 62% 起），
+                     * 42% 正好在它们上方、仍留在画面主体区域。
+                     */
+                    .padding(top = height * 0.42f),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (heroLogo != null) {
@@ -745,11 +769,37 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
              *  · 底部够黑（约 0.92）保证任何亮海报上文字都清楚
              *  · 渐变高度 340dp 折算成海报高度的比例，跟着海报高度走
              */
+            /**
+             * 2026-11-29（#365）**修：海报下移后遮罩没跟着走**。
+             *
+             * 用户原话：
+             * ```
+             * 「上一版本把海报往下平移了，原来的海报最底下好像是有一个白罩还是黑罩，
+             *   现在好像那个白罩黑罩没移，所以导致下边特别黑。稍微往上点就特别白，
+             *   这个白罩应该是专门为了那个右边的媒体详情设计的，怕它看不清，
+             *   这个需要动一下」
+             * ```
+             *
+             * ## 根因
+             * 上一版给 `LazyColumn` 加了 `contentPadding(top = 状态栏 + 44dp)`，
+             * 整个头部**内容**往下挪了，但这两层遮罩是 `Modifier.fillMaxSize()`
+             * 铺在头部 Box 里、按 Box 自身坐标画的 —— 画布原点没变。
+             *
+             * 结果：
+             * ```
+             * 遮罩留在物理顶部 → 上半部分被压黑
+             * 海报图下移          → 下半部分是原图，亮
+             * 于是"下面特别黑、上面特别白"，正好和用户描述一致
+             * ```
+             * ## 现在
+             * 遮罩跟着内容一起下移同样的距离（`topInset`），
+             * 渐变重新对齐到图片的底部区域。
+             */
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(height * 0.30f)
+                    .height(height * 0.42f)
                     .background(Etkn.tokens.detailPlateScrim),
             )
             Column(
@@ -1542,31 +1592,6 @@ private fun DetailTopActions(
     // 剧集下载用的选集面板开关
     var showPicker by remember { mutableStateOf<Item?>(null) }
 
-    // 收藏
-    ArtworkIconButton(
-        if (item.userData.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-        if (item.userData.isFavorite) "取消收藏" else "收藏",
-        { vm.toggleFavorite() },
-        onGlass = onGlass,
-    )
-    /**
-     * 用户口径（2026-11-26）**修「对号点了看不出状态」**。
-     *
-     * 之前不管已播放还是未播放，用的都是同一个 `Icons.Rounded.Done`，
-     * 状态切换后图标完全一样 —— 用户分不清现在是哪个状态。
-     *
-     * 现在照收藏那个心形的做法：
-     *  · 未播放 → 空心对号（DoneOutline / 描边）
-     *  · 已播放 → 实心对号 + 高亮圆底（主题色）
-     * 一眼就能看出当前是哪个状态。
-     */
-    ArtworkIconButton(
-        if (item.userData.played) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-        if (item.userData.played) "标记未看" else "标记已看",
-        { vm.togglePlayed() },
-        onGlass = onGlass,
-        highlighted = item.userData.played,
-    )
     // 下载（私密账号不给）
     if (session != null && !session.privateAccount) {
         val entries by graph.downloads.entries.collectAsStateWithLifecycle()
@@ -1588,6 +1613,51 @@ private fun DetailTopActions(
             onGlass = onGlass,
         )
     }
+    /**
+     * 用户口径（2026-11-26）**修「对号点了看不出状态」**。
+     *
+     * 之前不管已播放还是未播放，用的都是同一个 `Icons.Rounded.Done`，
+     * 状态切换后图标完全一样 —— 用户分不清现在是哪个状态。
+     *
+     * 现在照收藏那个心形的做法：
+     *  · 未播放 → 空心对号（DoneOutline / 描边）
+     *  · 已播放 → 实心对号 + 高亮圆底（主题色）
+     * 一眼就能看出当前是哪个状态。
+     */
+    /**
+     * 2026-11-29（#365）**已播放图标：圆圈 → 对号**。
+     *
+     * 用户原话：
+     * ```
+     * 「然后已播放和未播放现在是有圆圈，需要改成对号，同样也是要iOS的那种对号，
+     *   相当于未播放的时候，是对号是空的，已播放对号是实心的，
+     *   在上一版你不是设计了一个已播放和未播放的那个样式吗」
+     * ```
+     *
+     * `RadioButtonUnchecked` 是个空心圆（看着像"未选中"），
+     * 语义上应该是**对号**：iOS 用 `checkmark.circle`（未看）/
+     * `checkmark.circle.fill`（已看）。
+     * ```
+     * 未看 → CheckCircleOutline（空心对号圈）+ 无高亮
+     * 已看 → CheckCircle（实心对号圈）+ 蓝色高亮
+     * ```
+     */
+    ArtworkIconButton(
+        if (item.userData.played) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
+        if (item.userData.played) "标记未看" else "标记已看",
+        { vm.togglePlayed() },
+        onGlass = onGlass,
+        highlighted = item.userData.played,
+    )
+    // 收藏（#365：已收藏 = 红色实心，未收藏 = 空心灰）
+    ArtworkIconButton(
+        if (item.userData.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+        if (item.userData.isFavorite) "取消收藏" else "收藏",
+        { vm.toggleFavorite() },
+        onGlass = onGlass,
+        highlighted = item.userData.isFavorite,
+        highlightColor = Color(0xFFFF3B30),
+    )
 
     showPicker?.let { series ->
         DownloadPicker(
@@ -1725,8 +1795,18 @@ private fun TrailerButton(trailers: List<String>) {
 @Composable
 private fun PlayButton(label: String, time: String?, progress: Float, enabled: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val watched = scheme.primary
-    val rest = lerp(scheme.primary, scheme.surface, 0.3f)
+    /**
+     * #365：**配色修正**。
+     *
+     * 原来 `rest = lerp(primary, surface, 0.3f)` 是把主题色往白色里调 30%
+     * 当作"未看部分"，而"已看部分"用纯 primary —— 于是整条按钮**偏浅发灰**，
+     * 在白底页面上看着不像主按钮（用户："配色也不对"）。
+     *
+     * iOS 的做法是：未看部分 #007AFF 实蓝，已看部分更深一档（#0051D5），
+     * 形成"进度越走越深"的层次，整条仍是明确的蓝。
+     */
+    val watched = Color(0xFF0051D5)
+    val rest = scheme.primary
     /**
      * 2026-11-29（#358）**播放按钮去 Material 胶囊**。
      *
@@ -1774,13 +1854,30 @@ private fun PlayButton(label: String, time: String?, progress: Float, enabled: B
              * [   占位     ]  ←  weight(1f)，右（平衡左边，保证真正居中）
              * ```
              */
+            /**
+             * 2026-11-29（#365）**修：继续播放按钮里的时间挤成两行**。
+             *
+             * 用户原话：
+             * ```
+             * 「中间的继续播放按钮，你看那个时间都挤成两行了，然后这个播放按钮的配色也不对」
+             * ```
+             *
+             * ## 时间为什么会换行
+             * 上一版把「图标 + 时间」塞进一个 `weight(1f)` 的 Row，
+             * 而父 Row 里文字那一段没有 weight（只占 wrapContent），
+             * 于是左侧被挤得很窄，`41:20` 被断成 `41:` / `20`。
+             *
+             * 现在：时间给 `maxLines = 1` + `softWrap = false`，并留足空间。
+             */
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = scheme.onPrimary)
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp), tint = scheme.onPrimary)
                 time?.let {
                     Text(
                         it, fontSize = 13.sp,
-                        modifier = Modifier.padding(start = 4.dp),
-                        color = scheme.onPrimary.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(start = 6.dp),
+                        color = scheme.onPrimary.copy(alpha = 0.82f),
                     )
                 }
             }

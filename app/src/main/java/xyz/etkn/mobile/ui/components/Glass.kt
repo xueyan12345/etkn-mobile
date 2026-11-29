@@ -322,6 +322,13 @@ fun ArtworkIconButton(
      * 一眼就能看出当前是「已开启」状态。
      */
     highlighted: Boolean = false,
+    /**
+     * #365：**高亮色可指定**。
+     *
+     * 收藏要红色（iOS 红心 #FF3B30），已播放要蓝色（#007AFF）——
+     * 两个按钮都是 `highlighted` 语义，但状态色不同，共用一个写死的颜色会串。
+     */
+    highlightColor: Color = Color(0xFF007AFF),
 ) {
     /**
      * 2026-11-29（#364）**右上角动作按钮改成 iOS 语义色**。
@@ -348,7 +355,7 @@ fun ArtworkIconButton(
     val colors = when {
         highlighted -> IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = Color.White.copy(alpha = 0.88f),
-            contentColor = Color(0xFFFF3B30),
+            contentColor = highlightColor,
         )
         onGlass -> IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = Color.Transparent,

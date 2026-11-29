@@ -293,26 +293,34 @@ internal fun EpisodeShelf(
              *  · 区间 chip 是 PillToggle（选中是实色块）
              *  · 全部用**描边胶囊 + 图标**，不参与选中态，一眼看出是"动作"而不是"范围"
              */
+            /**
+             * 2026-11-29（#365）**「全部」按钮去胶囊**。
+             *
+             * 用户原话：
+             * ```
+             * 「这个是电影的详情页，还有一个剧集的详情页，在分集的上方有一个全部的按钮，
+             *   那个全部的按钮也是个大胶囊，需要改掉」
+             * ```
+             *
+             * 原来是 `Corner.pill`（全圆角）+ 描边，就是胶囊形态。
+             * 现在改成和区间 chip 同规格的 8dp 圆角小标签，
+             * 但用**描边**（无填充）来区分「动作」与「范围」——
+             * 区间是全圆角改成的实色小标签，全部是描边小标签，一眼能分开。
+             */
             Surface(
                 onClick = onAll,
-                shape = Corner.pill,
-                color = androidx.compose.ui.graphics.Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.primary,
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                ),
+                shape = RoundedCornerShape(8.dp),
+                color = Color.Transparent,
+                contentColor = Color(0xFF007AFF),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF007AFF).copy(alpha = 0.5f)),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(Icons.Rounded.GridView, null, Modifier.size(14.dp))
-                    Text(
-                        "全部",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
+                    Icon(Icons.Rounded.GridView, null, Modifier.size(13.dp))
+                    Text("全部", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
