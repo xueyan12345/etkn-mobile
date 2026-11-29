@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import xyz.etkn.mobile.ui.theme.Etkn
+import androidx.compose.ui.draw.clip
 
 /**
  * iOS 风格设置页组件（2026-11-29，#228）。
