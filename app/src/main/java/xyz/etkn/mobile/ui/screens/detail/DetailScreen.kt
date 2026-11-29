@@ -291,9 +291,31 @@ private fun DetailContent(
              * 顶栏改成**半透明**盖上去 —— 这才是沉浸式详情页的常见形态，
              * 图不会被"裁掉上半部分"，只是上面盖了一层可读性遮罩。
              */
+            /**
+             * 2026-11-29（#373g）**整个内容往下挪一个顶部横条的高度**。
+             *
+             * 用户原话：
+             * ```
+             * 「原来的是咋弄的，原版不是显示正常吗，现在只不过在原来的基础上，
+             *   上面加了个白色横条，你就在原版的基础上，往下移动一个横条的宽度就行了啊」
+             * ```
+             *
+             * 顶部那条白色导航栏（`GlassBackBar`：状态栏 + 44dp）是叠在内容上层的，
+             * 它自己铺了实色底，所以海报图被它盖住了上半部分。
+             *
+             * 解法就是用户在说的那句：**内容整体下移一个导航栏高度**。
+             * 用 `contentPadding(top = ...)` —— 只把内容起点往下推，
+             * 不改变头部 Box 自身的高度（高度公式保持原版 `maxWidth * 1.08f`）。
+             *
+             * 顶部 inset = 状态栏高度 + 44dp（导航栏本体）
+             */
+            val topInset = with(androidx.compose.ui.platform.LocalDensity.current) {
+                WindowInsets.statusBars.getTop(this).toDp() + 44.dp
+            }
             LazyColumn(
                 state = list,
                 modifier = Modifier.fillMaxSize().glassSource(haze),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = topInset),
             ) {
                 item(key = "header", contentType = "header") { Swap(data) { DetailHeader(it, centered, vm) } }
                 item(key = "actions", contentType = "actions") { Swap(data) { ActionRow(it, centered, vm, nav, press) } }
@@ -655,10 +677,26 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
          */
         val widthPx = maxWidth.px()
         /**
-         * #373f：**先把头图 URL 算出来，再用它的真实比例定高度**。
+         * 2026-11-29（#373g）**回到原版公式，只加一个横条高度的下移**。
          *
-         * 原来的顺序是「先开 Box（高度未知）→ 里面才算 URL」，导致高度只能用兜底值。
-         * 现在把 URL 计算提到外面，比例探测也在这里做，Box 直接用真实高度。
+         * 用户原话：
+         * ```
+         * 「我想说原来的是咋弄的，原版不是显示正常吗，现在只不过在原来的基础上，
+         *   上面加了个白色横条，你就在原版的基础上，往下移动一个横条的宽度就行了啊」
+         * ```
+         *
+         * 说得对。原版 `maxWidth * 1.08f`（手机）/ `maxWidth * 0.42f`（平板）
+         * 一直是显示正常的，图片用 `Crop` 铺满、人物完整。
+         * 我自己一路把高度公式改来改去（16:9、aspectRatio、比例探测……），
+         * 反而把原本正常的显示搞坏了 —— 连续 5 版都没修对。
+         *
+         * 现在：**完全恢复原版高度公式**，唯一变化是内容整体下移一个导航栏高度
+         * （见下方 `contentPadding`，即状态栏 + 44dp）。
+         */
+        val height = if (maxWidth >= 600.dp) (maxWidth * 0.42f).coerceIn(340.dp, 520.dp)
+                     else (maxWidth * 1.08f).coerceIn(360.dp, 560.dp)
+        /**
+         * 头图 URL 计算（恢复原位置，Box 内部使用）。
          */
         val currentSeason = data.seasons.firstOrNull { it.id == item.seasonId }
             ?: data.seasons.firstOrNull { it.id == data.target?.seasonId }
@@ -671,24 +709,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
             ?: urls.backdrop(artFor, widthPx)
             ?: urls.landscape(artFor, widthPx)
             ?: urls.poster(artFor, widthPx)
-        // 真实比例（OkHttp + BitmapFactory 读文件头，不解码像素）；未到达前用 16:9
-        val realRatio = rememberImageAspectRatio(headerArt, LocalContext.current.graph.http.images)
-        val artRatio = realRatio ?: (16f / 9f)
-        /**
-         * #373：头图高度 = 屏宽 ÷ 素材宽高比。
-         * 在 BoxWithConstraints 作用域里算，因为下面嵌套的 Box 访问不到 maxWidth。
-         */
-        val artHeight = maxWidth / artRatio
-        /**
-         * #373c：**用显式 height 而不是 aspectRatio**。
-         *
-         * `aspectRatio(ratio)` 在父容器有高度上限时会被压扁（`measure` 优先满足约束），
-         * 而详情页头部正是套在 `LazyColumn` 的 item 里 —— 高度约束虽然通常是无限，
-         * 但 `Swap` 的 `AnimatedContent` 会传递尺寸约束。
-         *
-         * 直接算成像素值 `fillMaxWidth().height(artHeight)`，绕开 aspectRatio 的协商过程。
-         */
-        Box(Modifier.fillMaxWidth().height(artHeight)) {
+        Box(Modifier.fillMaxWidth().height(height)) {
             /**
              * 用户口径（2026-11-27）**切集时头顶这张大图必须保持不变**。
              *
@@ -739,20 +760,9 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 headerArt,
                 Modifier.fillMaxSize(),
                 item.name,
-                /**
-                 * #373b：容器靠 `aspectRatio(artRatio)` 撑开，这里 `Fit` 铺满即可。
-                 *
-                 * 用 `Fit` 而不是 `FillBounds`：万一比例回调还没到（首帧），
-                 * `Fit` 至少能保证整张图可见（左右或上下留一点边），
-                 * 而 `FillBounds` 会被压变形。
-                 */
-                contentScale = ContentScale.Fit,
+                // #373g：恢复原版 `Crop` 铺满（原版就是这样显示的，人物完整）
+                contentScale = ContentScale.Crop,
                 placeholder = Icons.Rounded.Movie,
-                // #373e：按原图尺寸请求，才能拿到真实宽高比
-                requestOriginal = true,
-                onRatio = { r ->
-                    if (r > 0.3f && r < 4f && kotlin.math.abs(r - artRatio) > 0.02f) artRatio = r
-                },
             )
             // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
             Box(Modifier.fillMaxWidth().height(96.dp).background(Etkn.tokens.heroTopScrim))
@@ -845,7 +855,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 42% 正好在它们上方、仍留在画面主体区域。
                      */
                     // #373：头图高度已由素材比例决定（= maxWidth / artRatio），据此算 42%
-                    .padding(top = artHeight * 0.42f),
+                    .padding(top = height * 0.42f),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (heroLogo != null) {
@@ -931,7 +941,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(artHeight * 0.55f)
+                    .height(height * 0.55f)
                     .background(Etkn.tokens.detailPlateScrim),
             )
             Column(
