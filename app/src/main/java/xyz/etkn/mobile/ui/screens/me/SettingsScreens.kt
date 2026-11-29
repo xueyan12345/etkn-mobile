@@ -170,10 +170,24 @@ fun SettingsScreen(page: SettingsPage) {
                         IosGroupTitle("主题")
                         IosGroup {
                         ChoiceRow("主题", ThemeMode.entries, settings.themeMode, { it.label }) { scope.launch { graph.settings.setTheme(it) } }
-                        val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ColorSource.entries else listOf(ColorSource.Server)
-                        if (sources.size > 1) {
-                            ChoiceRow("配色", sources, settings.colorSource, { it.label }) { scope.launch { graph.settings.setColorSource(it) } }
-                        }
+                        /**
+                         * 2026-11-29（#240）**「配色」这一项隐藏**。
+                         *
+                         * 用户原话：「可以不用跟随什么服务器啥的」
+                         *        「这个颜色可以随便改，无所谓，就是改成咱想要的样子就行」
+                         *
+                         * 留着它有两个后果：
+                         * ① 选「系统壁纸取色」→ 换壁纸全 App 变色（用户说的「不像一套东西」）
+                         * ② 选「服务器主题色」→ 换账号变色
+                         * iOS 设置页没有这种选项，强调色全局固定。
+                         *
+                         * 代码注释保留而不是删：`colorSource` 字段与 `setColorSource()` 都还在，
+                         * 已存的偏好值不影响任何功能 —— 只是 UI 不再读它。
+                         */
+                        // val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ColorSource.entries else listOf(ColorSource.Server)
+                        // if (sources.size > 1) {
+                        //     ChoiceRow("配色", sources, settings.colorSource, { it.label }) { scope.launch { graph.settings.setColorSource(it) } }
+                        // }
                         SwitchRow("纯黑深色", settings.amoled) { scope.launch { graph.settings.setAmoled(it) } }
                         val context = LocalContext.current
                         // 用户口径（2026-11-22）：写死的四档换成连续倍率滑块（0.8x~1.3x）。

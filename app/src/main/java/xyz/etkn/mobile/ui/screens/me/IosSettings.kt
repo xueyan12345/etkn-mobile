@@ -76,9 +76,19 @@ internal fun IosGroup(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
+        /**
+         * 2026-11-29（#239）**圆角统一到 10dp 并强制裁剪**。
+         *
+         * 用户说「感觉咱们这不像是一套的东西」—— 其中一条是圆角对不上：
+         * 一级页旧 `SettingsGroup` 也是 10dp，但行内分隔线画到了卡片最底部、
+         * 最后一行还多一条线，视觉上像「没收边」的表格。
+         *
+         * iOS 的分组卡片：10dp 圆角（`insetGrouped` 用的是 10pt）、
+         * 内容被裁在圆角内、**最后一行没有分隔线**。
+         */
         shape = RoundedCornerShape(10.dp),
         color = IOSCard,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontal),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontal).clip(RoundedCornerShape(10.dp)),
     ) {
         Column(content = content)
     }
@@ -268,6 +278,8 @@ internal fun IosEntryRow(
     summary: String? = null,
     chipColor: Color? = null,
     chevron: Boolean = true,
+    /** 组内最后一行不画分隔线（iOS 的分组卡片就是这样收底的）。 */
+    isLast: Boolean = false,
     onClick: () -> Unit,
 ) {
     val chip = chipColor ?: IosChipColor(label)
@@ -275,6 +287,7 @@ internal fun IosEntryRow(
         Modifier.fillMaxWidth().heightIn(min = 44.dp)
             .clickable(onClick = onClick)
             .drawBehind {
+                if (isLast) return@drawBehind          // 组内最后一行不画线
                 val y = size.height - 0.5.dp.toPx()
                 // 分隔线从图标右侧开始 —— 和 iOS 一致，不穿过彩色方块
                 drawLine(
@@ -314,14 +327,29 @@ internal fun IosEntryRow(
  * 让用户扫一眼就知道「这行是播放」「那行是外观」。
  */
 private fun IosChipColor(label: String): Color = when {
-    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFE8506B)   // 红粉
-    label.contains("下载") || label.contains("缓存") -> Color(0xFF4BAE6E)   // 绿
-    label.contains("外观") || label.contains("主题") -> Color(0xFF7C6BD6)   // 紫
-    label.contains("播放") || label.contains("解码") -> Color(0xFF7C6BD6)   // 紫
-    label.contains("媒体库") -> Color(0xFF4B8DD6)                            // 蓝
-    label.contains("弹幕") || label.contains("字幕") -> Color(0xFF4BAE6E)   // 绿
-    label.contains("更新") || label.contains("关于") -> Color(0xFF8E8E93)   // 灰
-    label.contains("账号") || label.contains("设备") -> Color(0xFF4B8DD6)   // 蓝
-    label.contains("日志") -> Color(0xFFD98E4B)                              // 橙
-    else -> Color(0xFF8E8E93)
+    /**
+     * 2026-11-29（#239）**配色换成苹果原生色板的高饱和版**。
+     *
+     * 用户原话：
+     *   「首先那小图标的颜色就没有人家的鲜艳」
+     *   「你弄的那个小图标就感觉阴死阳活的」
+     *
+     * 上一版我用的是自己调的"低饱和"色（#4BAE6E / #7C6BD6 …），
+     * 每个都往灰里压了一档，看着发闷、没有生命力。
+     * 参考图用的是 iOS 系统 App 图标那套原色：
+     *   红 #FF3B30、橙 #FF9500、黄 #FFCC00、绿 #34C759、
+     *   青 #32ADE6、蓝 #007AFF、紫 #AF52DE、粉 #FF2D55、灰 #8E8E93
+     * 这些是苹果系统色，饱和度本来就高，直接用就对。
+     */
+    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFFF2D55)   // systemPink
+    label.contains("下载") -> Color(0xFF34C759)                              // systemGreen
+    label.contains("外观") || label.contains("主题") -> Color(0xFFAF52DE)   // systemPurple
+    label.contains("播放") || label.contains("解码") -> Color(0xFF007AFF)   // systemBlue
+    label.contains("媒体库") -> Color(0xFFFF9500)                            // systemOrange
+    label.contains("弹幕") || label.contains("字幕") -> Color(0xFFFF3B30)   // systemRed
+    label.contains("关于") || label.contains("更新") -> Color(0xFF32ADE6)   // systemCyan
+    label.contains("账号") || label.contains("设备") -> Color(0xFF5856D6)   // systemIndigo
+    label.contains("日志") || label.contains("诊断") -> Color(0xFFFFCC00)   // systemYellow
+    label.contains("搜索") -> Color(0xFF8E8E93)                              // systemGray
+    else -> Color(0xFF007AFF)
 }

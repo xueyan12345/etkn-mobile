@@ -125,16 +125,37 @@ fun MeScreen() {
         }
         // 用户口径（2026-11-23）：顶部那块账号信息卡（头像 + 用户名 + 服务器地址）整块删掉，
         // 下面功能列表直接上移。
+        /**
+         * 2026-11-29（#239）**一级页也按 iOS 分组**。
+         *
+         * 用户原话：
+         *   「这个设置界面不行，你也像他似的给分个那种小类呢」
+         *   「没有人家那种自然的感觉，感觉咱们这不像是一套的东西」
+         *
+         * 「不像一套」的根因是：二级页已经用了 `IosGroupTitle + IosGroup`，
+         * 一级页还是三个裸 `SettingsGroup` 直接堆着，没有分组标题、组间距也只有默认的 8dp。
+         * 参考图里每一组都有灰色小标题（13sp / #8E8E93），组间 24dp 留白。
+         *
+         * 现在一级页分成三组：
+         *   收藏   —— 我的收藏 / 下载
+         *   设置   —— 外观 / 媒体库设置 / 播放 / 弹幕 / 关于
+         *   账号   —— 退出登录
+         */
         item {
-            SettingsGroup {
-                Entry(Icons.Rounded.Favorite, "我的收藏") { nav.to(FavoritesRoute) }
-                Entry(Icons.Rounded.Download, "下载") { nav.to(DownloadsRoute) }
-                // 用户口径（2026-11-23）：这一项删掉 —— 切号/加号全部走
-                // 「长按底栏我的」弹出的浮层（见 Dock.kt）。
+            Column(Modifier.padding(top = 4.dp)) {
+                IosGroupTitle("收藏")
+                IosGroup {
+                    Entry(Icons.Rounded.Favorite, "我的收藏") { nav.to(FavoritesRoute) }
+                    Entry(Icons.Rounded.Download, "下载") { nav.to(DownloadsRoute) }
+                    // 用户口径（2026-11-23）：这一项删掉 —— 切号/加号全部走
+                    // 「长按底栏我的」弹出的浮层（见 Dock.kt）。
+                }
             }
         }
         item {
-            SettingsGroup {
+            Column {
+                IosGroupTitle("设置")
+                IosGroup {
                 Entry(Icons.Rounded.Palette, "外观", settings.themeMode.label) { nav.to(SettingsRoute(SettingsPage.Appearance.name)) }
                 /**
                  * 用户口径（2026-11-27）**「媒体库设置」入口**（外观和播放之间）。
@@ -170,14 +191,18 @@ fun MeScreen() {
                  *   · 播放器日志    → 播放页最后一张卡（见 SettingsScreens.kt Playback 分支）
                  *   · 弹幕          → 保持独立入口，位置不变
                  */
-                Entry(Icons.Rounded.Info, "关于", "v${BuildConfig.VERSION_NAME}") {
-                    nav.to(SettingsRoute(SettingsPage.Update.name))
+                    Entry(Icons.Rounded.Info, "关于", "v${BuildConfig.VERSION_NAME}") {
+                        nav.to(SettingsRoute(SettingsPage.Update.name))
+                    }
                 }
             }
         }
         item {
-            SettingsGroup {
-                Entry(Icons.AutoMirrored.Rounded.Logout, "退出登录", tint = MaterialTheme.colorScheme.error, chevron = false) { confirmLogout = true }
+            Column {
+                IosGroupTitle("账号")
+                IosGroup {
+                    Entry(Icons.AutoMirrored.Rounded.Logout, "退出登录", tint = MaterialTheme.colorScheme.error, chevron = false) { confirmLogout = true }
+                }
             }
         }
     }

@@ -9,8 +9,6 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,8 +29,20 @@ import xyz.etkn.mobile.data.settings.Settings
 import xyz.etkn.mobile.data.settings.ThemeMode
 
 /** TV defaults when the server has no theme colour configured. */
-private const val DEFAULT_DARK_SEED = 0xFF55C7B0.toInt()
-private const val DEFAULT_LIGHT_SEED = 0xFF087F70.toInt()
+/**
+ * 2026-11-29（#240）**默认种子色换成 iOS 系统蓝**。
+ *
+ * 原来是青绿（#087F70 / #55C7B0）—— 这是 Material 3 从壁纸取色时代的产物，
+ * 用户连着说了三次：
+ *   「没有人家那种自然的感觉，感觉咱们这不像是一套的东西」
+ *   「如果现在有问题的话，可能是这两个的问题」（指主题/配色）
+ *   「可以不用跟随什么服务器啥的」「这个颜色可以随便改，无所谓，就是改成咱想要的样子就行」
+ *
+ * iOS 系统设置页的强调色就是 #007AFF（systemBlue），
+ * 从开关、箭头、选中态到按钮全都用它，全 App 一套色。
+ */
+private const val DEFAULT_DARK_SEED = 0xFF0A84FF.toInt()   // iOS systemBlue (dark)
+private const val DEFAULT_LIGHT_SEED = 0xFF007AFF.toInt()  // iOS systemBlue (light)
 
 fun parseSeed(value: String?): Int? {
     val text = value?.trim()?.removePrefix("#") ?: return null
@@ -186,16 +196,28 @@ fun EtknTheme(
     content: @Composable () -> Unit,
 ) {
     val dark = forceDark || isAppDark(settings)
-    val context = LocalContext.current
-    val wallpaper = settings.colorSource == ColorSource.Wallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val seed = parseSeed(settings.serverThemeColor) ?: if (dark) DEFAULT_DARK_SEED else DEFAULT_LIGHT_SEED
-    val scheme = remember(dark, wallpaper, seed, settings.amoled) {
-        if (wallpaper) {
-            val base = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            if (dark && settings.amoled) base.toAmoled() else base
-        } else {
-            seedColorScheme(seed, dark, settings.amoled)
-        }
+    /**
+     * 2026-11-29（#240）**配色锁定成一套固定色，不再跟随壁纸/服务器**。
+     *
+     * 用户原话：
+     *   「没有人家那种自然的感觉，感觉咱们这不像是一套的东西」
+     *   「如果现在有问题的话，可能是这两个的问题」（指主题 / 配色）
+     *   「可以不用跟随什么服务器啥的」
+     *   「这个颜色可以随便改，无所谓，就是改成咱想要的样子就行」
+     *
+     * ★ 为什么必须在这里改，而不能只改默认值：
+     *   `settings.colorSource` / `settings.serverThemeColor` 是**持久化的**。
+     *   老用户机器上已经存着 `Server` 模式和服务器下发的那个青绿色，
+     *   只改 `DEFAULT_*_SEED` 对他们完全无效 —— 他们看到的还是旧色，
+     *   然后会说「你给我改了吗」。必须在渲染入口直接忽略这两个字段。
+     *
+     * 字段本身保留：`ColorSource` 枚举、`setColorSource()`、
+     * `serverThemeColor` 的读写全都没删，不影响任何其它逻辑，
+     * 将来想恢复只要把下面这几行还原。
+     */
+    val seed = if (dark) DEFAULT_DARK_SEED else DEFAULT_LIGHT_SEED
+    val scheme = remember(dark, seed, settings.amoled) {
+        seedColorScheme(seed, dark, settings.amoled)
     }
     val tokens = remember(scheme, dark) { etknTokens(scheme, dark) }
     CompositionLocalProvider(
