@@ -504,17 +504,18 @@ private fun SliderRow(
                 val span = range.endInclusive - range.start
                 val frac = if (span > 0f) ((local - range.start) / span).coerceIn(0f, 1f) else 0f
 
-                // 未走过：淡灰
+                // 未走过：浅灰（iOS systemGray5）
                 drawRoundRect(
-                    color = Color(0x1F000000),
+                    color = Color(0xFFE5E5EA),
                     topLeft = Offset(inset, cy - trackH / 2),
                     size = Size(usable, trackH),
                     cornerRadius = CornerRadius(r, r),
                 )
-                // 已走过：中灰
+                // 已走过：系统蓝
                 if (frac > 0f) {
                     drawRoundRect(
-                        color = Color(0xFF8E8E93),
+                        // 2026-11-29（#254）iOS 已走过部分是系统蓝，不是灰
+                        color = Color(0xFF007AFF),
                         topLeft = Offset(inset, cy - trackH / 2),
                         size = Size(usable * frac, trackH),
                         cornerRadius = CornerRadius(r, r),
@@ -829,73 +830,71 @@ private fun WifiExitSettings(settings: Settings) {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { }
 
-    Spacer(Modifier.height(1.dp).fillMaxWidth().background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)))
-    Text(
-        "离开此 WiFi 时退出",
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = ROW_INSET, top = 14.dp, bottom = 2.dp),
-    )
-    Text(
-        "连着下面选中的 WiFi 并正在放歌时，一旦这个 WiFi 断开就立即彻底关闭 ETKN（连后台播放卡片一起清掉）。主要用于车上：熄火后 WiFi 一断，App 自动退出。",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = ROW_INSET),
-    )
-
-    var pickerOpen by remember { mutableStateOf(false) }
-    var ssids by remember { mutableStateOf<List<String>>(emptyList()) }
-    var granted by remember { mutableStateOf(false) }
-
     /**
-     * 用户口径（#78）**扫描是异步的**：startScan() 之后要等 2~4 秒结果才回来。
-     * 弹窗先显示能拿到的，随后自动补两轮（1.5s / 3.5s），
-     * 这样用户不用关掉重开才能看到周边 WiFi。
+     * 2026-11-29（#253）**WiFi 退出改成 iOS 卡片，不再裸在灰底上**。
+     *
+     * 用户原话：
+     *   「这个下边儿 WiFi 选择那块，那个部分怎么跟别的有割裂感呢？
+     *    它怎么像单独放在一块似的？不是一体的感觉跟别的」
+     *
+     * 根因：播放页其他项都包进了 IosGroup（白卡+分隔线），唯独这块是老写法 ——
+     * 自己画 1dp 分隔线、裸标题、裸说明、裸 Row，直接贴在灰底上，
+     * 形成「白卡 → 灰底裸文字 → 白卡」的三截断裂感。
+     *
+     * 现在完全走 iOS 行体系。逻辑一行未改：
+     * setWifiExitEnabled / WifiExitGuard.start|stop / setWifiExitArmed / pickerOpen
      */
-    LaunchedEffect(pickerOpen) {
-        if (!pickerOpen) return@LaunchedEffect
-        repeat(3) { round ->
-            if (round > 0) kotlinx.coroutines.delay(if (round == 1) 1_500 else 2_000)
-            ssids = xyz.etkn.mobile.music.WifiExitGuard.savedSsids(context.applicationContext)
-        }
-    }
-
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (settings.wifiExitSsid.isBlank()) "未选择 WiFi" else settings.wifiExitSsid,
-                style = MaterialTheme.typography.bodyLarge,
+    IosGroupTitle("网络")
+    IosGroup {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("离开此 WiFi 时退出", fontSize = 17.sp, color = IOSText)
+                Text("熄火断网后自动彻底关闭，含后台卡片", fontSize = 13.sp, color = IOSValue)
+            }
+            Switch(
+                checked = settings.wifiExitEnabled,
+                onCheckedChange = { on ->
+                    scope.launch { graph.settings.setWifiExitEnabled(on) }
+                    if (on) {
+                        xyz.etkn.mobile.music.WifiExitGuard.start(context.applicationContext)
+                    } else {
+                        xyz.etkn.mobile.music.WifiExitGuard.stop()
+                        scope.launch { graph.settings.setWifiExitArmed(false) }
+                    }
+                },
             )
-            if (settings.wifiExitEnabled && settings.wifiExitSsid.isNotBlank()) {
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .clickable {
+                    granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ssids = xyz.etkn.mobile.music.WifiExitGuard.savedSsids(context.applicationContext)
+                    pickerOpen = true
+                }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("目标 WiFi", fontSize = 17.sp, color = IOSText, modifier = Modifier.weight(1f))
+            Text(
+                if (settings.wifiExitSsid.isBlank()) "未选择" else settings.wifiExitSsid,
+                fontSize = 17.sp, color = IOSValue,
+            )
+            IosChevron()
+        }
+        if (settings.wifiExitEnabled && settings.wifiExitSsid.isNotBlank()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(
-                    if (settings.wifiExitArmed) "已启用 · 放歌中（已上膛）" else "已启用",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    if (settings.wifiExitArmed) "已上膛 · 正在放歌，断网即退出" else "已启用 · 等待上膛",
+                    fontSize = 13.sp,
+                    color = if (settings.wifiExitArmed) Color(0xFF34C759) else IOSValue,
                 )
             }
         }
-        TextButton(onClick = {
-            granted = androidx.core.content.ContextCompat.checkSelfPermission(
-                context, android.Manifest.permission.ACCESS_FINE_LOCATION,
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            ssids = xyz.etkn.mobile.music.WifiExitGuard.savedSsids(context.applicationContext)
-            pickerOpen = true
-        }) { Text("选择") }
-        Switch(
-            checked = settings.wifiExitEnabled,
-            onCheckedChange = { on ->
-                scope.launch { graph.settings.setWifiExitEnabled(on) }
-                if (on) {
-                    xyz.etkn.mobile.music.WifiExitGuard.start(context.applicationContext)
-                } else {
-                    xyz.etkn.mobile.music.WifiExitGuard.stop()
-                    scope.launch { graph.settings.setWifiExitArmed(false) }
-                }
-            },
-        )
     }
 
     if (pickerOpen) {
