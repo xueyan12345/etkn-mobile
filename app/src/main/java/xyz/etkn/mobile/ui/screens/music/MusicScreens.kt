@@ -111,6 +111,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Brush
 
 @Composable
 fun MusicHomeScreen() {
@@ -371,49 +373,88 @@ private fun Playlists(parentId: String) {
                  * 规格同歌曲行：主标题 16sp Medium、副行 13sp #8A8A8E、
                  * 前导图标灰色、尾部删除灰色、行内边距 8dp、无涟漪。
                  */
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clickable { nav.to(MusicListRoute(parentId, "playlists", list.key, list.name)) }
-                        .padding(horizontal = Etkn.space.screen, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(44.dp).clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFFE3E3E8)),
-                        contentAlignment = Alignment.Center,
+                /**
+                 * 2026-11-29（#309）**歌单行重做**。
+                 *
+                 * 用户原话：「这个歌单画圈的部分也重做一下，不好看」
+                 *
+                 * ## 原来难看在哪
+                 * ```
+                 * 44dp 灰方块 + 灰图标   ← 像"图片没加载出来"的占位图，不像歌单封面
+                 * 名字 16sp Medium        ← 偏小，扫读不够利落
+                 * 「461 首」贴着名字      ← 层级和主标题几乎同重
+                 * 删除键裸图标            ← 和整行挤在一起，容易误触
+                 * 无分隔线                ← 两行之间界限不清
+                 * ```
+                 *
+                 * ## 现在
+                 * ```
+                 * 封面    48dp 蓝紫渐变圆角方块 + 白色音符图标（像真封面，不是灰占位）
+                 * 名字    17sp SemiBold 黑
+                 * 副行    13sp #8A8A8E
+                 * 删除    右侧独立 40dp 触控区，灰色图标
+                 * 分隔线  从文字列起画 0.5dp #E5E5EA（iOS 列表习惯）
+                 * ```
+                 * 逻辑未改：点击进歌单、删除按钮回调 `deleting = list`。
+                 */
+                Box {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable { nav.to(MusicListRoute(parentId, "playlists", list.key, list.name)) }
+                            .padding(horizontal = Etkn.space.screen, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.QueueMusic, null,
-                            tint = Color(0xFF8A8A8E),
-                            modifier = Modifier.size(22.dp),
-                        )
+                        Box(
+                            Modifier.size(48.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF5B8DEF), Color(0xFF8F6BD9)),
+                                    ),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.QueueMusic, null,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(
+                                list.name,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF000000),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${list.count} 首",
+                                fontSize = 13.sp,
+                                color = Color(0xFF8A8A8E),
+                                modifier = Modifier.padding(top = 1.dp),
+                            )
+                        }
+                        Box(
+                            Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                                .clickable { deleting = list },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Delete, "删除歌单",
+                                tint = Color(0xFF8A8A8E),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(
-                            list.name,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFF000000),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "${list.count} 首",
-                            fontSize = 13.sp,
-                            color = Color(0xFF8A8A8E),
-                        )
-                    }
+                    // 分隔线：从文字列起画（16 + 48 + 12 = 76dp），不穿过封面
                     Box(
-                        Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
-                            .clickable { deleting = list },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Rounded.Delete, "删除歌单",
-                            tint = Color(0xFF8A8A8E),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                        Modifier.fillMaxWidth()
+                            .padding(start = Etkn.space.screen + 60.dp)
+                            .height(0.5.dp)
+                            .background(Color(0xFFE5E5EA)),
+                    )
                 }
             }
         }
@@ -610,47 +651,95 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                          * 高度压到 32dp（原来 MediumContainerHeight 约 40dp + 默认内边距更大）。
                          */
                         val totalSongs = paged.total.takeIf { it > 0 } ?: sortedList.size
-                        Button(
+                        /**
+                         * 2026-11-29（#305）**「播放全部 / 随机 / 排序」改成 iOS 语言**。
+                         *
+                         * 用户原话：「画圈的部分依旧是老安卓风」
+                         *
+                         * ## 原来是纯 Material 三件套
+                         * ```
+                         * Button               ← 填色方块，主题色底
+                         * FilledTonalButton    ← 浅色填充 + ripple
+                         * FilledTonalIconButton← 浅色方块图标按钮
+                         * DropdownMenu         ← Material 弹出菜单（圆角大、带阴影、有 ripple）
+                         * labelLarge           ← Material 排版
+                         * ```
+                         *
+                         * ## 现在
+                         * ```
+                         * 播放全部  蓝底白字胶囊（10dp 圆角、32dp 高、15sp Medium）
+                         * 随机      浅灰底 #E3E3E8 + 黑字（同高度同圆角）
+                         * 排序      浅灰方块图标按钮（10dp 圆角、32dp 见方、图标灰）
+                         * 菜单      纯白 + 14dp 圆角，16sp，选中项右侧蓝色 ✓
+                         * ```
+                         * 尺寸沿用原来 32dp 高（用户 #12 明确要求过「这两个按钮要小一点」），
+                         * 只换外观不放大。
+                         */
+                        IosPillButton(
+                            text = count?.let { "播放全部 $it 首" }
+                                ?: if (totalSongs > 0) "播放全部 · $totalSongs 首" else "播放全部",
+                            icon = Icons.Rounded.PlayArrow,
+                            primary = true,
                             onClick = { vm.playAll { count = it } },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(32.dp),
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                count?.let { "播放全部 $it 首" }
-                                    ?: if (totalSongs > 0) "播放全部 · $totalSongs 首" else "播放全部",
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
+                        )
                         Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
+                        IosPillButton(
+                            text = "随机",
+                            icon = Icons.Rounded.Shuffle,
+                            primary = false,
                             onClick = vm::shuffle,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier.height(32.dp),
-                        ) {
-                            Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("随机", style = MaterialTheme.typography.labelLarge)
-                        }
+                        )
                         Spacer(Modifier.weight(1f))
                         /** 排序菜单：点开选一种，列表立刻按它重排；「播放全部」也照这个顺序进队列。 */
                         Box {
-                            FilledTonalIconButton(
-                                onClick = { menu = true },
-                                modifier = Modifier.size(32.dp),
+                            Box(
+                                Modifier.size(32.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFE3E3E8))
+                                    .clickable { menu = true },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Rounded.Sort, "排序", modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Rounded.Sort, "排序",
+                                    tint = Color(0xFF3C3C43),
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                MusicSort.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = { Text(option.label) },
-                                        onClick = { vm.setSort(option); menu = false },
-                                        trailingIcon = {
-                                            if (option == sort) Icon(Icons.Rounded.Check, null)
-                                        },
-                                    )
+                            androidx.compose.ui.window.Popup(
+                                onDismissRequest = { menu = false },
+                                alignment = Alignment.TopEnd,
+                                properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+                            ) {
+                                Column(
+                                    Modifier.widthIn(min = 150.dp)
+                                        .padding(top = 4.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White)
+                                        .padding(vertical = 6.dp),
+                                ) {
+                                    MusicSort.entries.forEach { option ->
+                                        Row(
+                                            Modifier.fillMaxWidth()
+                                                .clickable { vm.setSort(option); menu = false }
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                option.label,
+                                                fontSize = 16.sp,
+                                                color = Color(0xFF000000),
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (option == sort) {
+                                                Text(
+                                                    "✓",
+                                                    fontSize = 17.sp,
+                                                    color = Color(0xFF007AFF),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -898,4 +987,41 @@ private fun PlaylistPicker(track: Item, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
+}
+
+
+/**
+ * 顶部那种小圆角按钮（2026-11-29，#305）。
+ *
+ * 用于「播放全部 / 随机」这类次要操作行。
+ * ```
+ * primary = true    蓝底 #007AFF + 白字
+ * primary = false   浅灰底 #E3E3E8 + 黑字
+ * 统一 10dp 圆角 / 32dp 高 / 15sp Medium / 图标 16dp
+ * ```
+ * 尺寸沿用用户此前明确要求过的 32dp（「这两个按钮要小一点」），只换外观。
+ */
+@Composable
+private fun IosPillButton(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    primary: Boolean,
+    onClick: () -> Unit,
+) {
+    val bg = if (primary) Color(0xFF007AFF) else Color(0xFFE3E3E8)
+    val fg = if (primary) Color.White else Color(0xFF000000)
+    Row(
+        Modifier.height(32.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, Modifier.size(16.dp), tint = fg)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
+    }
 }

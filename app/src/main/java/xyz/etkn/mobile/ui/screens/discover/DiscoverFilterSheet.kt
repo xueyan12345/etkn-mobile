@@ -67,6 +67,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.PaddingValues
 
 /** [department] = TMDb department a typed name is matched in (people pickers only). */
 private enum class Picker(val title: String, val department: String = "") {
@@ -91,18 +92,41 @@ internal fun FilterSheet(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             FilterGroup("排序") {
                 DiscoverSort.entries.forEach { sort ->
-                    PillToggle(checked = draft.sort == sort, onClick = { draft = draft.copy(sort = sort) }) { Text(sort.label) }
+                    IosFilterChip(checked = draft.sort == sort, onClick = { draft = draft.copy(sort = sort) }) { Text(sort.label) }
                 }
             }
             if (options.genres.isNotEmpty()) {
                 FilterGroup("风格", trailing = {
-                    listOf(false to "包含", true to "排除").forEach { (exclude, label) ->
-                        PillToggle(checked = draft.excludeGenres == exclude, onClick = { draft = draft.copy(excludeGenres = exclude) }) { Text(label) }
+                    /**
+                     * 2026-11-29（#310）：包含/排除做成一个 iOS 分段控件（底槽 + 白色滑块），
+                     * 原来渲染成两个独立标签，看不出是"二选一"。
+                     */
+                    Row(
+                        Modifier.clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFE3E3E8))
+                            .padding(2.dp),
+                    ) {
+                        listOf(false to "包含", true to "排除").forEach { (exclude, label) ->
+                            val sel = draft.excludeGenres == exclude
+                            Box(
+                                Modifier.clip(RoundedCornerShape(6.dp))
+                                    .then(if (sel) Modifier.background(Color.White) else Modifier)
+                                    .clickable { draft = draft.copy(excludeGenres = exclude) }
+                                    .padding(horizontal = 12.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
+                                )
+                            }
+                        }
                     }
                 }) {
                     options.genres.forEach { genre ->
                         val selected = genre.value in draft.genres
-                        PillToggle(
+                        IosFilterChip(
                             checked = selected,
                             onClick = { draft = draft.copy(genres = if (selected) draft.genres - genre.value else draft.genres + genre.value) },
                         ) { Text(genre.label) }
@@ -113,7 +137,7 @@ internal fun FilterSheet(
                 FilterGroup("分级") {
                     options.ratings.forEach { rating ->
                         val selected = draft.rating == rating.value
-                        PillToggle(
+                        IosFilterChip(
                             checked = selected,
                             onClick = { draft = draft.copy(rating = if (selected) null else rating.value) },
                         ) { Text(rating.label.substringAfter(". ")) }
@@ -370,7 +394,7 @@ private fun PeoplePickerSheet(
                     modifier = Modifier.padding(top = 8.dp),
                 ) {
                     chosen.forEach { person ->
-                        PillToggle(checked = true, onClick = { toggle(person) }) {
+                        IosFilterChip(checked = true, onClick = { toggle(person) }) {
                             Text(person.label)
                             Icon(Icons.Rounded.Close, "移除", Modifier.padding(start = 6.dp).size(16.dp))
                         }
@@ -428,4 +452,51 @@ private fun OptionRow(label: String, checked: Boolean, detail: String = "", onCl
         }
         if (checked) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
     }
+}
+
+
+/**
+ * iOS 风格的筛选标签（2026-11-29，#310）。
+ *
+ * 替代 Material 的 `PillToggle`（胶囊形 ToggleButton，选中态是主题色填充 +
+ * 涟漪动画），后者是筛选面板里最扎眼的"安卓味"。
+ *
+ * ## 样式（对齐 iOS 系统「筛选」控件）
+ * ```
+ * 未选中   浅灰底 #E3E3E8 + #3C3C43 文字，7dp 圆角、32dp 高
+ * 选中     蓝底 #007AFF + 白字，同样圆角高度
+ * 文字     14sp Medium
+ * 无涟漪、无边框
+ * ```
+ *
+ * ## 为什么不直接改 PillToggle
+ *
+ * `PillToggle` 是全项目共用的（设置页、选集区间等都用），
+ * 改它会连带影响那些页面。这里只给筛选面板做一份。
+ */
+@Composable
+private fun IosFilterChip(
+    checked: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Row(
+        modifier.height(32.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                when {
+                    !enabled -> Color(0xFFEDEDF0)
+                    checked -> Color(0xFF007AFF)
+                    else -> Color(0xFFE3E3E8)
+                },
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }

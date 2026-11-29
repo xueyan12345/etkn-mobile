@@ -419,16 +419,26 @@ private fun IosChipColor(label: String): Color = when {
      * ```
      * 色值从 git 历史 49c4f1b 原样取回，不重新设计。
      */
-    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFE8506B)   // 红粉
-    label.contains("下载") || label.contains("缓存") -> Color(0xFF4BAE6E)   // 绿
-    label.contains("外观") || label.contains("主题") -> Color(0xFF7C6BD6)   // 紫
-    label.contains("播放") || label.contains("解码") -> Color(0xFF7C6BD6)   // 紫
-    label.contains("媒体库") -> Color(0xFF4B8DD6)                            // 蓝
-    label.contains("弹幕") || label.contains("字幕") -> Color(0xFF4BAE6E)   // 绿
-    label.contains("更新") || label.contains("关于") -> Color(0xFF8E8E93)   // 灰
-    label.contains("账号") || label.contains("设备") -> Color(0xFF4B8DD6)   // 蓝
-    label.contains("日志") -> Color(0xFFD98E4B)                              // 橙
-    label.contains("搜索") -> Color(0xFF8E8E93)                              // 灰
+    /**
+     * 2026-11-29（#308）**整体恢复 v1.28.2**（尺寸 + 配色都回那一版）。
+     *
+     * 用户原话：「我的页那些设置图标也恢复到1.28.2版本」
+     *           「没事，图标就是恢复到1.28.2」
+     *
+     * 明确确认了连配色一起回 —— 即便这一版是苹果系统满饱和色
+     * （中间我一度按"太艳"的反馈降过饱和，用户现在要求回到这一版）。
+     * 尺寸：34dp 方块 / 20dp 图标 / 9dp 圆角 / 行内边距 6dp。
+     */
+    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFFF2D55)   // systemPink
+    label.contains("下载") -> Color(0xFF34C759)                              // systemGreen
+    label.contains("外观") || label.contains("主题") -> Color(0xFFAF52DE)   // systemPurple
+    label.contains("播放") || label.contains("解码") -> Color(0xFF007AFF)   // systemBlue
+    label.contains("媒体库") -> Color(0xFFFF9500)                            // systemOrange
+    label.contains("弹幕") || label.contains("字幕") -> Color(0xFFFF3B30)   // systemRed
+    label.contains("关于") || label.contains("更新") -> Color(0xFF32ADE6)   // systemCyan
+    label.contains("账号") || label.contains("设备") -> Color(0xFF5856D6)   // systemIndigo
+    label.contains("日志") || label.contains("诊断") -> Color(0xFFFFCC00)   // systemYellow
+    label.contains("搜索") -> Color(0xFF8E8E93)                              // systemGray
     /**
      * 2026-11-29（#283）：**危险操作用红**。
      *

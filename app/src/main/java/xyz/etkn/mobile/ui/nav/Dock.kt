@@ -123,6 +123,13 @@ internal fun Dock(
      * 液体玻璃的 tint 透明度保留
      * ```
      */
+    /**
+     * 2026-11-29（#306）**长度和高度恢复 v1.28.2**。
+     *
+     * 用户原话：「dock栏的长度和高度恢复到1.28.2的样子」
+     * v1.28.2 的值：`fillMaxWidth()` + `height(68.dp)` + `glass(Corner.panel, elevation 14dp)` + `padding(6.dp)`。
+     * 中间几版改过 62dp/悬浮胶囊/圆角 31dp，现在全部回到 v1.28.2。
+     */
     val frame = if (vertical) {
         Modifier.width(Etkn.space.sideDock)
     } else {
@@ -152,10 +159,11 @@ internal fun Dock(
              */
             .glass(
                 Corner.panel,
-                elevation = 6.dp,
+                // v1.28.2 是 elevation 14；tint 保留半透明以便仍是「液体玻璃」
+                elevation = 14.dp,
                 tint = Color(0x61FFFFFF),
             )
-            .padding(4.dp),
+            .padding(6.dp),
     ) {
         val slot: Dp = if (vertical) SIDE_SLOT else maxWidth / tabs.size.coerceAtLeast(1)
         val slotPx = with(LocalDensity.current) { slot.toPx() }
@@ -333,16 +341,30 @@ internal fun Dock(
                      * 文字 12 → 13sp
                      * ```
                      */
+                    /**
+                     * 2026-11-29（#307）**图标/文字按 10→9 缩、间距压到 0**。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「图标和文字都按这个比例缩」
+                     * 「然后图标和文字的间距再小点」
+                     * ```
+                     *
+                     * 以 v1.28.2 的 25dp 图标 / 12sp 文字为基数各缩 10%：
+                     * ```
+                     * 图标 25 → 22dp
+                     * 文字 12 → 11sp
+                     * 间距 2dp → 0dp（Column 的 Arrangement.Center 自然贴紧）
+                     * ```
+                     */
                     Icon(
-                        // 参考图未选中也是实心图标，所以统一用 selectedIcon
                         tab.selectedIcon, null,
                         tint = tint,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(22.dp),
                     )
-                    Spacer(Modifier.height(1.dp))
                     Text(
                         tab.label, color = tint, maxLines = 1,
-                        fontSize = 13.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }
