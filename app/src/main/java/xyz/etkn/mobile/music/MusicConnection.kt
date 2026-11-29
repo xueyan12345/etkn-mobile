@@ -2142,7 +2142,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     private fun lyricExtras(
         base: androidx.media3.common.MediaMetadata,
         currentLine: String,
-        index: Int,
+        @Suppress("UNUSED_PARAMETER") index: Int,
     ): android.os.Bundle {
         val out = android.os.Bundle()
         base.extras?.let { out.putAll(it) }
@@ -2157,11 +2157,46 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             }
         }.getOrNull().orEmpty()
 
-        out.putString("ucar.media.metadata.LYRICS_WHOLE",
-            if (whole.length <= 24000) whole else "")
-        out.putString("ucar.media.metadata.LYRICS", currentLine)
-        out.putInt("ucar.media.metadata.LYRICS_INDEX", index.coerceAtLeast(0))
-        out.putInt("ucar.media.metadata.LYRICS_COUNT", lyricLines.size)
+        /**
+         * 2026-11-29（#244）**只写 LYRICS_WHOLE，删掉另外三个键**。
+         *
+         * 对照 vivo 车机适配 skill（7tattoo/vivo-car-atomic-lyrics，沉淀了
+         * hachimi、TattooMusic、md3Music、NeriPlayer 四个实车项目）的核心结论：
+         *
+         * ```
+         * 写车载歌词只有一行有效代码：
+         *   builder.putString("ucar.media.metadata.LYRICS_WHOLE", lrc);
+         * 车机自己按 PlaybackState 的进度滚动歌词。
+         * App 的职责只是把整段 LRC 交给车机，
+         * **不需要、也不应该**推送「当前是第几行」。
+         * ```
+         *
+         * 上一版（#243）我额外写了 LYRICS / LYRICS_INDEX / LYRICS_COUNT，
+         * 属于「多写反而干扰」—— 车机会认为 App 要自己管逐句，
+         * 于是不走自己的滚动逻辑，表现就是一张没有歌词的卡片。
+         *
+         * 另外两条**绝不能做**（文档里都是踩过的坑）：
+         * · 写 `LYRICS_LINE` → 单行协议信号，车机收到就切单行卡片，
+         *   并**忽略 LYRICS_WHOLE**。我们没写，保持没写。
+         * · 没有歌词时写负状态（`LYRICS_WHOLE=""`）→ 车机语义是
+         *   「本曲确认无歌词」，**永久退回单行**。所以整首为空时
+         *   直接不写这个键，让它保持原样，而不是写空串。
+         *
+         * 超长保护改为「超限就不写」而不是「超限写空串」——同样是避免负状态。
+         */
+        if (whole.isNotEmpty() && whole.length <= 24000) {
+            out.putString("ucar.media.metadata.LYRICS_WHOLE", whole)
+            android.util.Log.i(
+                "ETKN-CarLyric",
+                "写入 LYRICS_WHOLE: ${whole.length} 字符 / ${lyricLines.size} 行 / 首行=${whole.take(30)}",
+            )
+        } else {
+            android.util.Log.w(
+                "ETKN-CarLyric",
+                "跳过 LYRICS_WHOLE: len=${whole.length}（空或超 24000），不写负状态",
+            )
+        }
+        // 没有整段歌词时，绝不写这个键（保持原样，不写负状态）
         return out
     }
 
@@ -2250,10 +2285,32 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * 会**整包丢失**（歌词和封面一起没）。MusicFree 定的上限是 24000 字符，
              * 超限就发空串退回逐句模式。这里照抄。
              */
+            /**
+             * 2026-11-29（#244）**去掉 setSubtitle**。
+             *
+             * 上一版（#193）的判断是「缺 displayTitle 会让 subtitle 被忽略」，
+             * 于是补了 displayTitle + subtitle 一起发。那个判断本身没错，
+             * 但**方向不对** —— subtitle 是「单行歌词」通道：
+             *
+             * 对照 vivo 车机适配 skill 的忌讳清单：
+             * ```
+             * · 用 music.media.extras.* 这类单行通道，
+             *   推送会把车机卡片压回单行
+             * · 车机看到 subtitle 有内容，会按「App 自己管单行」
+             *   处理，不去读 LYRICS_WHOLE
+             * ```
+             * 所以 subtitle 不但不加分，还会**抢走车机的滚动逻辑**。
+             *
+             * 现在：只保留歌名（displayTitle + title），
+             * 歌词完全交给 `ucar.media.metadata.LYRICS_WHOLE`，
+             * 车机按 PlaybackState 进度自己滚。
+             *
+             * displayTitle 保留 —— 它是 MediaSession description 的规范字段，
+             * 通知栏/系统媒体卡用它显示歌名，和歌词无关。
+             */
             val newMeta = base.buildUpon()
                 .setDisplayTitle(songTitle)
                 .setTitle(songTitle)
-                .setSubtitle(text.ifEmpty { null })
                 .setExtras(lyricExtras(base, text, lineIdx))
                 .build()
             p.replaceMediaItem(idx, old.buildUpon().setMediaMetadata(newMeta).build())
