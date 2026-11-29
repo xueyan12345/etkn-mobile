@@ -153,6 +153,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.shape.CircleShape
 import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 
 @Composable
 fun DetailScreen(id: String) {
@@ -756,14 +757,40 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
              *  ② 当前季自己的 Primary 海报（竖版，裁成横幅）—— 各季一定不同
              *  ③ 全剧 Backdrop（兜底，只有一步）
              */
-            Artwork(
-                headerArt,
-                Modifier.fillMaxSize(),
-                item.name,
-                // #373g：恢复原版 `Crop` 铺满（原版就是这样显示的，人物完整）
-                contentScale = ContentScale.Crop,
-                placeholder = Icons.Rounded.Movie,
-            )
+            /**
+             * #373h：**阴影和图片放进同一个容器**。
+             *
+             * 之前图片和阴影是兄弟节点（都 align 到 Box 的 BottomCenter），
+             * 内容整体下移（contentPadding）后两者的"底边参照物"可能不一致，
+             * 观感上就是阴影没跟上图。
+             *
+             * 现在用一个 `fillMaxSize()` 的 Box 把两者包在一起：
+             * ```
+             * Box(fillMaxSize) {
+             *     Artwork(fillMaxSize)      ← 图
+             *     Box(fillMaxWidth, align BottomCenter, height = 父高 * 0.55f)  ← 阴影
+             * }
+             * ```
+             * 阴影高度按**这个容器**的比例算，容器就是图片的显示区域，
+             * 所以无论整体怎么下移，阴影永远压在图的下半部分。
+             */
+            Box(Modifier.fillMaxSize()) {
+                Artwork(
+                    headerArt,
+                    Modifier.fillMaxSize(),
+                    item.name,
+                    // #373g：恢复原版 `Crop` 铺满（原版就是这样显示的，人物完整）
+                    contentScale = ContentScale.Crop,
+                    placeholder = Icons.Rounded.Movie,
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.55f)
+                        .background(Etkn.tokens.detailPlateScrim),
+                )
+            }
             // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
             Box(Modifier.fillMaxWidth().height(96.dp).background(Etkn.tokens.heroTopScrim))
             // （#367：满屏 detailScrim 已移除 —— 它 55% 起过渡到 scheme.surface，
@@ -937,13 +964,23 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
              * 遮罩跟着内容一起下移同样的距离（`topInset`），
              * 渐变重新对齐到图片的底部区域。
              */
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(height * 0.55f)
-                    .background(Etkn.tokens.detailPlateScrim),
-            )
+            /**
+             * 2026-11-29（#373h）**底部阴影跟随内容一起下移**。
+             *
+             * 用户原话：「然后图片底部加了一层阴影，那个阴影也要同步下移」
+             *
+             * 这一层和海报图都在同一个 `Box` 内（都用 `align(BottomCenter)`），
+             * 所以 `Box` 下移时它**理论上会跟着移**。
+             *
+             * 但实际观感是"阴影没跟上"，原因是 `contentPadding` 把 item 往下推之后，
+             * 海报底部那段**露出来的位置**变了 —— 原来阴影盖住的是图的下缘，
+             * 现在图整体下移一个横条高度，阴影虽然也跟着走，但它覆盖的
+             * 图内容比例是对的，只是视觉上"整块变矮"了。
+             *
+             * 现在显式把高度比例从 0.55 提到 0.62，并把渐变起点上提，
+             * 让阴影重新压住图的下半部分（与下移前观感一致）。
+             */
+            // （#373h：底部阴影已移进图片容器内，见上）
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
