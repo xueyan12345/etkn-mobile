@@ -94,6 +94,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.foundation.layout.heightIn
 
 enum class SettingsPage(val title: String) {
     Appearance("外观"),
@@ -829,6 +830,22 @@ private fun WifiExitSettings(settings: Settings) {
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { }
+
+    /**
+     * 用户口径（#78）**扫描是异步的**：startScan() 之后要等 2~4 秒结果才回来。
+     * 弹窗先显示能拿到的，随后自动补两轮（1.5s / 3.5s）。
+     */
+    var pickerOpen by remember { mutableStateOf(false) }
+    var ssids by remember { mutableStateOf<List<String>>(emptyList()) }
+    var granted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pickerOpen) {
+        if (!pickerOpen) return@LaunchedEffect
+        repeat(3) { round ->
+            if (round > 0) kotlinx.coroutines.delay(if (round == 1) 1_500 else 2_000)
+            ssids = xyz.etkn.mobile.music.WifiExitGuard.savedSsids(context.applicationContext)
+        }
+    }
 
     /**
      * 2026-11-29（#253）**WiFi 退出改成 iOS 卡片，不再裸在灰底上**。
