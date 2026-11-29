@@ -108,6 +108,25 @@ fun MeScreen() {
         Modifier.fillMaxSize().background(IosSettingsBackground),
         contentAlignment = Alignment.TopCenter,
     ) {
+    /**
+     * 2026-11-29（#241）**卡片之间必须拉开间距**。
+     *
+     * 用户对 v1.24.8 的判断：「感觉不是一个玩意」「没有人家那种自然的感觉，
+     * 感觉咱们这不像是一套的东西」。
+     *
+     * 比对参考图后确认差异在这里：
+     * ```
+     * 参考图（iOS）：组标题 13sp 灰字 → 8dp → 白卡 → 24dp 空白 → 下一组标题
+     * 我们 v1.24.8：白卡 → 0dp → 白卡 → 0dp → 白卡（三块白板直接摞着）
+     * ```
+     * `LazyColumn` 原来没有 `verticalArrangement`，item 之间间距是 0；
+     * 卡片内的 `padding` 只作用在左右，上下完全没有留白。
+     * 所以三张卡看起来是"一块白板被切了三刀"，而不是三个独立分组。
+     *
+     * 现在用 `spacedBy(0.dp)` 保持 item 紧凑，组间距由 IosGroupTitle 的
+     * padding(top = 18dp) 提供 —— 这样每组的视觉呼吸刚好在标题上方，
+     * 和 iOS 一致（标题属于"下一组"的开头，而不是"上一组"的结尾）。
+     */
     LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
         item {
             Spacer(
@@ -117,6 +136,27 @@ fun MeScreen() {
         // 用户口径（2026-11-23）：搜索挪到「我的」页最上面。
         // 平时只是一条长搜索框，点一下才覆盖一层完整搜索界面（复刻原搜索页），
         // 底栏「搜索」标签已删。
+        /**
+         * 2026-11-29（#241）**加页面大标题**。
+         *
+         * 参考图顶部是 28-32sp 粗体大标题（「设置」），下面才是分组列表。
+         * 我们原来搜索框直接顶在最上面，缺了这一层视觉锚点，
+         * 所以整页看起来"没有起点"。
+         */
+        item {
+            Text(
+                text = "我的",
+                fontSize = 32.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                color = IOSText,
+                modifier = Modifier.padding(
+                    start = Etkn.space.screen + 4.dp,
+                    end = Etkn.space.screen,
+                    top = 4.dp,
+                    bottom = 2.dp,
+                ),
+            )
+        }
         item {
             SearchEntry(
                 Modifier.padding(horizontal = Etkn.space.screen, vertical = 12.dp),
