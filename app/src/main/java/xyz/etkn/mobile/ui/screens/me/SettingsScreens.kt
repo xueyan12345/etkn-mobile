@@ -212,7 +212,6 @@ fun SettingsScreen(page: SettingsPage) {
  * Which top-level pages the dock / rail shows. 首页 is fixed; 探索 only appears for accounts with
  * the right; the phone dock stops at [DOCK_MAX].
  */
-@Composable
 /**
  * 底栏/侧栏显示哪些 Tab。
  *

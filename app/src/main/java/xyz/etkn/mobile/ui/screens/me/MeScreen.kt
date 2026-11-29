@@ -233,7 +233,6 @@ fun MeScreen() {
     }
 }
 
-@Composable
 /**
  * 「我的」页的一行。
  *
