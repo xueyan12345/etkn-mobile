@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Column
 
 /**
  * Blur source behind the app chrome (dock, mini player); null means "no blur, paint flat".
@@ -253,8 +254,12 @@ fun GlassBackBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // 右侧占位，保证标题视觉居中（actions 有内容时会盖上来）
-            Box(Modifier.size(44.dp)) { actions(true) }
+            // 右侧占位，保证标题视觉居中（actions 是 RowScope 扩展，要包一层 Row）
+            Row(
+                Modifier.size(44.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) { actions(true) }
         }
     }
 }

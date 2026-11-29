@@ -349,7 +349,6 @@ private fun DiscoverTopBar(
                         state = text,
                         modifier = Modifier.fillMaxWidth(),
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = Color(0xFF000000)),
-                        singleLine = true,
                         cursorBrush = SolidColor(Color(0xFF007AFF)),
                     )
                 }
