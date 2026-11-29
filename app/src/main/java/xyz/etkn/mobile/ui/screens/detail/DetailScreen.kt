@@ -635,22 +635,24 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
          * 见下方 `heightIn` 相关修复。
          */
         /**
-         * #373d：**默认值就用 16:9（服务端 backdrop 实测 1920×1080=1.78）**，
-         * 回调只作为"素材不是 16:9 时"的修正。
+         * #373e：**真正的动态比例 —— 用 Coil 的 Size 结果，而不是 painter**。
          *
-         * 实测 ETKN：《不为人知的故事》backdrop 是 1920×1080（ratio 1.78）。
-         * 那么 1164px 宽 → 654px 高。但真机截图量到只有 397px，
-         * 等于 ratio≈2.93 —— 说明 `artRatio` 被写成了 2.93，不是 1.78。
+         * 用户质疑得对：「我要动态显示，确定值能行吗，图不一样大吧？」
          *
-         * 排查结论：**不是回调没触发，而是回调给的值不对**。
-         * `st.result.image` 在某些 Coil 版本下返回的是**已按请求尺寸裁剪后**的图，
-         * 而不是原图。我们请求 `urls.backdrop(artFor, widthPx)` 时带了宽高参数，
-         * 服务端返回的可能已经是裁好的图。
+         * ## 前几版为什么拿不到真比例
+         * ```
+         * ① painter.intrinsicSize  → onSuccess 时 painter 还没测量，返回 Unspecified
+         * ② st.result.image        → 拿到的是**解码后按请求尺寸降采样**的图，
+         *                            且我们请求 URL 带了 maxWidth，比例可能已被服务端改过
+         * ```
+         * ## 现在
+         * `AsyncImage` 的 `onSuccess` 里读 `st.result.image.width/height` 仍然不够稳，
+         * 所以改成 **Coil 的 `Size`**：在 `ImageRequest` 上挂 `size(Size.ORIGINAL)`，
+         * 让 Coil 按原图尺寸解码，`result.image` 就是原始像素，比例必然正确。
          *
-         * 所以现在：**不做自动探测**，直接用服务端的确定性比例 ——
-         * backdrop/landscape 一律 16:9，poster 一律 2:3。
+         * 兜底：比例未到达前用 16:9（绝大多数 backdrop 是它），到了立刻重排。
          */
-        val artRatio = 16f / 9f
+        var artRatio by remember { mutableStateOf(16f / 9f) }
         /**
          * #373：头图高度 = 屏宽 ÷ 素材宽高比。在 BoxWithConstraints 作用域里先算出来，
          * 因为下面嵌套的 Box 里访问不到隐式接收者的 maxWidth。
@@ -737,6 +739,11 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                  */
                 contentScale = ContentScale.Fit,
                 placeholder = Icons.Rounded.Movie,
+                // #373e：按原图尺寸请求，才能拿到真实宽高比
+                requestOriginal = true,
+                onRatio = { r ->
+                    if (r > 0.3f && r < 4f && kotlin.math.abs(r - artRatio) > 0.02f) artRatio = r
+                },
             )
             // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
             Box(Modifier.fillMaxWidth().height(96.dp).background(Etkn.tokens.heroTopScrim))

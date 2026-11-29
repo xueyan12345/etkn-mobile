@@ -58,6 +58,17 @@ fun Artwork(
      * 只在比例真的变了（>2%）时才回调，避免同一张图反复触发重组。
      */
     onRatio: ((Float) -> Unit)? = null,
+    /**
+     * #373e：**按原图尺寸请求**（`Size.ORIGINAL`）。
+     *
+     * 详情页头图需要知道素材真实宽高比才能算容器高度。
+     * 默认 Coil 会按显示尺寸降采样，`result.image` 拿到的是降采样后的图 ——
+     * 如果服务端对 `maxWidth` 参数做过比例调整，降采样后的比例就不是原图比例。
+     * 打开这个开关，Coil 按原图解码，比例才准。
+     *
+     * 只给"需要读比例"的少数调用点用（详情页头图），列表里的卡片别开，会浪费内存。
+     */
+    requestOriginal: Boolean = false,
 ) {
     /**
      * 2026-11-29（#266）**占位图改柔和**。
@@ -115,7 +126,12 @@ fun Artwork(
         }
         if (url != null) {
             val context = LocalContext.current
-            val request = remember(url) { ImageRequest.Builder(context).data(url).build() }
+            val request = remember(url, requestOriginal) {
+                ImageRequest.Builder(context)
+                    .data(url)
+                    .apply { if (requestOriginal) size(coil3.size.Size.ORIGINAL) }
+                    .build()
+            }
             AsyncImage(
                 model = request,
                 /**
