@@ -87,7 +87,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.VideoLibrary
-import xyz.etkn.mobile.data.settings.HiddenLibrariesPerAccount
 import androidx.compose.ui.unit.sp
 
 @Composable
@@ -196,7 +195,7 @@ fun MeScreen() {
             Column {
                 IosGroupTitle("设置")
                 IosGroup {
-                Entry(Icons.Rounded.Palette, "外观", settings.themeMode.label) { nav.to(SettingsRoute(SettingsPage.Appearance.name)) }
+                Entry(Icons.Rounded.Palette, "外观") { nav.to(SettingsRoute(SettingsPage.Appearance.name)) }
                 /**
                  * 用户口径（2026-11-27）**「媒体库设置」入口**（外观和播放之间）。
                  *
@@ -207,16 +206,19 @@ fun MeScreen() {
                  * 摘要显示当前状态，和其他项风格一致：
                  * 首页推荐模式 + 隐藏媒体库是否开启。
                  */
-                // 注意：buildString 是普通 lambda，里面不能调 @Composable（collectAsStateWithLifecycle），
-                // 所以先在外面把 key 取出来再拼。
-                val mLibSessionKey = (graph.sessions.state.collectAsStateWithLifecycle().value as? SessionState.SignedIn)?.session?.key
-                val mLibSummary = settings.heroMode.label +
-                    if (HiddenLibrariesPerAccount.read(context, mLibSessionKey)) " · 已隐藏" else ""
-                Entry(Icons.Rounded.VideoLibrary, "媒体库", mLibSummary) {
+                /**
+                 * 2026-11-29（#283）：**去掉副行后这两个变量成了死代码**。
+                 *
+                 * `mLibSessionKey` / `mLibSummary` 原来只喂给「媒体库」的副标题。
+                 * 现在按参考图统一成单行，它们不再被使用 ——
+                 * 而 `collectAsStateWithLifecycle()` 会订阅会话状态，
+                 * 留着就是徒增重组，一并删掉。
+                 */
+                Entry(Icons.Rounded.VideoLibrary, "媒体库") {
                     nav.to(SettingsRoute(SettingsPage.MediaLibrary.name))
                 }
-                Entry(Icons.Rounded.PlayCircle, "播放", "解码 · ${settings.decoder.label}") { nav.to(SettingsRoute(SettingsPage.Playback.name)) }
-                Entry(Icons.Rounded.ChatBubble, "弹幕", if (settings.danmaku.enabled) "开启" else "关闭") { nav.to(SettingsRoute(SettingsPage.Danmaku.name)) }
+                Entry(Icons.Rounded.PlayCircle, "播放") { nav.to(SettingsRoute(SettingsPage.Playback.name)) }
+                Entry(Icons.Rounded.ChatBubble, "弹幕") { nav.to(SettingsRoute(SettingsPage.Danmaku.name)) }
                 /**
                  * 2026-11-29（#236/#238）**「检查更新」+「播放器日志」收进「关于」**。
                  *
@@ -231,7 +233,7 @@ fun MeScreen() {
                  *   · 播放器日志    → 播放页最后一张卡（见 SettingsScreens.kt Playback 分支）
                  *   · 弹幕          → 保持独立入口，位置不变
                  */
-                    Entry(Icons.Rounded.Info, "关于", "v${BuildConfig.VERSION_NAME}") {
+                    Entry(Icons.Rounded.Info, "关于") {
                         nav.to(SettingsRoute(SettingsPage.Update.name))
                     }
                 }
@@ -356,11 +358,22 @@ private fun Entry(
     chevron: Boolean = true,
     onClick: () -> Unit,
 ) {
+    /**
+     * 2026-11-29（#283）**修 bug：`tint` 收了却没用**。
+     *
+     * 「退出登录」传的是 `MaterialTheme.colorScheme.error`（红色，危险操作），
+     * 但这个函数的 `tint` 参数**从来没往下传** —— 直接忽略了。
+     * 所以界面上那一行显出来是蓝色，和普通入口没区别，
+     * 用户看不出这是「会退出的危险操作」。
+     *
+     * 现在真正传下去：`textColor` 控制标签文字色。
+     */
     IosEntryRow(
         icon = icon,
         label = label,
         summary = summary,
         chevron = chevron,
+        textColor = tint,
         onClick = onClick,
     )
 }

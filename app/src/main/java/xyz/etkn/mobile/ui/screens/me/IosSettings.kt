@@ -285,6 +285,13 @@ internal fun IosEntryRow(
     chevron: Boolean = true,
     /** 组内最后一行不画分隔线（iOS 的分组卡片就是这样收底的）。 */
     isLast: Boolean = false,
+    /**
+     * 标签文字颜色。默认黑色；「退出登录」这类危险操作用红色。
+     *
+     * 2026-11-29（#283）：之前这个信息在 `MeScreen.Entry` 里被静默丢弃，
+     * 导致「退出登录」显示成普通蓝色图标，无法和正常入口区分。
+     */
+    textColor: Color? = null,
     onClick: () -> Unit,
 ) {
     val chip = chipColor ?: IosChipColor(label)
@@ -339,7 +346,8 @@ internal fun IosEntryRow(
             )
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(label, fontSize = 17.sp, color = IOSText)
+            // #283：危险操作（退出登录）用传入的红色，其余用标准黑
+            Text(label, fontSize = 17.sp, color = textColor ?: IOSText)
             if (summary != null) {
                 Text(summary, fontSize = 13.sp, color = IOSValue, maxLines = 1)
             }
@@ -379,5 +387,12 @@ private fun IosChipColor(label: String): Color = when {
     label.contains("账号") || label.contains("设备") -> Color(0xFF5856D6)   // systemIndigo
     label.contains("日志") || label.contains("诊断") -> Color(0xFFFFCC00)   // systemYellow
     label.contains("搜索") -> Color(0xFF8E8E93)                              // systemGray
+    /**
+     * 2026-11-29（#283）：**危险操作用红**。
+     *
+     * 「退出登录」原来不在任何关键词里 → 落到兜底蓝 #007AFF，
+     * 和「外观」「播放」这些普通入口一个色，看不出是危险操作。
+     */
+    label.contains("退出") || label.contains("删除") -> Color(0xFFFF3B30)   // systemRed
     else -> Color(0xFF007AFF)
 }
