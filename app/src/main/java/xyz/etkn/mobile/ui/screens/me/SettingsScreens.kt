@@ -88,6 +88,12 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.material3.SliderDefaults
 
 enum class SettingsPage(val title: String) {
     Appearance("外观"),
@@ -465,53 +471,67 @@ private fun SliderRow(
          *
          * Material 3 的 Slider 默认视觉：
          * ```
-         * · 轨道上有一排小圆点刻度
-         * · 滑块是一根竖线（3dp 宽）
+         * · 轨道上有一排小圆点刻度（steps 越多越明显）
+         * · 滑块是一根细竖线
          * · 已走过的一段是饱和主色（紫/蓝）
          * ```
-         * 这就是典型的安卓感。iOS 的滑块是：
-         * ```
-         * · 细轨道 4dp，圆角，无刻度点
-         * · 滑块是白色圆点 + 柔和投影
-         * · 已走过的一段用中性灰，不用饱和色
-         * ```
-         * 用 `thumb` / `track` 两个 slot 手工画，绕开默认样式。
+         * 这就是典型安卓感。iOS 是：细轨道 + 白色圆点 + 中性灰填充，无刻度点。
          *
-         * 用 `Slider(value, onValueChange, ...)` 这个老重载而不是 `SliderState`，
-         * 因为前者在所有 Compose 版本上都有 thumb/track slot，签名稳定。
+         * 做法：**不用 Material Slider 的 thumb/track slot**（不同版本签名不一样，
+         * 编译期会报 "None of the following candidates is applicable"），
+         * 而是叠一层透明 Slider 只吃手势，视觉完全自己画。
+         * 这样不管 Compose 版本怎么变，样式都是我们要的。
          */
-        Slider(
-            value = local,
-            onValueChange = { local = it },
-            onValueChangeFinished = { onCommit(local) },
-            valueRange = range,
-            steps = steps,
-            thumb = {
-                Box(
-                    Modifier
-                        .size(24.dp)
-                        .shadow(2.dp, CircleShape)
-                        .background(Color.White, CircleShape),
-                )
-            },
-            track = { sliderState ->
+        Box(Modifier.fillMaxWidth().height(32.dp)) {
+            // ① 视觉层：轨道 + 已走过部分 + 白色圆点
+            Canvas(Modifier.fillMaxSize()) {
+                val cy = size.height / 2
+                val trackH = 4.dp.toPx()
+                val r = 2.dp.toPx()
+                val inset = 12.dp.toPx()          // 两侧留出圆点半径
+                val usable = size.width - inset * 2
                 val span = range.endInclusive - range.start
-                val fraction = if (span > 0f) {
-                    ((sliderState.value - range.start) / span).coerceIn(0f, 1f)
-                } else 0f
-                Box(
-                    Modifier.fillMaxWidth().height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x1F000000)),
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth(fraction).fillMaxHeight()
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color(0xFF8E8E93)),
+                val frac = if (span > 0f) ((local - range.start) / span).coerceIn(0f, 1f) else 0f
+
+                // 未走过：淡灰
+                drawRoundRect(
+                    color = Color(0x1F000000),
+                    topLeft = Offset(inset, cy - trackH / 2),
+                    size = Size(usable, trackH),
+                    cornerRadius = CornerRadius(r, r),
+                )
+                // 已走过：中灰
+                if (frac > 0f) {
+                    drawRoundRect(
+                        color = Color(0xFF8E8E93),
+                        topLeft = Offset(inset, cy - trackH / 2),
+                        size = Size(usable * frac, trackH),
+                        cornerRadius = CornerRadius(r, r),
                     )
                 }
-            },
-        )
+                // 白色圆点（带一层淡淡的边，避免白底上看不见）
+                val cx = inset + usable * frac
+                drawCircle(Color(0x14000000), radius = 12.dp.toPx(), center = Offset(cx, cy + 1.dp.toPx()))
+                drawCircle(Color.White, radius = 11.dp.toPx(), center = Offset(cx, cy))
+                drawCircle(Color(0x0D000000), radius = 11.dp.toPx(), center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(0.5.dp.toPx()))
+            }
+            // ② 手势层：透明 Slider 只负责拖动
+            Slider(
+                value = local,
+                onValueChange = { local = it },
+                onValueChangeFinished = { onCommit(local) },
+                valueRange = range,
+                steps = steps,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.Transparent,
+                    activeTrackColor = Color.Transparent,
+                    inactiveTrackColor = Color.Transparent,
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
