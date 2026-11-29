@@ -2162,7 +2162,98 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * 现在真正生效的是 `lyricExtras()` 写进 Media3 metadata.extras ——
          * Media3 的 MediaSession 会把它转成 MediaMetadataCompat 的 extras 发给车机。
          */
-        android.util.Log.i("ETKN-CarLyric", "platform 通道跳过（Media3 extras 已发）len=${lrc.length}")
+        /**
+         * 2026-11-29（#287）**从"猜测"改成"回读真实平台层"**。
+         *
+         * ## 用户实测（日志 v1.28.4，exo_log_26-11-29_15-01-36）
+         *
+         * ```
+         * 15:02:04.310 推送校验 line=3 beforeKeys=4
+         *              afterLRC=1047 afterLyric=1047 afterLyricInfo=1167
+         * ```
+         * 三条通道的键**全部写进 player 的 MediaItem 了**，长度也对。
+         *
+         * 但用户反馈：「车机的 CarLife 卡片上还是不显示歌词」。
+         *
+         * ## 剩下唯一的疑点
+         *
+         * Media3 的 `MediaMetadata.extras` 到底有没有转到
+         * **platform 层 `MediaMetadataCompat`** —— 车机读的是后者。
+         *
+         * 理论上会转（`LegacyConversions.convertToMediaMetadataCompat`
+         * 里有遍历 extras 的代码，androidx/media #802 在 1.2.1 修复），
+         * 但**必须在真机上验证**，不能再靠读源码推断。
+         *
+         * ## 做法
+         *
+         * 拿 `LyricsBridge.platformToken` 建一个平台 `MediaController`，
+         * 读 `getMetadata()`，把里面**实际存在的键名全部打出来**。
+         * ```
+         * 有 ucar.media.metadata.LYRICS_WHOLE → 说明通道是对的，
+         *                                        问题在车机侧解析
+         * 没有                                  → 说明被 Media3 过滤了，
+         *                                        必须换一条真正能写的路
+         * ```
+         * MediaController 的 `setMetadata()` 客户端调不了（只有 session 能），
+         * 但 `getMetadata()` 是只读的，完全可以用来验证。
+         */
+        runCatching {
+            val token = LyricsBridge.platformToken
+            if (token == null) {
+                android.util.Log.w("ETKN-CarLyric", "平台回读跳过：platformToken 为 null")
+                return@runCatching
+            }
+            val ctx = LyricsBridge.appContext ?: run {
+                android.util.Log.w("ETKN-CarLyric", "平台回读跳过：appContext 为 null")
+                return@runCatching
+            }
+            val ctrl = android.media.session.MediaController(ctx, token)
+            // 建好立刻读一次；metadata 可能在会话就绪后才到，所以延后 300ms 再读一次
+            ctrl.registerCallback(object : android.media.session.MediaController.Callback() {
+                override fun onMetadataChanged(metadata: android.media.session.MediaMetadata?) {
+                    dumpPlatformMetadata("onMetadataChanged", metadata)
+                }
+            })
+            dumpPlatformMetadata("getMetadata()", ctrl.metadata)
+            /**
+             * ★ 绝对不碰 transportControls（play/pause）。
+             * 这里只读，任何播放控制都会干扰用户正在听的歌。
+             * metadata 的更新通过上面的 Callback 被动接收就够了。
+             */
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                runCatching {
+                    dumpPlatformMetadata("延迟 300ms 回读", ctrl.metadata)
+                    ctrl.release()
+                }
+            }, 300L)
+        }.onFailure {
+            android.util.Log.w("ETKN-CarLyric", "平台回读失败", it)
+        }
+    }
+
+    /**
+     * 把平台层 `MediaMetadataCompat` 里的**全部键名**打出来。
+     *
+     * 这是判断「Media3 有没有把自定义 extras 透传下去」的唯一可靠证据。
+     * 只打键名和长度，不打内容（避免日志爆炸）。
+     */
+    private fun dumpPlatformMetadata(tag: String, md: android.media.session.MediaMetadata?) {
+        if (md == null) {
+            android.util.Log.w("ETKN-CarLyric", "平台[$tag] metadata=null")
+            return
+        }
+        val keys = runCatching { md.keySet().toList() }.getOrDefault(emptyList())
+        val lyricKeys = keys.filter {
+            it.contains("LYRIC", ignoreCase = true) || it == "lyricInfo"
+        }
+        android.util.Log.i(
+            "ETKN-CarLyric",
+            "平台[$tag] 共${keys.size}键 lyricKeys=$lyricKeys " +
+                "LRC长度=${runCatching { md.getString("ucar.media.metadata.LYRICS_WHOLE")?.length }.getOrNull()} " +
+                "title=${runCatching { md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) }.getOrNull()}",
+        )
+        // 完整键名列表只打一次，方便核对到底透传了哪些
+        android.util.Log.i("ETKN-CarLyric", "平台[$tag] 全部键=$keys")
     }
 
     /**
