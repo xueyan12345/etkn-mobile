@@ -2,6 +2,7 @@ package xyz.etkn.mobile.ui.screens.me
 
 import androidx.compose.material.icons.rounded.Star
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -101,7 +102,11 @@ fun MeScreen() {
     var showSearch by remember { mutableStateOf(false) }
 
     // Tablets: a readable centred column instead of edge-to-edge rows.
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        // #232：一级「我的」页背景统一成 iOS 分组灰，和二级设置页同一个底
+        Modifier.fillMaxSize().background(IosSettingsBackground),
+        contentAlignment = Alignment.TopCenter,
+    ) {
     LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
         item {
             Spacer(
@@ -229,6 +234,36 @@ fun MeScreen() {
 }
 
 @Composable
+/**
+ * 「我的」页的一行。
+ *
+ * 2026-11-29（#232）**从 Material `ListItem` 换成 iOS 行**。
+ *
+ * 用户原话：
+ *   「我的界面还是原来的，你只改到了二级设置菜单，
+ *    还有这个整体的背景好像是发灰还是发啥呀，不是纯白的呢，
+ *    就导致我进二级菜单你改的部分，明显有色差割裂，一看就是个半成品」
+ *
+ * ## 为什么会割裂
+ *
+ * 二级设置页（SettingsScreen）已经换成了 iOS 分组卡片：
+ * 灰底 #F2F2F7 + 白卡 + 0.5dp 分隔线 + 44dp 行高。
+ * 但一级「我的」页还是 Material 的 `ListItem`：
+ * ```
+ * · ListItem 自带 72dp 行高、自带 Material 内边距
+ * · 图标是裸的 ImageVector（没有彩色方块底）
+ * · 箭头用 Material ChevronRight 图标（粗、大）
+ * · 文字色走 onSurface（Material 语义色）
+ * ```
+ * 两页风格完全是两套语言，进去就像换了个 App。
+ *
+ * ## 现在
+ *
+ * 用和二级页同一套 `IosRow` 体系：44dp 行高、16dp 内边距、
+ * 细箭头 `›`、跟二级页一样的分隔线。图标仍用彩色方块（见 [IosIconChip]），
+ * 和 iOS 设置页的惯例一致。
+ */
+@Composable
 private fun Entry(
     icon: ImageVector,
     label: String,
@@ -237,15 +272,13 @@ private fun Entry(
     chevron: Boolean = true,
     onClick: () -> Unit,
 ) {
-    ListItem(
+    IosEntryRow(
+        icon = icon,
+        label = label,
+        summary = summary,
+        chevron = chevron,
         onClick = onClick,
-        supportingContent = summary?.let { { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-        leadingContent = { Icon(icon, null, tint = tint) },
-        trailingContent = if (chevron) {
-            { Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        } else null,
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    ) { Text(label, color = tint) }
+    )
 }
 
 @Composable

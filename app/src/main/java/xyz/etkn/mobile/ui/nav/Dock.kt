@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -117,7 +118,25 @@ internal fun Dock(
                 }
                     .then(if (vertical) Modifier.size(Etkn.space.sideDock - 12.dp, slot) else Modifier.width(slot).fillMaxHeight())
                     .padding(3.dp)
-                    .background(colors.secondaryContainer, pillShape),
+                    /**
+                     * 选中高亮（2026-11-29，#231）。
+                     *
+                     * 用户原话：「底部那个 dock 栏，你看看它这里边写的什么液体玻璃，
+                     * 然后切换 Dock 的时候它是变颜色的那种感觉」。
+                     *
+                     * 原来是 `colors.secondaryContainer` —— 它由**服务端主题色/壁纸取色**
+                     * 生成（seedColorScheme），所以：
+                     * ```
+                     * 换壁纸 → 主色变 → secondaryContainer 跟着变 → Dock 选中块变色
+                     * 换账号/换库的主题色 → 也会变
+                     * ```
+                     * 用户不想要这种「跟着变」的效果，要一个稳定的、安静的选中态。
+                     *
+                     * 改成固定中性灰（iOS 的 `.tertiarySystemFill` 量级），
+                     * 与主题彻底解耦。图标和文字的选中色仍走主题主色（见下方 tint），
+                     * 所以选中状态还是清晰的，只是**底色不再跳色**。
+                     */
+                    .background(Color(0x1F000000), pillShape),  // 12% 黑，中性灰
             )
         }
         val items: @Composable (Modifier) -> Unit = { itemModifier ->

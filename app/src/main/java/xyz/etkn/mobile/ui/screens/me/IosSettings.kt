@@ -251,3 +251,77 @@ internal fun <T> IosChoiceSheet(
 
 /** 设置页背景色（iOS grouped background）。 */
 internal val IosSettingsBackground = IOSGroupBg
+
+/**
+ * 「我的」页用的行：彩色方块图标 + 标签 + 可选副标题 + ›。
+ *
+ * 2026-11-29（#232）新建。一级「我的」页原来是 Material `ListItem`，
+ * 和二级 iOS 设置页两套语言，进出有色差割裂。现在统一走这里。
+ *
+ * 彩色方块是 iOS 设置最标志性的细节（每行左侧 29dp 圆角方块），
+ * 颜色由调用方按分类给，全 App 保持一套低饱和色。
+ */
+@Composable
+internal fun IosEntryRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    summary: String? = null,
+    chipColor: Color? = null,
+    chevron: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val chip = chipColor ?: IosChipColor(label)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            .clickable(onClick = onClick)
+            .drawBehind {
+                val y = size.height - 0.5.dp.toPx()
+                // 分隔线从图标右侧开始 —— 和 iOS 一致，不穿过彩色方块
+                drawLine(
+                    color = IOSSeparator,
+                    start = Offset(44.dp.toPx() + 16.dp.toPx(), y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 0.5.dp.toPx(),
+                )
+            }
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(29.dp).background(chip, RoundedCornerShape(7.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(
+                icon, null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(label, fontSize = 17.sp, color = IOSText)
+            if (summary != null) {
+                Text(summary, fontSize = 13.sp, color = IOSValue, maxLines = 1)
+            }
+        }
+        if (chevron) IosChevron()
+    }
+}
+
+/**
+ * 按标签给彩色方块一个稳定的颜色（不随主题变）。
+ *
+ * 规则：同一类功能用同一个色，全 App 一致 —— 这是「签名细节」，
+ * 让用户扫一眼就知道「这行是播放」「那行是外观」。
+ */
+private fun IosChipColor(label: String): Color = when {
+    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFE8506B)   // 红粉
+    label.contains("下载") || label.contains("缓存") -> Color(0xFF4BAE6E)   // 绿
+    label.contains("外观") || label.contains("主题") -> Color(0xFF7C6BD6)   // 紫
+    label.contains("播放") || label.contains("解码") -> Color(0xFF7C6BD6)   // 紫
+    label.contains("媒体库") -> Color(0xFF4B8DD6)                            // 蓝
+    label.contains("弹幕") || label.contains("字幕") -> Color(0xFF4BAE6E)   // 绿
+    label.contains("更新") || label.contains("关于") -> Color(0xFF8E8E93)   // 灰
+    label.contains("账号") || label.contains("设备") -> Color(0xFF4B8DD6)   // 蓝
+    label.contains("日志") -> Color(0xFFD98E4B)                              // 橙
+    else -> Color(0xFF8E8E93)
+}
