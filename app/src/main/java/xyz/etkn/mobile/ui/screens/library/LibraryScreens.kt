@@ -101,6 +101,7 @@ import xyz.etkn.mobile.ui.theme.Corner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun LibrariesScreen() {

@@ -475,10 +475,15 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
             modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )
         // #357：评分并入片名下这行，格式 `8.0 · 2026`
-        val meta = listOfNotNull(formatRating(item.vote), item.year.ifEmpty { null }).joinToString(" · ")
-        if (meta.isNotEmpty()) {
+        // formatRating 返回 String?，year 是 String（可能空串），统一收成 String?
+        val meta: List<String> = listOfNotNull<String>(
+            formatRating(item.vote),
+            item.year.takeIf { it.isNotEmpty() },
+        )
+        val metaText = meta.joinToString(" · ")
+        if (metaText.isNotEmpty()) {
             Text(
-                meta,
+                metaText,
                 fontSize = 13.sp,
                 color = Color(0xFF8E8E93),
                 maxLines = 1,

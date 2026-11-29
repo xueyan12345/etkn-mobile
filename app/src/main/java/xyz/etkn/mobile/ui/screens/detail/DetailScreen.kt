@@ -149,6 +149,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.IconButton
 
 @Composable
 fun DetailScreen(id: String) {
