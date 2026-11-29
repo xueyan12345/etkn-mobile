@@ -225,29 +225,53 @@ fun MusicHomeScreen() {
                                     .clip(RoundedCornerShape(7.dp))
                                     .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
                                     .clickable { tab = t }
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
+                                /**
+                                 * 2026-11-29（#273）**字号放大、选中加粗**。
+                                 *
+                                 * 用户原话：
+                                 * ```
+                                 * 「这个画圈的部分，字体是不是有点小啊，还是没加粗，
+                                 *   反正不太匀称，搜索按钮也小吧」
+                                 * ```
+                                 *
+                                 * 原来 13sp / 选中 SemiBold，塞在 `vertical = 6.dp` 的盒子里，
+                                 * 整条控件又扁又小，和下面「最近听的」17sp 的歌名不成比例。
+                                 *
+                                 * 现在：
+                                 * ```
+                                 * 字号 13 → 15sp
+                                 * 选中 Bold（原来是 SemiBold，视觉上几乎看不出差别）
+                                 * 上下内边距 6 → 8dp，把控件撑起来
+                                 * 未选中文字从 #6B6B70 提到 #3C3C43（iOS 次级文字色）
+                                 * ```
+                                 */
                                 Text(
                                     t.label,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (sel) Color(0xFF000000) else Color(0xFF6B6B70),
+                                    fontSize = 15.sp,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
                                     maxLines = 1,
                                 )
                             }
                         }
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
+                    /**
+                     * #273：搜索按钮同步放大。
+                     * 点击区 32 → 40dp、图标 19 → 23dp，跟分段控件高度对齐。
+                     */
                     Box(
-                        Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))
+                        Modifier.size(40.dp).clip(RoundedCornerShape(9.dp))
                             .clickable { selected?.let { nav.to(MusicSearchRoute(it)) } },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Rounded.Search, "搜索音乐",
                             tint = Color(0xFF007AFF),
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(23.dp),
                         )
                     }
                 }

@@ -327,14 +327,14 @@ fun SearchScreen() {
                             else Modifier
                         )
                         .clickable { vm.setScope(option) }
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         option.label,
-                        fontSize = 13.sp,
-                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (sel) Color(0xFF000000) else Color(0xFF6B6B70),
+                        fontSize = 15.sp,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                        color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
                     )
                 }
             }

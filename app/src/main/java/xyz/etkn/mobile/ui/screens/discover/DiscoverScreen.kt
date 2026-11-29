@@ -304,33 +304,33 @@ private fun DiscoverTopBar(
                             .clip(RoundedCornerShape(7.dp))
                             .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
                             .clickable { onKind(option) }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             option.label,
-                            fontSize = 13.sp,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (sel) Color(0xFF000000) else Color(0xFF6B6B70),
+                            fontSize = 15.sp,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                            color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
                         )
                     }
                 }
             }
             // 搜索图标（切换内联搜索框）
             Box(
-                Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggleSearch),
+                Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onToggleSearch),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
                     if (searching) "关闭搜索" else "搜索",
                     tint = Color(0xFF007AFF),
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(23.dp),
                 )
             }
             // 筛选（有筛选条件时右上角一个红点）
             Box(
-                Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onFilter),
+                Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onFilter),
                 contentAlignment = Alignment.Center,
             ) {
                 BadgedBox(badge = {
@@ -339,7 +339,7 @@ private fun DiscoverTopBar(
                     Icon(
                         Icons.Rounded.Tune, "筛选",
                         tint = Color(0xFF007AFF),
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(23.dp),
                     )
                 }
             }
