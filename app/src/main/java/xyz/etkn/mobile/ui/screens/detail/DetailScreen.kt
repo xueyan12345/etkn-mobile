@@ -703,17 +703,24 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                         // 没有艺术字 → 白字剧名（原来底部那行的样式搬上来）
                         Text(
                             item.seriesName?.takeIf { item.isEpisode || item.isSeason } ?: item.name,
+                            /**
+                             * #362：`Text` 没有 `shadow` 具名参数，阴影要放进 `style` 里。
+                             * 之前底部那行是用 typography.copy(shadow = ...) 实现的，
+                             * 这里手写 style 时漏了这层，CI 报 `No parameter with name 'shadow'`。
+                             */
+                            style = androidx.compose.ui.text.TextStyle(
+                                shadow = androidx.compose.ui.graphics.Shadow(
+                                    color = Color.Black.copy(alpha = 0.75f),
+                                    offset = androidx.compose.ui.geometry.Offset(0f, 2f),
+                                    blurRadius = 12f,
+                                ),
+                            ),
                             fontSize = 26.sp,
                             lineHeight = 32.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            shadow = androidx.compose.ui.graphics.Shadow(
-                                color = Color.Black.copy(alpha = 0.75f),
-                                offset = androidx.compose.ui.geometry.Offset(0f, 2f),
-                                blurRadius = 12f,
-                            ),
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
