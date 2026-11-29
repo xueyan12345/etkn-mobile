@@ -156,7 +156,7 @@ fun IosAlertDialog(
 }
 
 @Composable
-private fun IosDialogButton(
+private fun androidx.compose.foundation.layout.RowScope.IosDialogButton(
     text: String,
     color: Color,
     weight: Float,
