@@ -436,7 +436,7 @@ private fun DetailContent(
             ) { onGlass ->
                 // 用户口径（2026-11-23）：右上角三个图标 —— 下载 / 收藏 / 已播放。
                 // 原来的搜索按钮删掉（没用），位置换成下载。
-                DetailTopActions(item, null, onGlass, vm)
+                DetailTopActions(item, null, onGlass, vm, seriesItem = data.seriesItem)
             }
         }
     }
@@ -1651,6 +1651,14 @@ private fun DetailTopActions(
     sourceId: String?,
     onGlass: Boolean,
     vm: DetailViewModel,
+    /**
+     * #370：单集页要拿「整部剧」去弹选集下载面板。
+     *
+     * 这个 composable 原来只有 `item`（当前单集），拿不到父级系列，
+     * 所以单集页点下载只能下一集。父级由调用方从 `data.seriesItem` 传进来，
+     * 为 null 时退回单集直接下载。
+     */
+    seriesItem: Item? = null,
 ) {
     val graph = LocalContext.current.graph
     val nav = LocalNav.current
@@ -1693,7 +1701,7 @@ private fun DetailTopActions(
                      */
                     item.isSeries -> showPicker = item
                     item.isEpisode || item.isSeason -> {
-                        val parent = data.seriesItem
+                        val parent = seriesItem
                         if (parent != null) showPicker = parent
                         else scope.launch {
                             // 拿不到父级时退回单集直接下（极端兜底，不阻塞用户）
