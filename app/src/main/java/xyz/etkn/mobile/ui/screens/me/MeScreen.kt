@@ -245,7 +245,17 @@ fun MeScreen() {
             Column {
                 IosGroupTitle("账号")
                 IosGroup {
-                    Entry(Icons.AutoMirrored.Rounded.Logout, "退出登录", tint = MaterialTheme.colorScheme.error, chevron = false) { confirmLogout = true }
+                    /**
+                     * 2026-11-29（#372）**退出登录改回黑色**。
+                     *
+                     * 用户原话：「还有我的界面的退出登录为啥是红色，改成跟其他一样黑色」
+                     *
+                     * 在此之前这里传的是 `MaterialTheme.colorScheme.error`（红），
+                     * 那是「危险操作用红」的一般惯例，但这个 App 的其余入口全是黑色，
+                     * 单独一行红字反而显眼、破坏整组视觉。
+                     * 现在去色 —— 与「我的收藏 / 下载 / 设置」那些行完全一致。
+                     */
+                    Entry(Icons.AutoMirrored.Rounded.Logout, "退出登录", chevron = false) { confirmLogout = true }
                 }
             }
         }

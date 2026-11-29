@@ -738,10 +738,29 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
              */
             Column(
                 Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth(0.78f)
-                    // #367：分级拿走后，剩下的剧名/艺术字在顶部**居中**
-                    .padding(horizontal = Etkn.space.screen)
+                    /**
+                     * 2026-11-29（#366）**艺术字完全靠左**。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「剧名艺术字没有靠左，他都快到中间了，
+                     *   我的意思是他完全靠左，上下的位置就是在评分的上方」
+                     * ```
+                     *
+                     * 上一版（#367）为了让剧名居中，用了 `TopCenter` + `fillMaxWidth(0.78f)`，
+                     * 结果是"在中间那块 78% 的宽度里居中" —— 视觉上离左边还有一段距离。
+                     *
+                     * 现在回到 `TopStart`，只留一个页面边距：
+                     * ```
+                     * align = TopStart
+                     * padding(start = Etkn.space.screen)   ← 与页面其他内容左对齐
+                     * 宽度 = wrapContent（不再 fillMaxWidth(0.78f)）
+                     * ```
+                     * 垂直位置见下面 `.padding(top = height * 0.42f)`（在评分上方）。
+                     * 注意：这是**海报上的艺术字**；导航栏里的文字剧名仍是整屏居中（#365）。
+                     */
+                    .align(Alignment.TopStart)
+                    .padding(start = Etkn.space.screen)
                     /**
                      * 2026-11-29（#365）**艺术字往下移，放到评分上方**。
                      *
@@ -1651,8 +1670,37 @@ private fun DetailTopActions(
             onClick = {
                 when {
                     saved -> nav.to(DownloadsRoute)
-                    // 剧集整季下载：弹选集面板（多选/全选），见 DownloadPicker
+                    /**
+                     * 2026-11-29（#370）**单集页点下载也要弹选集面板**。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「右上角的下载按钮功能需要调整，这个界面点下载按钮他就只下载这集，
+                     *   正常应该弹出个界面选择集数下载，这个弹窗之前的代码里面都有的你看看」
+                     * ```
+                     *
+                     * ## 原来漏在哪
+                     * ```
+                     * item.isSeries -> showPicker = item   ← 只有"剧集详情页"会弹
+                     * else          -> 直接 enqueue 单集    ← 单集页落到这里，只下一集
+                     * ```
+                     * 而用户实际是在 **单集页**（S1E441 这类）点的下载按钮。
+                     *
+                     * ## 现在
+                     * 单集页也弹同一个 `DownloadPicker`，但传**父级系列**进去
+                     * （`data.seriesItem`），这样里面列的是整部剧的全部集，
+                     * 并且默认勾选当前这一集 —— 与原来那个弹窗的行为一致。
+                     */
                     item.isSeries -> showPicker = item
+                    item.isEpisode || item.isSeason -> {
+                        val parent = data.seriesItem
+                        if (parent != null) showPicker = parent
+                        else scope.launch {
+                            // 拿不到父级时退回单集直接下（极端兜底，不阻塞用户）
+                            menu?.notice = runCatching { graph.downloads.enqueue(session, item, sourceId) }
+                                .fold({ "已加入下载" }, { it.userMessage() })
+                        }
+                    }
                     else -> scope.launch {
                         menu?.notice = runCatching { graph.downloads.enqueue(session, item, sourceId) }
                             .fold({ "已加入下载" }, { it.userMessage() })
@@ -1885,57 +1933,50 @@ private fun PlayButton(label: String, time: String?, progress: Float, enabled: B
             },
         contentAlignment = Alignment.Center,
     ) {
+        /**
+         * 2026-11-29（#369）**播放按钮：三角 + 文字 + 时间整串居中**。
+         *
+         * 用户参考图：`▶ 继续播放 01:35` —— 三角、文字、时间**连成一串**，
+         * 整串在按钮正中间，时间紧跟在文字后面（不是贴左也不是贴右）。
+         *
+         * ## 之前三版为什么都不对
+         * ```
+         * ① 图标+文字+时间全在左   → 文字不居中
+         * ② 图标+时间 | 文字 | 占位 → 三角被时间拉到左边，和文字分离
+         * ③ 时间贴左 | 三角+文字居中 → 时间孤立在最左边，和文字没联系
+         * ```
+         * ## 现在
+         * ```
+         * 整条 Row 作为**一个整体**在 Box 里 Center 居中：
+         *   Icon(三角) + Spacer(6dp) + Text(标签) + Spacer(6dp) + Text(时间, 半透明白)
+         * 三者间距一致，整体水平居中 —— 与参考图完全同构
+         * ```
+         * 时间用 0.85 白（比标签淡一档），既属于同一串又能分出层次。
+         */
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.align(Alignment.Center),
         ) {
-            /**
-             * #362：**「播放」文字居中**。
-             *
-             * 用户原话：「下面的播放长条里面的播放文字得居中」
-             *
-             * 原来 `weight(1f, fill = false)` 让文字紧跟在图标右边，
-             * 结果整组内容靠左，右边留一大片空。
-             * 现在改成左右各占一份 weight、文字在中间那份居中的三段式：
-             * ```
-             * [图标+剩余时长]  ←  weight(1f)，左
-             * [  播放文字  ]  ←  weight(1.2f)，居中
-             * [   占位     ]  ←  weight(1f)，右（平衡左边，保证真正居中）
-             * ```
-             */
-            /**
-             * 2026-11-29（#365）**修：继续播放按钮里的时间挤成两行**。
-             *
-             * 用户原话：
-             * ```
-             * 「中间的继续播放按钮，你看那个时间都挤成两行了，然后这个播放按钮的配色也不对」
-             * ```
-             *
-             * ## 时间为什么会换行
-             * 上一版把「图标 + 时间」塞进一个 `weight(1f)` 的 Row，
-             * 而父 Row 里文字那一段没有 weight（只占 wrapContent），
-             * 于是左侧被挤得很窄，`41:20` 被断成 `41:` / `20`。
-             *
-             * 现在：时间给 `maxLines = 1` + `softWrap = false`，并留足空间。
-             */
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp), tint = scheme.onPrimary)
-                time?.let {
-                    Text(
-                        it, fontSize = 13.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(start = 6.dp),
-                        color = scheme.onPrimary.copy(alpha = 0.82f),
-                    )
-                }
-            }
+            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = scheme.onPrimary)
+            Spacer(Modifier.width(6.dp))
             Text(
-                label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                color = scheme.onPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                label,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Box(Modifier.weight(1f))
+            time?.let {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    it,
+                    fontSize = 15.sp,
+                    color = scheme.onPrimary.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

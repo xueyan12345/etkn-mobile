@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.widthIn
 
 /** Episodes per range chip. */
 private const val RANGE = 20
@@ -266,15 +267,38 @@ internal fun EpisodeShelf(
                      * PillToggle 是全圆角胶囊；改成 8dp 圆角小标签：
                      * 选中蓝底白字，未选浅灰底黑字，尺寸也比原来紧凑。
                      */
+                    /**
+                     * 2026-11-29（#368）**分页按钮等宽 + 等高**。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「那就全部的按钮不动，其他的分页按钮要等宽，但是这些高度要一致」
+                     * ```
+                     *
+                     * ## 原来为什么不齐
+                     * `padding(horizontal = 10.dp)` + 内容自适应宽度：
+                     * `1-20`（4 个字符）比 `21-40`（5 个字符）窄一截，
+                     * 一排看过去左边缘参差。
+                     *
+                     * ## 现在
+                     * ```
+                     * height(28.dp)  固定高度 —— 与「全部」那一行对齐
+                     * widthIn(min = 58.dp)  最小宽度 —— 4~5 字符都会被撑到同一档
+                     * ```
+                     * 用 `widthIn` 而不是固定 `width`，是为了超宽区间（如 `1201-1220`）
+                     * 不至于被裁成省略号 —— 它仍然能自己变大，只是不再比别的窄。
+                     */
                     val sel = index == activeRange
                     Box(
                         Modifier
+                            .height(28.dp)
+                            .widthIn(min = 58.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (sel) Color(0xFF007AFF) else Color(0xFFE3E3E8))
                             .clickable {
                                 pendingScroll = PendingScroll(rangeStart, offset = 0)
                             }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                            .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -315,7 +339,8 @@ internal fun EpisodeShelf(
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF007AFF).copy(alpha = 0.5f)),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    // #368：只把高度对齐到 28dp，样式/宽度/图标一律不动
+                    Modifier.height(28.dp).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

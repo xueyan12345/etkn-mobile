@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 
 /**
  * Blur source behind the app chrome (dock, mini player); null means "no blur, paint flat".
@@ -200,6 +201,11 @@ fun GlassBackBar(
             .background(IosSettingsBackground)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
+        /**
+         * #365：用 Box 叠放 —— Row 负责两侧按钮，标题层独立居中。
+         * 两层都是 44dp 高，互不影响。
+         */
+        Box(Modifier.fillMaxWidth().height(44.dp)) {
         Row(
             Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -259,36 +265,32 @@ fun GlassBackBar(
              * 布局用 Box 而不是 Row，这样标题真正居中（Row 里被 weight
              * 挤过的话会偏）。左右各留 44dp 让位给按钮。
              */
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                /**
-                 * #366：标题 + 分级徽章同一行，整体仍居中。
-                 *
-                 * 徽章样式：13sp、#8E8E93，前面一个 4dp 间隔，不画背景框
-                 * —— iOS 导航栏里这种附属信息都是纯文字，加边框会显得像按钮。
-                 */
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        title,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF000000),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!badge.isNullOrBlank()) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            badge,
-                            fontSize = 13.sp,
-                            color = Color(0xFF8E8E93),
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            /**
+             * 2026-11-29（#365）**标题按「整屏宽度」居中，而不是按剩余空间**。
+             *
+             * 用户原话：
+             * ```
+             * 「这个剧名我说的居中是整个屏幕的居中，不要扣除右边那三个按钮之后的居中」
+             * ```
+             *
+             * ## 原来是哪种
+             * ```
+             * Row 里：返回(44dp) + 标题区 weight(1f) + 三按钮(~120dp)
+             * 标题在 weight(1f) 那一段里居中 → 实际中心偏左约 (120-44)/2 ≈ 38dp
+             * ```
+             * ## 现在
+             * 不用 weight，改成**两侧等宽的占位**：
+             * ```
+             * 左占位 126dp（44 返回 + 82 余量）
+             * 中间标题 Box —— 居中的位置 = 屏幕正中
+             * 右占位 126dp（三个 40dp 按钮 + 余量）
+             * ```
+             * 但这样标题可用宽度只有 屏幕-252dp，长剧名会被截。
+             * 折中：两侧占位都取「三按钮实际宽度」那么宽 —— 标题仍严格居中，
+             * 且左右对称（哪边都不会压到按钮）。
+             */
+            // #365：标题不再放这里（见下方独立的居中层）
+            Spacer(Modifier.weight(1f))
             /**
              * 2026-11-29（#362）**修：右上角三个按钮只显示一个**。
              *
@@ -314,6 +316,40 @@ fun GlassBackBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) { actions(true) }
+        }
+        /**
+         * #365：**标题层独立，按整屏宽度居中**。
+         *
+         * 它不吃上面 Row 的剩余宽度（Row 里只有一个 Spacer(weight1f) 占位），
+         * 而是自己 `fillMaxWidth()` + `Center` —— 中心点就是屏幕中线，
+         * 不会因为右侧有三个按钮、左侧只有一个返回箭头而向左偏。
+         *
+         * 左右各留出 132dp 的避让（返回 44 + 三按钮 ~120 的较大者），
+         * 保证标题再长也不会压到两侧的按钮上。
+         */
+        Row(
+            Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 132.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF000000),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!badge.isNullOrBlank()) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    badge,
+                    fontSize = 13.sp,
+                    color = Color(0xFF8E8E93),
+                    maxLines = 1,
+                )
+            }
+        }
         }
     }
 }
