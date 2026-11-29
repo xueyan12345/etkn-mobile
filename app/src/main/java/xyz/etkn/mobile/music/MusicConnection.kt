@@ -2112,6 +2112,59 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         refreshLyricMetadata()
     }
 
+    /**
+     * 组装车机歌词的 extras（2026-11-29，#243）。
+     *
+     * ## 键名来源
+     *
+     * 小米 CarWith / OPPO Jovi InCar / OPPO 车联走同一套 `ucar` 私有协议，
+     * 车机侧从 MediaSession 的 metadata bundle 里读这几个键
+     * （对照 maotoumao/MusicFree 的 CarWith 适配 PR #685，
+     * 以及 gululu1235/AAMediaMate 的 Android Auto 歌词实现）：
+     * ```
+     * ucar.media.metadata.LYRICS_WHOLE    整首 LRC，带 [mm:ss.xx] 时间轴
+     * ucar.media.metadata.LYRICS          当前这一句纯文本
+     * ucar.media.metadata.LYRICS_INDEX    当前句 0-based 序号
+     * ucar.media.metadata.LYRICS_COUNT    总句数
+     * ```
+     *
+     * ## 为什么保留原有的 extras
+     *
+     * `base.extras` 里可能已经有别的东西（比如 Media3 自己放的字段），
+     * 直接 `putBundle` 整个覆盖会丢。这里是「复制旧的 → 覆盖歌词四个键」。
+     *
+     * ## 24000 字符上限
+     *
+     * metadata 里同时带封面位图，超出 Binder 事务上限（约 1MB）时
+     * **整包会被丢弃**——表现就是「上一首词还在、这一首连封面都没了」。
+     * 超限时发空串，让车机退回逐句模式（LYRICS 单句仍然有效）。
+     */
+    private fun lyricExtras(
+        base: androidx.media3.common.MediaMetadata,
+        currentLine: String,
+        index: Int,
+    ): android.os.Bundle {
+        val out = android.os.Bundle()
+        base.extras?.let { out.putAll(it) }
+        val whole = runCatching {
+            lyricLines.joinToString("\n") { (ms, t) ->
+                val m = (ms / 60000).toInt()
+                val sec = (ms % 60000) / 1000.0
+                // 手动补零，避免 String.format 在部分 locale 下输出逗号小数点
+                val s2 = String.format(java.util.Locale.US, "%05.2f", sec)
+                val m2 = if (m < 10) "0$m" else "$m"
+                "[$m2:$s2]$t"
+            }
+        }.getOrNull().orEmpty()
+
+        out.putString("ucar.media.metadata.LYRICS_WHOLE",
+            if (whole.length <= 24000) whole else "")
+        out.putString("ucar.media.metadata.LYRICS", currentLine)
+        out.putInt("ucar.media.metadata.LYRICS_INDEX", index.coerceAtLeast(0))
+        out.putInt("ucar.media.metadata.LYRICS_COUNT", lyricLines.size)
+        return out
+    }
+
     /** 播放进度变化时调它：换到新的一句才更新 metadata。 */
     fun refreshLyricMetadata() {
         val p = _player ?: return
@@ -2165,11 +2218,43 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * 属于同一类字段没对齐的问题，不是玄学。
              */
             val songTitle = base.title?.toString().orEmpty().ifBlank { "未知歌曲" }
+            /**
+             * 2026-11-29（#243）**同时写 CarLife/车机的私有歌词键**。
+             *
+             * ## 为什么只写 subtitle 不够
+             *
+             * 上一版（#193）的判断是「缺 displayTitle 导致 subtitle 被忽略」，
+             * 那个改动是对的、也补上了，但实测车机仍然不显示。
+             *
+             * 对照 MusicFree 的 CarWith 适配 PR（maotoumao/MusicFree#685）
+             * 查到决定性事实 —— 车机侧**根本不去读 subtitle**，它读的是
+             * MediaSession 元数据 bundle 里的私有键：
+             * ```
+             * ucar.media.metadata.LYRICS_WHOLE   ← 整首 LRC（带时间轴）
+             * ucar.media.metadata.LYRICS         ← 当前这一句
+             * ucar.media.metadata.LYRICS_INDEX   ← 当前句序号
+             * ucar.media.metadata.LYRICS_COUNT   ← 总句数
+             * ```
+             * 这是小米 CarWith / OPPO Jovi InCar / OPPO 车联（都走 uc ar 协议族）
+             * 的约定键名，箭头音乐能显示歌词就是因为写了这些。
+             *
+             * ## 为什么「换句必须重发整份 metadata」
+             *
+             * 系统对 metadata 按 mediaId 去重：只挂 provider、不真正 setMetadata，
+             * 第二次不会触发下发。所以每换一句都 replaceMediaItem 一次 ——
+             * 这一点和 MusicFree 的做法一致（他们也是绕过 RNTP 的去重直接 set）。
+             *
+             * ## 整首 LRC 的长度上限
+             *
+             * 同一份 metadata 里还有封面位图，超 Binder 事务上限（约 1MB）
+             * 会**整包丢失**（歌词和封面一起没）。MusicFree 定的上限是 24000 字符，
+             * 超限就发空串退回逐句模式。这里照抄。
+             */
             val newMeta = base.buildUpon()
-                /** 这句是让 subtitle 生效的前提，缺了系统直接丢弃歌词。 */
                 .setDisplayTitle(songTitle)
                 .setTitle(songTitle)
                 .setSubtitle(text.ifEmpty { null })
+                .setExtras(lyricExtras(base, text, lineIdx))
                 .build()
             p.replaceMediaItem(idx, old.buildUpon().setMediaMetadata(newMeta).build())
             android.util.Log.i("ETKN-Music", "歌词行已推送：${text.take(20)}")
