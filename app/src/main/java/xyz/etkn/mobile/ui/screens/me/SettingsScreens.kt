@@ -213,33 +213,42 @@ fun SettingsScreen(page: SettingsPage) {
  * the right; the phone dock stops at [DOCK_MAX].
  */
 @Composable
+/**
+ * 底栏/侧栏显示哪些 Tab。
+ *
+ * 2026-11-29（#230）**从一排彩色胶囊改成 iOS 开关列表**。
+ *
+ * 用户原话：「我都跟你说了，我不想要那种大胶囊的椭圆按钮」「太丑」。
+ *
+ * 原来是 `FlowRow` 里铺一圈 `PillToggle`（蓝色药丸 + 图标 + 文字），
+ * 这正是用户最反感的那种控件。iOS 设置里「显示哪些项」一律是
+ * 一列开关行（显示我的媒体 / 显示继续观看 ……），不是一排按钮。
+ *
+ * 现在每个 Tab 一行：`标签 + iOS 开关`，和上面的开关行完全同构。
+ */
+@Composable
 private fun TabPicker(settings: Settings, side: Boolean, onChange: (Set<String>) -> Unit) {
     val canDiscover by LocalContext.current.graph.discover.allowed.collectAsStateWithLifecycle()
     val shown = visibleTabs(settings.tabs, canDiscover, side)
     val limit = if (side) Int.MAX_VALUE else DOCK_MAX
-    Column(Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 8.dp)) {
-        Text(if (side) "侧栏" else "底栏", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(PillGap), verticalArrangement = Arrangement.spacedBy(PillGap)) {
-            // 用户口径（2026-11-23）：底栏已经删掉「媒体库」，这里预览也要一起消失，
-            // 否则设置页还显示一个实际没有的图标。
-            TopLevel.entries.filter { it != TopLevel.Libraries && it != TopLevel.Search && (it != TopLevel.Discover || canDiscover) }.forEach { tab ->
-                val on = tab in shown
-                // 首页 is always there: shown on, but nothing to toggle.
-                val fixed = tab == TopLevel.Home
-                PillToggle(
-                    checked = on,
-                    enabled = fixed || on || shown.size < limit,
-                    onClick = {
-                        if (!fixed) {
-                            val next = if (on) shown - tab else shown + tab
-                            onChange(next.filter { it != TopLevel.Home }.mapTo(HashSet()) { it.name })
-                        }
-                    },
-                    icon = if (on) tab.selectedIcon else tab.icon,
-                ) { Text(tab.label) }
-            }
+
+    // 用户口径（2026-11-23）：底栏已删「媒体库」「搜索」，预览也不显示。
+    TopLevel.entries
+        .filter { it != TopLevel.Libraries && it != TopLevel.Search && (it != TopLevel.Discover || canDiscover) }
+        .forEach { tab ->
+            val on = tab in shown
+            val fixed = tab == TopLevel.Home     // 首页常驻，开关锁死
+            IosSwitchRow(
+                label = tab.label,
+                checked = on,
+                onChange = { want ->
+                    if (fixed) return@IosSwitchRow
+                    if (want && shown.size >= limit) return@IosSwitchRow
+                    val next = if (want) shown + tab else shown - tab
+                    onChange(next.filter { it != TopLevel.Home }.mapTo(HashSet()) { it.name })
+                },
+            )
         }
-    }
 }
 
 /** Danmaku switches and sliders; shared by the settings page and the player sheet. */
