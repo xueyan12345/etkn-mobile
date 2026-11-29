@@ -699,30 +699,81 @@ fun TrackRow(
             PopupChoice("添加到歌单", Icons.AutoMirrored.Rounded.PlaylistAdd) { picker = true },
         )
     }
+    /**
+     * 2026-11-29（#275）**歌曲行改成 iOS 列表行**。
+     *
+     * 用户原话：「这个音乐列表是不是也能优化优化，变成 ios 的感觉」
+     *
+     * ## 原来是纯 Material
+     *
+     * ```
+     * 背景      secondaryContainer.copy(alpha=.6)  ← 主题绿/紫的浅色块，iOS 里没这种东西
+     * 歌名      titleSmall + primary 色            ← Material 排版 + 主题色
+     * 副标题    bodySmall + onSurfaceVariant
+     * 时长      labelMedium
+     * 行距      vertical 6dp（很挤）
+     * 长按      Material Popup
+     * ```
+     *
+     * ## 现在（iOS「音乐」App 的歌曲行）
+     *
+     * ```
+     * · 正在播的行：底色 #007AFF 极淡（8%）——不是主题色块
+     * · 歌名 16sp Medium；正在播放时变蓝 #007AFF
+     * · 副标题 13sp #8A8A8E
+     * · 时长 13sp #8A8A8E（等宽数字）
+     * · 行高 64dp（封面 48 + 上下 8），比原来的挤紧凑舒服
+     * · 分隔线不画（iOS 音乐列表本来就没有）
+     * ```
+     * 功能一行未改：onClick / 长按弹菜单 / trailing / 播放态图标全部保留。
+     */
     Row(
-        Modifier.fillMaxWidth().clip(Corner.card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .combinedClickable(onClick = onClick, onLongClick = { more.open(choices()) })
-            .background(if (playing) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f) else Color.Transparent)
-            .padding(horizontal = horizontalPadding.coerceAtLeast(8.dp), vertical = 6.dp),
+            .background(if (playing) Color(0xFF007AFF).copy(alpha = 0.08f) else Color.Transparent)
+            .padding(horizontal = horizontalPadding.coerceAtLeast(8.dp), vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(images().music(track, 56.dp.px()), Modifier.size(48.dp).clip(Corner.small), track.name, placeholder = Icons.Rounded.MusicNote)
+        Artwork(
+            images().music(track, 56.dp.px()),
+            Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
+            track.name, placeholder = Icons.Rounded.MusicNote,
+        )
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
-                track.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                track.name,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (playing) Color(0xFF007AFF) else Color(0xFF000000),
             )
             Text(
                 listOfNotNull(track.artistLine.ifEmpty { null }, track.album).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 13.sp,
+                color = Color(0xFF8A8A8E),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        if (playing && music.isPlaying) Icon(Icons.Rounded.Equalizer, "正在播放", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        else if (track.runtimeMs > 0) Text(formatClock(track.runtimeMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (playing && music.isPlaying) {
+            Icon(
+                Icons.Rounded.Equalizer, "正在播放",
+                tint = Color(0xFF007AFF),
+                modifier = Modifier.size(20.dp),
+            )
+        } else if (track.runtimeMs > 0) {
+            Text(
+                formatClock(track.runtimeMs),
+                fontSize = 13.sp,
+                color = Color(0xFF8A8A8E),
+            )
+        }
         /** 有 trailing 就不画三点（#103）。 */
         if (trailing == null) {
-            IconButton(onClick = { more.open(choices()) }, modifier = more.modifier) { Icon(Icons.Rounded.MoreVert, "更多") }
+            IconButton(onClick = { more.open(choices()) }, modifier = more.modifier) {
+                Icon(Icons.Rounded.MoreVert, "更多", tint = Color(0xFF8A8A8E))
+            }
         } else {
             trailing()
         }

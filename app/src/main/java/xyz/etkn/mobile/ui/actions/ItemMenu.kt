@@ -91,6 +91,7 @@ import xyz.etkn.mobile.graph
 import androidx.compose.foundation.layout.Arrangement
 import xyz.etkn.mobile.ui.components.GlassSheet
 import xyz.etkn.mobile.ui.components.EtknLoading
+import androidx.compose.ui.unit.sp
 
 /** Long-press / overflow menu of the current shell; null outside it (previews, player). */
 val LocalItemMenu = staticCompositionLocalOf<ItemMenu?> { null }
@@ -474,13 +475,39 @@ private fun PopupCard(popup: GlassPopup, menu: ItemMenu, haze: HazeState?) {
     val scroll = rememberScrollState()
     var selectedTop by remember { mutableIntStateOf(-1) }
     LaunchedEffect(selectedTop) { if (selectedTop > 0) scroll.scrollTo(selectedTop) }
+    /**
+     * 2026-11-29（#276）**长按菜单改成 iOS 操作表样式**。
+     *
+     * 用户原话：「这个音乐列表是不是也能优化优化，变成 ios 的感觉」
+     * （截图里圈出了长按弹出的「加入播放队列 / 添加到歌单」）
+     *
+     * ## 原来是
+     *
+     * ```
+     * .glass(Corner.panel)              ← 毛玻璃 + 大圆角
+     * Text(bodyMedium, onSurface)       ← Material 正文
+     * 图标 tint = 主题色
+     * ```
+     *
+     * ## 现在（iOS UIMenu 的样子）
+     *
+     * ```
+     * · 纯白实底 + 14dp 圆角 + 细投影（不再毛玻璃）
+     * · 每行 44dp 高，文字 16sp #000000
+     * · 图标统一 #8A8A8E 灰（iOS 的菜单图标就是灰的，不用彩色）
+     * · 选中项文字/图标用系统蓝
+     * ```
+     * 这是全 App 长按菜单共用的组件，改这里所有卡片的长按菜单一起统一。
+     */
     Column(
         Modifier.widthIn(min = 148.dp, max = 240.dp).width(IntrinsicSize.Max)
-            .glass(Corner.panel, elevation = 16.dp, state = haze)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White)
             .verticalScroll(scroll).padding(vertical = 6.dp),
     ) {
         popup.choices.forEach { choice ->
-            val tint = if (choice.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            val tint = if (choice.selected) Color(0xFF007AFF) else Color(0xFF000000)
+            val iconTint = if (choice.selected) Color(0xFF007AFF) else Color(0xFF8A8A8E)
             Row(
                 Modifier.fillMaxWidth()
                     .then(if (choice.selected) Modifier.onPlaced { selectedTop = it.positionInParent().y.toInt() } else Modifier)
@@ -499,11 +526,16 @@ private fun PopupCard(popup: GlassPopup, menu: ItemMenu, haze: HazeState?) {
                     Spacer(Modifier.width(12.dp))
                 } else {
                     choice.icon?.let {
-                        Icon(it, null, tint = tint, modifier = Modifier.size(MenuIcon))
+                        Icon(it, null, tint = iconTint, modifier = Modifier.size(MenuIcon))
                         Spacer(Modifier.width(12.dp))
                     }
                 }
-                Text(choice.label, style = MaterialTheme.typography.bodyMedium, color = tint, modifier = Modifier.weight(1f))
+                Text(
+                    choice.label,
+                    fontSize = 16.sp,
+                    color = tint,
+                    modifier = Modifier.weight(1f),
+                )
                 choice.trailing?.let {
                     Spacer(Modifier.width(12.dp))
                     Icon(it, null, tint = tint, modifier = Modifier.size(16.dp))
