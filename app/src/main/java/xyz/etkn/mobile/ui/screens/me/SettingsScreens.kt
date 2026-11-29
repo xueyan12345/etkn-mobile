@@ -98,6 +98,7 @@ import androidx.compose.foundation.layout.heightIn
 import xyz.etkn.mobile.ui.components.IosSlider
 import xyz.etkn.mobile.ui.components.GlassDialog
 import androidx.compose.ui.text.style.TextAlign
+import xyz.etkn.mobile.ui.components.InlineChoiceRow
 
 enum class SettingsPage(val title: String) {
     Appearance("主题显示"),
@@ -490,22 +491,27 @@ internal fun <T> ChoiceRow(
     name: (T) -> String,
     onSelect: (T) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
-    IosValueRow(
+    /**
+     * 2026-11-29（#375）**选项改成内联展开**（原来是屏幕中央对话框）。
+     *
+     * 用户原话：
+     * ```
+     * 「设置的界面有好多类似于这种选项。现在的处理方式是点开这个选项，
+     *   在上层中间弹出了一个对话框，效果不好，你按照视频的方式，
+     *   把这种带选项的都做成这种形式」
+     * ```
+     *
+     * `IosValueRow`（带 › 箭头）→ `InlineChoiceRow`（带上下双箭头 + 就地展开）。
+     * 行为从「弹遮罩对话框」变成「行下方长出一块白色浮层」，
+     * 操作路径短一步，也不会打断整页视觉。
+     */
+    InlineChoiceRow(
         label = label,
         value = name(selected),
-        onClick = { open = true },
+        options = options.map(name),
+        selectedIndex = options.indexOfFirst { it == selected },
+        onPick = { idx -> options.getOrNull(idx)?.let(onSelect) },
     )
-    if (open) {
-        IosChoiceSheet(
-            title = label,
-            options = options,
-            selected = selected,
-            name = name,
-            onSelect = onSelect,
-            onDismiss = { open = false },
-        )
-    }
 }
 
 /**
@@ -846,55 +852,31 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
 /** 数值型设置行：标签 + 当前值（点了弹选择）。 */
 @Composable
 private fun NumberRow(label: String, value: Int, unit: String, options: List<Int>, onPick: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Row(
-        // #349：与 IosRow 的 padding(horizontal = 16.dp, vertical = 14.dp) 对齐
-        Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        /**
-         * 2026-11-29（#341）**标签统一到 17sp**。
-         *
-         * 用户原话：
-         * ```
-         * 「这个视频缓存里边的好多项，现在看起来像是小标题一样，
-         *   你直接给他全提到大标题，跟预加载项那个保持一致，
-         *   统一都提到一个标题样式」
-         * ```
-         *
-         * ## 根因：两套排版混用
-         * ```
-         * 开关行（预加载项/播完清空）→ IosSwitchRow → 17.sp IOSText  ← 正确
-         * 数值行（内存/时长/磁盘缓存）→ NumberRow → Material bodyLarge ← 偏小偏灰
-         * ```
-         * `bodyLarge` 是 16sp 且走 Material 的 onSurface（带透明度），
-         * 和 17sp 纯黑的开关行放在同一个卡片里，视觉上就成了"小标题"。
-         *
-         * 现在数值行也用 17.sp / IOSText，数值用 17.sp / IOSValue，
-         * 与 [IosValueRow] 完全同一套规格。
-         */
-        Text(label, fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
-        Text(
-            "$value $unit",
-            fontSize = 17.sp,
-            color = Color(0xFF8E8E93),
-        )
-    }
     /**
-     * 2026-11-29（#263）：选择弹窗换成 iOS 样式（白卡 + 蓝勾 + 取消）。
+     * 2026-11-29（#375）**数值设置改成内联展开**（原来是屏幕中央对话框）。
+     *
+     * 用户原话：
+     * ```
+     * 「设置的界面有好多类似于这种选项。现在的处理方式是点开这个选项，
+     *   在上层中间弹出了一个对话框，效果不好，你按照视频的方式，
+     *   把这种带选项的都做成这种形式。它的选项最右边有一个上下的小箭头，
+     *   那个小箭头也按它的一模一样给咱们那个加上」
+     * ```
+     *
+     * 行为变化：
+     * ```
+     * 旧：点行 → 屏幕中央弹 IosChoiceDialog（带全屏遮罩）→ 选 → 关闭
+     * 新：点行 → 行下方就地展开白层（带上下箭头指示态）→ 选 → 收起
+     * ```
+     * 组件见 [InlineChoiceRow]。
      */
-    if (open) {
-        xyz.etkn.mobile.ui.components.IosChoiceDialog(
-            title = label,
-            options = options.map { "$it $unit" },
-            selectedIndex = options.indexOfFirst { it == value },
-            onPick = { idx ->
-                options.getOrNull(idx)?.let { onPick(it) }
-                open = false
-            },
-            onDismiss = { open = false },
-        )
-    }
+    InlineChoiceRow(
+        label = label,
+        value = "$value $unit",
+        options = options.map { "$it $unit" },
+        selectedIndex = options.indexOfFirst { it == value },
+        onPick = { idx -> options.getOrNull(idx)?.let { onPick(it) } },
+    )
 }
 
 private fun formatBytes(bytes: Long): String = when {

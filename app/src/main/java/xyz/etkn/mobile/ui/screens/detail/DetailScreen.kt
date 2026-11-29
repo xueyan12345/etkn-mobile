@@ -151,6 +151,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.CheckCircle
+import kotlin.math.abs
 
 @Composable
 fun DetailScreen(id: String) {
@@ -609,9 +610,22 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
          * 若该剧退回的是竖版 poster，则用 3:4，裁幅也比 1.08:1 小得多。
          * 上下限 220~420dp，宽屏时不会高得离谱。
          */
-        val height = (maxWidth * 0.5625f).coerceIn(220.dp, 420.dp)
+        /**
+         * 2026-11-29（#373）**头图按素材真实比例动态匹配，不裁不剪**。
+         *
+         * 用户原话：
+         * ```
+         * 「人家这个图，你不要给切，不要给剪，是多大是多大，
+         *   咱们按照动态匹配就完事了呗，无论是平板还是手机显示都动态匹配，
+         *   平板就当手机做，只需要都按照手机优化就可以」
+         * ```
+         *
+         * 之前三次都不对：1.08:1 裁头、固定 16:9 压没、220~420 夹住太矮。
+         * 现在让图片自己决定：Artwork 回调真实宽高比 → 容器 aspectRatio() 撑开。
+         */
+        var artRatio by remember { mutableStateOf(16f / 9f) }
         val widthPx = maxWidth.px()
-        Box(Modifier.fillMaxWidth().height(height)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(artRatio)) {
             /**
              * 用户口径（2026-11-27）**切集时头顶这张大图必须保持不变**。
              *
@@ -673,15 +687,10 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 headerArt,
                 Modifier.fillMaxSize(),
                 item.name,
-                /**
-                 * #368：`Fit` 而不是 `Crop`。
-                 *
-                 * 容器已按 16:9 建（与 backdrop 原生比例一致），`Fit` 下整张图完整显示；
-                 * 万一某部剧退回的是竖版 poster，`Fit` 会左右留边而不是上下切头
-                 * —— 详情页头图"人物被切头"比"两侧留一点边"更难看。
-                 */
-                contentScale = ContentScale.Fit,
+                // #373：容器已按素材比例撑开，铺满即可（不裁不留边）
+                contentScale = ContentScale.FillBounds,
                 placeholder = Icons.Rounded.Movie,
+                onRatio = { r -> if (abs(r - artRatio) > 0.02f) artRatio = r },
             )
             // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
             Box(Modifier.fillMaxWidth().height(96.dp).background(Etkn.tokens.heroTopScrim))
@@ -1798,62 +1807,93 @@ private fun DownloadPicker(series: Item, onDismiss: () -> Unit) {
         loading = false
     }
 
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选择下载集数") },
-        text = {
-            if (loading) {
-                Text("加载中…")
-            } else {
-                androidx.compose.foundation.layout.Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                        androidx.compose.material3.TextButton(onClick = {
-                            selected = if (selected.size == episodes.size) emptySet() else episodes.map { it.id }.toSet()
-                        }) { Text(if (selected.size == episodes.size) "取消全选" else "全选") }
-                        Spacer(Modifier.weight(1f))
-                        Text("已选 ${selected.size} / ${episodes.size}", style = MaterialTheme.typography.labelMedium)
-                    }
-                    androidx.compose.foundation.lazy.LazyColumn(Modifier.height(320.dp)) {
-                        items(episodes.size) { index ->
-                            val ep = episodes[index]
-                            val on = ep.id in selected
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .clickable { selected = if (on) selected - ep.id else selected + ep.id }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                androidx.compose.material3.Checkbox(checked = on, onCheckedChange = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(ep.episodeLabel ?: ep.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+    /**
+     * 2026-11-29（#374）**下载选集弹窗去安卓风**。
+     *
+     * 用户原话：「下载的这个界面还是安卓风，优化掉」
+     *
+     * 原来的 Material 痕迹：AlertDialog（28dp 大圆角、标题左对齐）+
+     * Checkbox（方形描边）+ TextButton（带 ripple 的文字按钮）。
+     *
+     * 现在与退出登录弹窗同一套 iOS 语言：14dp 圆角、标题居中、
+     * 复选是圆形（未选空心描边 / 选中蓝底白勾）、底部两按钮等宽并排带竖线。
+     * 业务逻辑（拉分集、全选、逐集 enqueue、notice 文案）一行未动。
+     */
+    xyz.etkn.mobile.ui.components.IosAlertDialog(
+        title = "选择下载集数",
+        message = if (loading) "加载中…" else "已选 ${selected.size} / ${episodes.size}",
+        confirmText = if (working) "提交中…" else "下载${if (selected.isNotEmpty()) " (${selected.size})" else ""}",
+        dismissText = "取消",
+        confirmEnabled = selected.isNotEmpty() && !working,
+        onConfirm = {
+            working = true
+            scope.launch {
+                var ok = 0
+                var fail = 0
+                for (ep in episodes.filter { it.id in selected }) {
+                    runCatching { graph.downloads.enqueue(session, ep) }
+                        .onSuccess { ok++ }.onFailure { fail++ }
+                }
+                menu?.notice = if (fail == 0) "已加入下载：$ok 集" else "成功 $ok 集，失败 $fail 集"
+                onDismiss()
+            }
+        },
+        onDismiss = onDismiss,
+    ) {
+        if (!loading) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (selected.size == episodes.size) "取消全选" else "全选",
+                    fontSize = 15.sp,
+                    color = Color(0xFF007AFF),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            selected = if (selected.size == episodes.size) emptySet()
+                            else episodes.map { it.id }.toSet()
                         }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.height(300.dp)) {
+                items(episodes.size) { index ->
+                    val ep = episodes[index]
+                    val on = ep.id in selected
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable { selected = if (on) selected - ep.id else selected + ep.id }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(22.dp)
+                                .clip(CircleShape)
+                                .background(if (on) Color(0xFF007AFF) else Color.Transparent)
+                                .border(
+                                    width = if (on) 0.dp else 1.5.dp,
+                                    color = if (on) Color.Transparent else Color(0xFFC7C7CC),
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (on) Text("✓", fontSize = 13.sp, color = Color.White)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            ep.episodeLabel ?: ep.name,
+                            fontSize = 16.sp,
+                            color = Color(0xFF000000),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton(
-                enabled = selected.isNotEmpty() && !working,
-                onClick = {
-                    working = true
-                    scope.launch {
-                        var ok = 0
-                        var fail = 0
-                        for (ep in episodes.filter { it.id in selected }) {
-                            runCatching { graph.downloads.enqueue(session, ep) }
-                                .onSuccess { ok++ }.onFailure { fail++ }
-                        }
-                        menu?.notice = if (fail == 0) "已加入下载：$ok 集" else "成功 $ok 集，失败 $fail 集"
-                        onDismiss()
-                    }
-                },
-            ) { Text(if (working) "提交中…" else "下载${if (selected.isNotEmpty()) " (${selected.size})" else ""}") }
-        },
-        dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+        }
+    }
 }
 
 /** Queues this title for offline viewing, or opens 下载 when it is already there. Not for private accounts. */

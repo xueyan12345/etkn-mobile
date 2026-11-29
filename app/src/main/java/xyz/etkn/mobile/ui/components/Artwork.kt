@@ -48,6 +48,16 @@ fun Artwork(
     placeholderTint: Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
     background: Color = Etkn.tokens.skeleton,
     alignment: Alignment = Alignment.Center,
+    /**
+     * 2026-11-29（#373）**把图片真实宽高比回调出去**。
+     *
+     * 用途：详情页头图要"素材多大比例就显示多大比例"（不裁不剪），
+     * 容器高度必须由图片自身决定。这里在加载成功后读 `painter.intrinsicSize`
+     * 算出 `width / height` 报给调用方，那边用 `aspectRatio()` 撑开容器。
+     *
+     * 只在比例真的变了（>2%）时才回调，避免同一张图反复触发重组。
+     */
+    onRatio: ((Float) -> Unit)? = null,
 ) {
     /**
      * 2026-11-29（#266）**占位图改柔和**。
@@ -108,6 +118,16 @@ fun Artwork(
             val request = remember(url) { ImageRequest.Builder(context).data(url).build() }
             AsyncImage(
                 model = request,
+                /**
+                 * #373：拿到真实比例就回调。`intrinsicSize` 无效（宽或高为 0/NaN）时报 0，
+                 * 调用方会忽略。
+                 */
+                onSuccess = { st ->
+                    onRatio?.let { cb ->
+                        val sz = st.painter.intrinsicSize
+                        if (sz.width > 0f && sz.height > 0f) cb(sz.width / sz.height)
+                    }
+                },
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 alignment = alignment,

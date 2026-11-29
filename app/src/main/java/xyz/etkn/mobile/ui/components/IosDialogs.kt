@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.Spacer
 
 /**
  * iOS 风格弹窗组件（2026-11-29，#263）。
@@ -98,8 +99,23 @@ fun IosAlertDialog(
     confirmText: String,
     dismissText: String? = "取消",
     destructive: Boolean = false,
+    /**
+     * 2026-11-29（#374）**确认按钮是否可点**。
+     *
+     * 下载选集弹窗在"一集都没选"时要禁用确认，原来这个组件不能表达。
+     * 禁用时文字变浅灰（iOS 惯例）。
+     */
+    confirmEnabled: Boolean = true,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    /**
+     * #374：**可选的正文区**（放在标题下方、按钮上方）。
+     *
+     * 给下载选集这种"标题 + 一长串复选项"的场景用 ——
+     * 原来这个组件只有纯文字 message，装不下列表。
+     * 内容宽度跟着弹窗（270dp），高度由内容自己决定，超出的在内部滚。
+     */
+    content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -131,6 +147,13 @@ fun IosAlertDialog(
                     )
                 }
             }
+            // #374：可选正文区（列表等），放在按钮上方
+            content?.let {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Column(content = it)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             // ── 按钮区 ──
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(IosSeparator))
             Row(Modifier.fillMaxWidth().height(44.dp)) {
@@ -145,9 +168,11 @@ fun IosAlertDialog(
                 }
                 IosDialogButton(
                     text = confirmText,
-                    color = if (destructive) IosRed else IosBlue,
+                    color = if (!confirmEnabled) Color(0xFFC7C7CC)
+                            else if (destructive) IosRed else IosBlue,
                     weight = 1f,
                     bold = !destructive && dismissText == null,
+                    enabled = confirmEnabled,
                     onClick = onConfirm,
                 )
             }
@@ -161,13 +186,14 @@ private fun androidx.compose.foundation.layout.RowScope.IosDialogButton(
     color: Color,
     weight: Float,
     bold: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Box(
         Modifier
             .weight(weight)
             .heightIn(min = 44.dp)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
