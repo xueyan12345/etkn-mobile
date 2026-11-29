@@ -97,6 +97,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.clip
 import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
+import androidx.compose.ui.graphics.Color
 
 @Composable
 fun SearchScreen() {
@@ -271,26 +272,37 @@ fun SearchScreen() {
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(7.dp))
-            BasicTextField(
-                state = text,
-                modifier = Modifier.weight(1f).focusRequester(focus).onFocusChanged { focused = it.isFocused },
-                textStyle = androidx.compose.ui.text.TextStyle(
-                    fontSize = 17.sp,
-                    color = Color(0xFF000000),
-                ),
-                cursorBrush = SolidColor(Color(0xFF007AFF)),
-                decorationBox = { inner ->
-                    if (text.text.isEmpty()) {
-                        Text(scope.hint, fontSize = 17.sp, color = Color(0xFF8A8A8E))
-                    }
-                    inner()
-                },
-            )
+            /**
+             * 用 `TextFieldState` 版 BasicTextField（和原来的 text 变量配套）。
+             *
+             * 2026-11-29（#252）：这个重载的 `decorationBox` 是 `@Composable () -> Unit`
+             * —— 没有 `inner` 参数（那是 `TextFieldValue` 版的签名）。
+             * 直接调 `BasicTextField(...)` 自身在内部渲染输入内容，
+             * 我们只负责在旁边画占位符。
+             */
+            Box(Modifier.weight(1f)) {
+                if (text.text.isEmpty()) {
+                    Text(scope.hint, fontSize = 17.sp, color = Color(0xFF8A8A8E))
+                }
+                BasicTextField(
+                    state = text,
+                    modifier = Modifier.fillMaxWidth()
+                        .focusRequester(focus).onFocusChanged { focused = it.isFocused },
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontSize = 17.sp,
+                        color = Color(0xFF000000),
+                    ),
+                    cursorBrush = SolidColor(Color(0xFF007AFF)),
+                )
+            }
             if (text.text.isNotEmpty()) {
                 Icon(
                     Icons.Rounded.Close, "清除",
                     tint = Color(0xFF8A8A8E),
-                    modifier = Modifier.size(18.dp).clickable { text.clearText(); focus.requestFocus() },
+                    modifier = Modifier.size(18.dp).clickable {
+                        text.clearText()
+                        focus.requestFocus()
+                    },
                 )
             }
         }
