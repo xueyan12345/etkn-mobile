@@ -27,6 +27,8 @@ import xyz.etkn.mobile.ui.theme.Etkn
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.size
 
 /**
  * 区块标题。

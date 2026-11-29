@@ -236,9 +236,9 @@ internal fun IosNavRow(label: String, onClick: () -> Unit) {
 internal fun IosSwitchRow(
     label: String,
     checked: Boolean,
-    onChange: (Boolean) -> Unit,
     /** 见 [IosRow] 的 showDivider；缓存卡用自己的 IosDivider() 所以传 false。 */
     showDivider: Boolean = true,
+    onChange: (Boolean) -> Unit,
 ) {
     IosRow(onClick = { onChange(!checked) }, showDivider = showDivider) {
         IosLabelText(label)

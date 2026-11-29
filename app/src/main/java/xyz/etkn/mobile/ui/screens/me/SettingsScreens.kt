@@ -516,9 +516,9 @@ internal fun <T> ChoiceRow(
 internal fun SwitchRow(
     label: String,
     checked: Boolean,
-    onChange: (Boolean) -> Unit,
     /** 缓存卡用 IosDivider() 自行插线，传 false 避免双线。 */
     showDivider: Boolean = true,
+    onChange: (Boolean) -> Unit,
 ) {
     IosSwitchRow(label = label, checked = checked, onChange = onChange, showDivider = showDivider)
 }
