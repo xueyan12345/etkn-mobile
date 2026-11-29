@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
+import androidx.compose.foundation.Canvas
 
 /**
  * Blur source behind the app chrome (dock, mini player); null means "no blur, paint flat".
@@ -187,30 +188,74 @@ fun GlassBackBar(
             Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 返回：iOS 的 ‹ 箭头，蓝色，可点区域做大
+            /**
+             * 2026-11-29（#259b）**返回按钮改成 iOS 的 ‹ 形状**。
+             *
+             * 用户原话：「然后左边一个返回按钮」
+             *
+             * 之前用的是 `ArrowBack`（一条横线 + 三角箭头，Material 风格），
+             * iOS 的返回是**只有一根折角**（chevron.left），没有横线。
+             *
+             * 这里直接画一个 chevron 路径 —— 不依赖图标库里有哪个变体
+             * （`ChevronLeft` 在 material-icons-extended 里，本项目未必引了）。
+             * ```
+             * 坐标：从 (0.62w, 0.2h) 折到 (0.32w, 0.5h) 再折到 (0.62w, 0.8h)
+             * 线宽 2.2dp，圆头圆角
+             * ```
+             * 点击区域仍是 44dp（iOS 最小可点尺寸）。
+             */
             Box(
                 Modifier.size(44.dp).clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.ArrowBack, "返回",
-                    tint = Color(0xFF007AFF),
-                    modifier = Modifier.size(22.dp),
+                Canvas(Modifier.size(13.dp, 21.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val stroke = 2.2.dp.toPx()
+                    drawPath(
+                        path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.88f, h * 0.08f)
+                            lineTo(w * 0.12f, h * 0.5f)
+                            lineTo(w * 0.88f, h * 0.92f)
+                        },
+                        color = Color(0xFF007AFF),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = stroke,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                        ),
+                    )
+                }
+            }
+            /**
+             * 2026-11-29（#259）**标题居中，不再是左对齐大标题**。
+             *
+             * 用户发来参考图说：
+             *   「设置的子页面不用弄得那么复杂，你看这个参考，
+             *    它上面就是一个简单的把这个设置的名称放在最上面了」
+             *
+             * 参考图实测：导航栏是「左圆返回按钮 + **居中** 17pt 半粗标题」，
+             * 标题下面没有横线，直接是灰色留白 → 分组小标题 → 白卡。
+             *
+             * 上一版我做成了左对齐（那是 iOS 大标题 Large Title 的样式，
+             * 用在二级页太重）。现在改回标准的居中导航标题。
+             *
+             * 布局用 Box 而不是 Row，这样标题真正居中（Row 里被 weight
+             * 挤过的话会偏）。左右各留 44dp 让位给按钮。
+             */
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text(
+                    title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF000000),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF000000),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 2.dp),
-            )
-            actions(true)
+            // 右侧占位，保证标题视觉居中（actions 有内容时会盖上来）
+            Box(Modifier.size(44.dp)) { actions(true) }
         }
-        // 底部 hairline（iOS 的 separator）
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x29000000)))
     }
 }
 

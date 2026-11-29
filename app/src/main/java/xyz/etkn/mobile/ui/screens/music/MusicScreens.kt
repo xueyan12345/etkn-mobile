@@ -85,7 +85,6 @@ import xyz.etkn.mobile.ui.components.InlineLoading
 import xyz.etkn.mobile.ui.components.LoadingState
 import xyz.etkn.mobile.ui.components.MessageState
 import xyz.etkn.mobile.ui.components.PillGap
-import xyz.etkn.mobile.ui.components.PillToggle
 import xyz.etkn.mobile.ui.components.SectionHeader
 import xyz.etkn.mobile.ui.components.SquareCard
 import xyz.etkn.mobile.ui.components.formatClock
@@ -111,6 +110,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun MusicHomeScreen() {
@@ -155,75 +155,100 @@ fun MusicHomeScreen() {
                     return@Column
                 }
                 if (s.value.size > 1) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = Etkn.space.screen), horizontalArrangement = Arrangement.spacedBy(PillGap)) {
-                        items(s.value, key = { it.id }) { lib ->
-                            PillToggle(checked = lib.id == selected, onClick = { graph.music.selectLibrary(lib.id) }) { Text(lib.name) }
+                    /**
+                     * 2026-11-29（#260）：多音乐库选择也用 iOS 分段控件，不再是胶囊。
+                     */
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen)
+                            .padding(bottom = 6.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFFE3E3E8))
+                            .padding(2.dp),
+                    ) {
+                        s.value.forEach { lib ->
+                            val sel = lib.id == selected
+                            Box(
+                                Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
+                                    .clickable { graph.music.selectLibrary(lib.id) }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    lib.name,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (sel) Color(0xFF000000) else Color(0xFF6B6B70),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
                 /**
-                 * 分类胶囊 + 最右侧音乐搜索按钮（#33）。
+                 * 2026-11-29（#260）**音乐页顶部四个胶囊 + 搜索按钮 → 现代风格**。
                  *
-                 * 搜索按钮固定在行尾不随胶囊滚动，位置稳定可见。
-                 * 点击进入 `MusicSearchRoute(parentId)` —— 只搜当前音乐库，
-                 * 不会像全局搜索那样把影视库也扫进来。
+                 * 用户原话：「同时音乐的最上方也是4个大胶囊，一个搜索，
+                 *            把这个也改成现代的风格」
+                 *
+                 * ## 原来
+                 *
+                 * ```
+                 * LazyRow { PillToggle × 4 }   +   IconButton(搜索)
+                 * ```
+                 * 四个圆角药丸横排，右边一个 Material 图标按钮 —— 和探索页、搜索页
+                 * 之前的问题一模一样（三套视觉混在一起）。
+                 *
+                 * ## 现在（与探索页、搜索页完全同一套语言）
+                 *
+                 * ```
+                 * 一条 iOS 分段控件（浅灰底槽 + 白色选中块，通栏）
+                 * 右侧一个扁平图标按钮（无背景、蓝色，32dp 点击区）
+                 * ```
+                 * 不再有胶囊、不再有 Material 圆角药丸。
                  */
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LazyRow(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(PillGap),
+                    Row(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFFE3E3E8))
+                            .padding(2.dp),
                     ) {
-                        items(MusicTab.entries.toList()) { t ->
-                            PillToggle(
-                                checked = t == tab,
-                                onClick = { tab = t },
-                                /**
-                                 * 用户口径（#127）**胶囊体积收一档**（字 16sp 后再配 16/4dp 内边距）。
-                                 *
-                                 * 只改这一处 —— 音乐库选择那排、设置页等其它 PillToggle
-                                 * 仍用默认内边距，不受影响。
-                                 */
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                    horizontal = 16.dp,
-                                    vertical = 4.dp,
-                                ),
+                        MusicTab.entries.forEach { t ->
+                            val sel = t == tab
+                            Box(
+                                Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
+                                    .clickable { tab = t }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                /**
-                                 * 用户口径（2026-11-27，#120）**胶囊从 19 收到 17**。
-                                 *
-                                 * 历史：#117 时用户嫌胶囊字比标题小，要求加大 → 定 19sp Medium；
-                                 * 现在用户实测后觉得 19 偏大：
-                                 * ```
-                                 * 「是，我知道现在是19，然后我觉得有点大，给我改成17」
-                                 * ```
-                                 * 17sp Medium，与「最近听的」标题（17sp SemiBold）字号持平，
-                                 * 靠 Medium 比 SemiBold 轻一档来区分「按钮」与「区块标题」。
-                                 */
                                 Text(
                                     t.label,
-                                    /**
-                                     * 用户口径（2026-11-27，#127）**胶囊字号改回 16**。
-                                     *
-                                     * 用户原话：
-                                     * ```
-                                     * 「音乐上面那个4个胶囊，字号改成16吧，
-                                     *   然后那个胶囊体积有点大，结合这个16，稍微改一下胶囊体积」
-                                     * ```
-                                     * 17 → 16sp；体积（上下内边距）往下收，见 PillToggle 的改动。
-                                     */
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (sel) Color(0xFF000000) else Color(0xFF6B6B70),
+                                    maxLines = 1,
                                 )
                             }
                         }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(onClick = { selected?.let { nav.to(MusicSearchRoute(it)) } }) {
-                        Icon(Icons.Rounded.Search, "搜索音乐")
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))
+                            .clickable { selected?.let { nav.to(MusicSearchRoute(it)) } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Search, "搜索音乐",
+                            tint = Color(0xFF007AFF),
+                            modifier = Modifier.size(19.dp),
+                        )
                     }
                 }
                 val parent = selected ?: return@Column

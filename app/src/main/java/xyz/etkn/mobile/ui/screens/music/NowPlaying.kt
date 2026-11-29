@@ -112,6 +112,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 
 /** Polls the shared player position at [intervalMs] while composed. */
 @Composable
@@ -169,7 +172,51 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val imageUrls = images()
 
     Box {
-        Column(modifier.fillMaxWidth().glass(shape, elevation = 10.dp).clickable(onClick = onOpen)) {
+        /**
+         * 2026-11-29（#261）**迷你播放条改成 iOS 样式**。
+         *
+         * 用户原话：
+         *   「音乐的那个小播放控制栏需要改一改，里边的功能不要变，优化优化UI」
+         *
+         * ## 原来
+         *
+         * `glass(Corner.panel, elevation = 10.dp)` —— 一整块毛玻璃 + 强阴影，
+         * 浮在内容上。和整个 App 现在的白卡体系不搭（玻璃色是中性灰，
+         * 而设置页/首页都是白卡）。
+         *
+         * ## iOS 的迷你播放条（Apple Music 底部那条）
+         *
+         * ```
+         * · 实色白底，不是毛玻璃
+         * · 只有上方两个角是圆角（16dp），下面贴底边
+         * · 顶部一条极淡的 hairline 把它和内容分开
+         * · 没有投影（iOS 靠 hairline 分层，不靠阴影）
+         * ```
+         *
+         * ## 只动外观
+         *
+         * 内部所有功能原样保留：
+         * ```
+         * 点击 → onOpen（进全屏播放页）
+         * 旋转封面 / 三行歌词 / 播放暂停 / 下一首 / 播放列表
+         * 底部直线进度条
+         * ```
+         */
+        Column(
+            modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(Color.White)
+                .drawBehind {
+                    // 顶部 hairline
+                    drawLine(
+                        color = Color(0x14000000),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, 0f),
+                        strokeWidth = 0.5.dp.toPx(),
+                    )
+                }
+                .clickable(onClick = onOpen),
+        ) {
             Row(
                 Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -269,11 +316,19 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                     }
                 }
                 IconButton(onClick = music::next, enabled = state.current != null) {
-                    Icon(Icons.Rounded.SkipNext, "下一首", modifier = Modifier.size(26.dp))
+                    Icon(
+                        Icons.Rounded.SkipNext, "下一首",
+                        tint = Color(0xFF1C1C1E),
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
                 /** 播放列表：点开显示当前队列。 */
                 IconButton(onClick = { queueOpen = true }) {
-                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, "播放列表", modifier = Modifier.size(26.dp))
+                    Icon(
+                        Icons.AutoMirrored.Rounded.QueueMusic, "播放列表",
+                        tint = Color(0xFF1C1C1E),
+                        modifier = Modifier.size(26.dp),
+                    )
                 }
             }
             /**
