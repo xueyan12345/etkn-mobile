@@ -270,7 +270,6 @@ internal fun ExpandableText(text: String) {
         text,
         fontSize = 15.sp,
         color = Color(0xFF3C3C43),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = if (expanded) Int.MAX_VALUE else 4,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.clip(CardShape).clickable { expanded = !expanded },

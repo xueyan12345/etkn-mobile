@@ -149,7 +149,7 @@ fun MeScreen() {
         item {
             SearchEntry(
                 // #297：下方 12 → 8dp，配合首组 first=true，收藏标题上方更匀称
-                Modifier.padding(horizontal = Etkn.space.screen, top = 12.dp, bottom = 8.dp),
+                Modifier.padding(start = Etkn.space.screen, end = Etkn.space.screen, top = 12.dp, bottom = 8.dp),
                 onClick = { showSearch = true },
             )
         }
