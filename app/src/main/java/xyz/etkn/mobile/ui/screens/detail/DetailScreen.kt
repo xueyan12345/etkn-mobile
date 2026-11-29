@@ -152,6 +152,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.shape.CircleShape
+import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
 
 @Composable
 fun DetailScreen(id: String) {
@@ -652,13 +653,32 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
          *
          * 兜底：比例未到达前用 16:9（绝大多数 backdrop 是它），到了立刻重排。
          */
-        var artRatio by remember { mutableStateOf(16f / 9f) }
+        val widthPx = maxWidth.px()
         /**
-         * #373：头图高度 = 屏宽 ÷ 素材宽高比。在 BoxWithConstraints 作用域里先算出来，
-         * 因为下面嵌套的 Box 里访问不到隐式接收者的 maxWidth。
+         * #373f：**先把头图 URL 算出来，再用它的真实比例定高度**。
+         *
+         * 原来的顺序是「先开 Box（高度未知）→ 里面才算 URL」，导致高度只能用兜底值。
+         * 现在把 URL 计算提到外面，比例探测也在这里做，Box 直接用真实高度。
+         */
+        val currentSeason = data.seasons.firstOrNull { it.id == item.seasonId }
+            ?: data.seasons.firstOrNull { it.id == data.target?.seasonId }
+        val seasonArt = currentSeason.let { season ->
+            if (season == null) null
+            else urls.backdrop(season, widthPx) ?: urls.poster(season, widthPx)
+        }
+        val artFor = data.seriesItem ?: item
+        val headerArt = seasonArt
+            ?: urls.backdrop(artFor, widthPx)
+            ?: urls.landscape(artFor, widthPx)
+            ?: urls.poster(artFor, widthPx)
+        // 真实比例（OkHttp + BitmapFactory 读文件头，不解码像素）；未到达前用 16:9
+        val realRatio = rememberImageAspectRatio(headerArt, LocalContext.current.graph.http.images)
+        val artRatio = realRatio ?: (16f / 9f)
+        /**
+         * #373：头图高度 = 屏宽 ÷ 素材宽高比。
+         * 在 BoxWithConstraints 作用域里算，因为下面嵌套的 Box 访问不到 maxWidth。
          */
         val artHeight = maxWidth / artRatio
-        val widthPx = maxWidth.px()
         /**
          * #373c：**用显式 height 而不是 aspectRatio**。
          *
@@ -715,17 +735,6 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
              *  ② 当前季自己的 Primary 海报（竖版，裁成横幅）—— 各季一定不同
              *  ③ 全剧 Backdrop（兜底，只有一步）
              */
-            val currentSeason = data.seasons.firstOrNull { it.id == item.seasonId }
-                ?: data.seasons.firstOrNull { it.id == data.target?.seasonId }
-            val seasonArt = currentSeason.let { season ->
-                if (season == null) null
-                else urls.backdrop(season, widthPx) ?: urls.poster(season, widthPx)
-            }
-            val artFor = data.seriesItem ?: item
-            val headerArt = seasonArt
-                ?: urls.backdrop(artFor, widthPx)
-                ?: urls.landscape(artFor, widthPx)
-                ?: urls.poster(artFor, widthPx)
             Artwork(
                 headerArt,
                 Modifier.fillMaxSize(),
