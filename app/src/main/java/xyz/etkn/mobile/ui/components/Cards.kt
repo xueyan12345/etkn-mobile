@@ -94,23 +94,47 @@ fun PosterCard(
             }
         }
         if (showMeta) {
-            // 用户口径（2026-11-23）：片名和年份都居中（参考图就是这样）
+            /**
+             * 2026-11-29（#353/#355）**评分从海报角标移到片名下这一行**。
+             *
+             * 用户原话：「探索的界面是不是太安卓风了。能优化不」「还有这个，具体点进某个媒体库的界面」
+             *
+             * ## 为什么原来像安卓
+             * ```
+             * 海报右上角（TopStart）压一个半透明黑胶囊 + 金星 + 白数字
+             * —— 这是 Material 的 badge/chip 习惯，Google Play、豆瓣安卓版都是这么干的。
+             * iOS（App Store / Apple TV）的做法是把评分当普通元信息，
+             * 跟在片名下面一行，用灰色小字，不占海报画面。
+             * ```
+             * ## 现在
+             * ```
+             * 第一行：片名（15sp，#000000，居中，与原来一致）
+             * 第二行：`8.0 · 2026 · S1E3`（13sp，#8E8E93，居中）
+             *   —— 评分排在最前，后面跟年份/集号，用同一套中点分隔
+             * 海报上只保留「已观看」与「集数环」两种真正的状态标记
+             * ```
+             */
             Text(
                 item.name,
-                style = MaterialTheme.typography.titleSmall,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF000000),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp),
             )
-            val meta = listOfNotNull(item.productionYear?.toString(), item.episodeCode).joinToString(" · ")
+            // #353：评分并入元信息行，不再压在海报上
+            val meta = listOfNotNull(
+                formatRating(item.bestRating),
+                item.productionYear?.toString(),
+                item.episodeCode,
+            ).joinToString(" · ")
             if (meta.isNotEmpty()) {
                 Text(
                     meta,
-                    // 用户口径（2026-11-22）：原来没有底部留白，年份行下缘贴在容器底边被裁掉一截，
-                    // 现在补 bottom padding，四位数完整可见。
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    color = Color(0xFF8E8E93),
                     maxLines = 1,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 1.dp, bottom = 6.dp),
@@ -122,19 +146,13 @@ fun PosterCard(
 
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.PosterBadges(item: Item) {
-    val rating = formatRating(item.bestRating)
-    if (rating != null) {
-        Row(
-            Modifier.align(Alignment.TopStart).padding(6.dp)
-                .background(Color.Black.copy(alpha = 0.55f), Corner.small)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.Star, null, Modifier.size(12.dp), tint = Etkn.tokens.rating)
-            Spacer(Modifier.width(2.dp))
-            Text(rating, style = MaterialTheme.typography.labelSmall, color = Color.White)
-        }
-    }
+    /**
+     * #353：**海报上不再压评分角标**。
+     *
+     * 半透明黑胶囊 + 金星 + 白数字是 Material badge 的写法，
+     * 评分已移到片名下方那行灰字里（见上面 showMeta 块）。
+     * 这里只保留「已观看」勾与「集数环」——它们是真正的状态，不是元数据。
+     */
     val unplayed = item.userData.unplayedItemCount ?: 0
     when {
         item.userData.played -> Icon(

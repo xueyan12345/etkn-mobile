@@ -1214,21 +1214,40 @@ fun MusicQueueSheet(
             Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            /**
+             * 2026-11-29（#354）**表头去安卓味**。
+             *
+             * 用户原话：「这个音乐播放列表是不是也能优化，现在看起来很安卓？」
+             *
+             * ## 原来
+             * ```
+             * 标题走 Material typography.titleMedium（默认 16sp + 主题字重）
+             * 「清空」是 Material TextButton + DeleteSweep 图标 —— 带图标的文字按钮是
+             * Material 的经典写法；iOS 的地方性操作按钮一律是纯色文字，不放图标。
+             * ```
+             * ## 现在
+             * ```
+             * 标题 17sp SemiBold 纯黑（与设置页行标题同规格）
+             * 「清空」纯蓝 17sp，无图标、无按钮外框
+             * ```
+             */
             Text(
                 "播放列表 · ${queue.size} 首",
-                style = MaterialTheme.typography.titleMedium,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF000000),
                 modifier = Modifier.weight(1f),
             )
             if (queue.isNotEmpty()) {
-                TextButton(onClick = onClear) {
-                    Icon(
-                        Icons.Rounded.DeleteSweep,
-                        null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("清空")
-                }
+                Text(
+                    "清空",
+                    fontSize = 17.sp,
+                    color = Color(0xFF007AFF),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onClear)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
             }
         }
         if (queue.isEmpty()) {
@@ -1244,10 +1263,15 @@ fun MusicQueueSheet(
                 itemsIndexed(queue, key = { i, item -> "$i-${item.id}" }) { i, item ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.background(
-                            if (i == index) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-                            else androidx.compose.ui.graphics.Color.Transparent,
-                        ),
+                        /**
+                         * #354：**不再铺一整块浅蓝底**。
+                         *
+                         * Material 用整块 tinted surface 表达选中；iOS 音乐 App 是
+                         * 让歌名变蓝 + 右侧一个小的播放标识，行底色保持透明。
+                         * 整块蓝底一排排出现时，视觉上就是"安卓列表选中态"。
+                         */
+                        modifier = Modifier,
+
                     ) {
                         Box(Modifier.weight(1f)) {
                             /**

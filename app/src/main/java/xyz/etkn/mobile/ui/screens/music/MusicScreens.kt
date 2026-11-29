@@ -918,7 +918,14 @@ fun TrackRow(
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .combinedClickable(onClick = onClick, onLongClick = { more.open(choices()) })
-            .background(if (playing) Color(0xFF007AFF).copy(alpha = 0.08f) else Color.Transparent)
+            /**
+             * #354：**当前播放行不再铺 8% 蓝底**。
+             *
+             * 上面一行已经是 Material 的"整块 tinted 选中态"，这里再叠一层 8% 蓝，
+             * 两层叠加看起来就是一块明显的蓝色行。iOS 音乐 App 只让歌名变蓝
+             * （下面 `color = if (playing) 007AFF else 000000` 已经做到了），
+             * 行底色保持透明。
+             */
             .padding(horizontal = horizontalPadding.coerceAtLeast(8.dp), vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

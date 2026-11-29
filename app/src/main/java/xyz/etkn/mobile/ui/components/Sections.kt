@@ -93,8 +93,9 @@ fun SectionHeader(
              * 标题到内容的间距反而收紧（4dp），形成"上松下紧"的分组感。
              */
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 13.sp,
-                letterSpacing = 0.2.sp,
+                // #352：13sp 用户反馈「有点太小了，稍微大一点点」→ 15sp
+                fontSize = 15.sp,
+                letterSpacing = 0.1.sp,
             ),
             fontWeight = FontWeight.SemiBold,
             color = Color(0xFF8E8E93),

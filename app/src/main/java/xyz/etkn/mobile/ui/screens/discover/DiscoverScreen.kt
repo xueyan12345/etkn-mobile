@@ -304,14 +304,15 @@ private fun DiscoverTopBar(
                         Modifier.weight(1f)
                             .clip(RoundedCornerShape(7.dp))
                             .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
+                            // #353：垂直 8→6dp，控件实际高度 32dp（iOS UISegmentedControl 规格）
                             .clickable { onKind(option) }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             option.label,
-                            fontSize = 15.sp,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 14.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
                         )
                     }
@@ -326,7 +327,8 @@ private fun DiscoverTopBar(
                     if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
                     if (searching) "关闭搜索" else "搜索",
                     tint = Color(0xFF007AFF),
-                    modifier = Modifier.size(23.dp),
+                    // #353：23 → 20dp，iOS 工具栏图标比 Material 的 24dp 小一号
+                    modifier = Modifier.size(20.dp),
                 )
             }
             // 筛选（有筛选条件时右上角一个红点）
