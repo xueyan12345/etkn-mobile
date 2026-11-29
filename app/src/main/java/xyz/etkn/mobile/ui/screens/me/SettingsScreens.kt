@@ -97,6 +97,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.foundation.layout.heightIn
 import xyz.etkn.mobile.ui.components.IosSlider
 import xyz.etkn.mobile.ui.components.GlassDialog
+import androidx.compose.ui.text.style.TextAlign
 
 enum class SettingsPage(val title: String) {
     Appearance("外观"),
@@ -909,122 +910,238 @@ internal fun WifiExitSettings(settings: Settings) {
     }
 
     if (pickerOpen) {
-        GlassDialog(
+        /**
+         * 2026-11-29（#288）**WiFi 选择弹窗真正改成 iOS 风**。
+         *
+         * 用户原话：「这个界面你没改，还是老安卓风」（附弹窗截图）
+         *
+         * ## 上一版错在哪
+         *
+         * #263 我只把**外层**从 `AlertDialog` 换成了 `GlassDialog`
+         * （也就是 iOS 卡片外观），以为这样就够了。但**里面的内容全是 Material**：
+         * ```
+         * OutlinedTextField + label          ← 描边输入框、浮动标签
+         * RadioButton + bodyLarge            ← Material 单选框（带涟漪圆圈）
+         * labelMedium + colorScheme.primary  ← Material 分组标题（主题色）
+         * TextButton("关闭")                  ← Material 按钮
+         * ```
+         * 外壳是 iOS、内芯是安卓，看着当然还是安卓风。
+         *
+         * ## 现在（iOS 的选项列表 sheet）
+         *
+         * ```
+         * 白底 + 顶部 16dp 圆角 + 拖拽条 + 标题居中
+         * 手动输入  实色底 (#E3E3E8) 10dp 圆角输入框，无描边
+         * 分组标题  13sp #8A8A8E 灰字，不用主题色
+         * 选项行    52dp 高，选中项右侧一个蓝色 ✓（iOS 就是这样，不用单选圈）
+         * 取消      底部通栏 17sp 蓝色文字按钮
+         * ```
+         * 逻辑一行未改：权限判断、`setWifiExitSsid`、`savedSsids`、`permissionLauncher` 全部原样。
+         */
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { pickerOpen = false },
-            title = { Text("选择 WiFi") },
-            text = {
-                when {
-                    !granted -> Column {
-                        Text("需要「位置信息」权限才能读取 WiFi 名称（Android 系统规定）。")
-                        Spacer(Modifier.height(10.dp))
-                        TextButton(onClick = {
-                            permissionLauncher.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                            pickerOpen = false
-                        }) { Text("去授权") }
-                    }
-                    ssids.isEmpty() -> Column {
-                        Text("没有读到 WiFi 列表。")
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "可能需要：①打开手机「定位开关」 ②在设置里允许本应用获取位置 ③先连接一次该 WiFi。\n扫不到的也可以直接手打。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(Color(0x4D000000)),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                        .background(Color.White),
+                ) {
+                    // 拖拽条
+                    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.width(36.dp).height(5.dp)
+                                .clip(RoundedCornerShape(3.dp)).background(Color(0xFFD1D1D6)),
                         )
                     }
-                    else -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                        /**
-                         * 用户口径（#78 补充）**扫不到的可以手打**。
-                         *
-                         * 真实情况：车上的 WiFi 熄火后就不广播了，扫描列表里没有；
-                         * 系统保存列表又因 targetSdk 收紧读不到。
-                         * 所以两者都拿不到时，必须能手动补 —— 否则这个功能没法用。
-                         */
-                        var manual by remember { mutableStateOf("") }
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    // 标题 + 关闭
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spacer(Modifier.width(44.dp))
+                        Text(
+                            "选择 WiFi",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF000000),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "关闭",
+                            fontSize = 15.sp,
+                            color = Color(0xFF007AFF),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { pickerOpen = false }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFFE5E5EA)))
+
+                    when {
+                        !granted -> Column(
+                            Modifier.fillMaxWidth().padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            androidx.compose.material3.OutlinedTextField(
-                                value = manual,
-                                onValueChange = { manual = it },
-                                label = { Text("扫不到？手动输入 WiFi 名") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            TextButton(
-                                enabled = manual.isNotBlank(),
-                                onClick = {
-                                    scope.launch { graph.settings.setWifiExitSsid(manual.trim()) }
-                                    pickerOpen = false
-                                },
-                            ) { Text("确定") }
-                        }
-                        /**
-                         * 用户口径（#175）**最近连过的 WiFi 单独列一块**。
-                         *
-                         * 这一块是「一定选得到」的：只要 App 连过这个 WiFi 一次，
-                         * 名字就存在本地，不依赖系统列表（那个在 Android 10+
-                         * 拿不到全部，正是用户「搜也搜不着」的原因）。
-                         *
-                         * 排在手动输入框下面、系统列表上面 —— 因为这是最可靠的来源。
-                         */
-                        if (settings.recentWifis.isNotEmpty()) {
                             Text(
-                                "最近连过的（推荐，一定能选到）",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                                "需要「位置信息」权限才能读取 WiFi 名称（Android 系统规定）",
+                                fontSize = 15.sp,
+                                color = Color(0xFF8A8A8E),
+                                textAlign = TextAlign.Center,
                             )
-                            settings.recentWifis.forEach { ssid ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable {
-                                        scope.launch { graph.settings.setWifiExitSsid(ssid) }
+                            Spacer(Modifier.height(14.dp))
+                            Box(
+                                Modifier.fillMaxWidth().height(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF007AFF))
+                                    .clickable {
+                                        permissionLauncher.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
                                         pickerOpen = false
-                                    }.padding(vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("去授权", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+                        }
+                        ssids.isEmpty() -> Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                            Text("没有读到 WiFi 列表", fontSize = 15.sp, color = Color(0xFF000000))
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "可能需要：① 打开手机「定位开关」 ② 允许本应用获取位置 ③ 先连接一次该 WiFi。\n扫不到的也可以直接手打。",
+                                fontSize = 13.sp,
+                                color = Color(0xFF8A8A8E),
+                            )
+                        }
+                        else -> Column(
+                            Modifier.fillMaxWidth().heightIn(max = 520.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            var manual by remember { mutableStateOf("") }
+                            // 手动输入：实色底、无描边（iOS 搜索框做法）
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier.weight(1f).height(40.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFE3E3E8))
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    RadioButton(
+                                    if (manual.isEmpty()) {
+                                        Text("扫不到？手动输入 WiFi 名", fontSize = 15.sp, color = Color(0xFF8A8A8E))
+                                    }
+                                    androidx.compose.foundation.text.BasicTextField(
+                                        value = manual,
+                                        onValueChange = { manual = it },
+                                        singleLine = true,
+                                        textStyle = androidx.compose.ui.text.TextStyle(
+                                            fontSize = 15.sp,
+                                            color = Color(0xFF000000),
+                                        ),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF007AFF)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "确定",
+                                    fontSize = 15.sp,
+                                    color = if (manual.isNotBlank()) Color(0xFF007AFF) else Color(0xFFB0B0B5),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(enabled = manual.isNotBlank()) {
+                                            scope.launch { graph.settings.setWifiExitSsid(manual.trim()) }
+                                            pickerOpen = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                )
+                            }
+
+                            // 最近连过的
+                            if (settings.recentWifis.isNotEmpty()) {
+                                Text(
+                                    "最近连过（一定能选到）",
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF8A8A8E),
+                                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                                )
+                                settings.recentWifis.forEach { ssid ->
+                                    IosWifiRow(
+                                        ssid = ssid,
                                         selected = ssid == settings.wifiExitSsid,
-                                        onClick = {
+                                        onPick = {
                                             scope.launch { graph.settings.setWifiExitSsid(ssid) }
                                             pickerOpen = false
                                         },
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(ssid, style = MaterialTheme.typography.bodyLarge)
                                 }
+                                Text(
+                                    "其他已保存的",
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF8A8A8E),
+                                    modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp),
+                                )
                             }
-                            Text(
-                                "其他已保存的",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                            )
-                        }
-                        ssids.forEach { ssid ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable {
-                                    scope.launch { graph.settings.setWifiExitSsid(ssid) }
-                                    pickerOpen = false
-                                }.padding(vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(
+                            ssids.forEach { ssid ->
+                                IosWifiRow(
+                                    ssid = ssid,
                                     selected = ssid == settings.wifiExitSsid,
-                                    onClick = {
+                                    onPick = {
                                         scope.launch { graph.settings.setWifiExitSsid(ssid) }
                                         pickerOpen = false
                                     },
                                 )
-                                Spacer(Modifier.width(8.dp))
-                                Text(ssid, style = MaterialTheme.typography.bodyLarge)
                             }
+                            Spacer(Modifier.height(8.dp))
                         }
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { pickerOpen = false }) { Text("关闭") } },
+            }
+        }
+    }
+
+
+}
+
+/**
+ * iOS 风格的 WiFi 选项行（2026-11-29，#288）。
+ *
+ * 52dp 高、17sp 黑字，选中项右侧一个蓝色 ✓。
+ *
+ * 不用 Material `RadioButton` —— 那个带圆圈轮廓和涟漪动画，
+ * 是 WiFi 选择弹窗里最典型的"安卓味"来源之一。
+ * iOS 的选项列表（UIActionSheet / 设置里的单选）就是「✓」而不是圆圈。
+ */
+@Composable
+private fun IosWifiRow(ssid: String, selected: Boolean, onPick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .clickable(onClick = onPick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            ssid,
+            fontSize = 17.sp,
+            color = Color(0xFF000000),
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
         )
+        if (selected) {
+            Text(
+                "✓",
+                fontSize = 19.sp,
+                color = Color(0xFF007AFF),
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
