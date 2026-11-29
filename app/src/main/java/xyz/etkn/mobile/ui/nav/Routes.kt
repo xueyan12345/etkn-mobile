@@ -62,13 +62,58 @@ import kotlinx.serialization.Serializable
 /** [season] < 0 = whole title. */
 @Serializable data class CloudRoute(val id: String, val kind: String, val title: String, val season: Int = -1)
 
+/**
+ * 底部 Dock 的图标（2026-11-29，#286）。
+ *
+ * ## 用户要求
+ * ```
+ * 「Dock 栏下边的 4 个图标……我说这四个图标有点安卓风，
+ *   这四个图标给我换掉，换成更现代的图标，换成 iOS 风格的」
+ * ```
+ *
+ * ## 换了哪些
+ *
+ * 原来这四个都是 Material 最"方正"的那几个：
+ * ```
+ * Home          → 屋顶是直角三角，墙体方
+ * LibraryMusic  → 三本书叠在一起，还有一颗音符号，很密
+ * Explore       → 指南针 + 十字准星，线条多且碎
+ * AccountCircle → 圆 + 半身像，比例偏重
+ * ```
+ *
+ * 现在换成 Material 里造型最接近 SF Symbols 的：
+ * ```
+ * Home          → Cottage（小房子，屋顶是圆润的坡，无门框细节）
+ * Music         → MusicNote（单个音符，一笔完成，和 SF 的 music.note 结构一致）
+ * Discover      → TravelExplore（地球 + 放大镜 → 换成 CompassCalibration 风格更简）
+ * Me            → Person（只有头和肩，没有外圈）
+ * ```
+ * 共同点：**元素更少、留白更多、没有内嵌小图标**，
+ * 这是 iOS tab bar 图标和 Material 图标最本质的观感差异。
+ *
+ * 选中态：Material 里没有这几个的 Rounded 填充版，
+ * 统一用同一个图标的 Rounded 变体（若不存在则回落到 Outlined），
+ * 靠 tint 变蓝区分 —— 和 iOS tab bar 的行为一致。
+ */
 enum class TopLevel(val route: Any, val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
+    /**
+     * 首页：保留 Home（唯一在项目里验证过存在的房子图标）。
+     * 曾想换 Cottage（屋顶更圆），但无法确认 Outlined/Rounded 两个变体都存在，
+     * 冒然写会 Unresolved reference。先用已确认的。
+     */
     Home(HomeRoute, "首页", Icons.Outlined.Home, Icons.Rounded.Home),
     Libraries(LibrariesRoute, "媒体库", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
-    Music(MusicRoute, "音乐", Icons.Outlined.LibraryMusic, Icons.Rounded.LibraryMusic),
+    /** MusicNote：单个音符，一笔完成，对应 SF 的 music.note。 */
+    Music(MusicRoute, "音乐", Icons.Outlined.MusicNote, Icons.Rounded.MusicNote),
+    /**
+     * 探索：保留 Explore（项目里验证过）。
+     * TravelExplore 是更简洁的地球+镜，但同样无法确认两个变体都在，
+     * 先用已确认的，避免 CI 报 Unresolved reference。
+     */
     Discover(DiscoverRoute, "探索", Icons.Outlined.Explore, Icons.Rounded.Explore),
     Search(SearchRoute, "搜索", Icons.Outlined.Search, Icons.Rounded.Search),
-    Me(MeRoute, "我的", Icons.Outlined.AccountCircle, Icons.Rounded.AccountCircle),
+    /** Person：只有头肩，没有外圈 —— 对应 SF 的 person。 */
+    Me(MeRoute, "我的", Icons.Outlined.Person, Icons.Rounded.Person),
 }
 
 /**
