@@ -191,6 +191,21 @@ class MainActivity : ComponentActivity() {
     /** Notification, shortcut or widget: the shell opens it from [AppGraph.openRequests]. */
     private fun openFrom(intent: Intent?) {
         intent ?: return
+        /**
+         * 用户实测（2026-11-29，#224 诊断）**点系统播放卡片没进音乐页**。
+         *
+         * 先确认系统到底给我们送了什么：action / data / extras 全打出来。
+         * 三种可能：
+         *   ① 走了 setSessionActivity 的 PendingIntent → 能拿到 EXTRA_PAGE
+         *   ② 走了 launcher Intent（MAIN/LAUNCHER）→ extras 全丢，只有 action
+         *   ③ 走了别的组件 → component 不同
+         */
+        android.util.Log.i(
+            "ETKN-Open",
+            "openFrom: action=${intent.action} data=${intent.data} " +
+                "comp=${intent.component} flags=0x${Integer.toHexString(intent.flags)} " +
+                "extras=${intent.extras?.keySet()?.joinToString()}",
+        )
         val request = intent.getStringExtra(EXTRA_ITEM)?.let(OpenRequest::Title) ?: when (intent.getStringExtra(EXTRA_PAGE)) {
             PAGE_SEARCH -> OpenRequest.Search
             PAGE_DOWNLOADS -> OpenRequest.Downloads
