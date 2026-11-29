@@ -487,7 +487,7 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
                 fontSize = 13.sp,
                 color = Color(0xFF8E8E93),
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 2.dp, top = 1.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 1.dp, bottom = 6.dp),
             )
         }
     }
