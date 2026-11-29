@@ -146,7 +146,7 @@ internal fun AboutSettings(
             }
         }
         // #262：启动时自动检查从「更新」组提上来，和版本信息放一起
-        SwitchRow("启动时自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
+        SwitchRow("自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
         state.error?.let {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(it, fontSize = 13.sp, color = Color(0xFFD9534F))
@@ -191,7 +191,7 @@ internal fun AboutSettings(
         var logEnabled by remember { mutableStateOf(settings.diagnosticsEnabled) }
         val ctx = LocalContext.current
         val logScope = rememberCoroutineScope()
-        SwitchRow("保存播放日志", logEnabled) { on ->
+        SwitchRow("保存日志", logEnabled) { on ->
             logScope.launch {
                 val real = withContext(kotlinx.coroutines.Dispatchers.IO) {
                     xyz.etkn.mobile.data.diagnostics.Diagnostics.setEnabled(ctx, on)
@@ -204,7 +204,7 @@ internal fun AboutSettings(
             }
         }
         // 播放器日志垫底
-        IosValueRow("播放器日志", "导出") { onOpenLogs() }
+        IosValueRow("导出日志", "导出") { onOpenLogs() }
     }
 
 }

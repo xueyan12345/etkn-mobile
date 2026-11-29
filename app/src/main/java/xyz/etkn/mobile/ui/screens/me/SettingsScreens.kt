@@ -172,7 +172,7 @@ fun SettingsScreen(page: SettingsPage) {
                     SettingsPage.Appearance -> {
                         IosGroupTitle("主题")
                         IosGroup {
-                        ChoiceRow("主题", ThemeMode.entries, settings.themeMode, { it.label }) { scope.launch { graph.settings.setTheme(it) } }
+                        ChoiceRow("外观主题", ThemeMode.entries, settings.themeMode, { it.label }) { scope.launch { graph.settings.setTheme(it) } }
                         /**
                          * 2026-11-29（#240）**「配色」这一项隐藏**。
                          *
@@ -189,7 +189,7 @@ fun SettingsScreen(page: SettingsPage) {
                          */
                         // val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ColorSource.entries else listOf(ColorSource.Server)
                         // if (sources.size > 1) {
-                        //     ChoiceRow("配色", sources, settings.colorSource, { it.label }) { scope.launch { graph.settings.setColorSource(it) } }
+                        //     ChoiceRow("界面配色", sources, settings.colorSource, { it.label }) { scope.launch { graph.settings.setColorSource(it) } }
                         // }
                         SwitchRow("纯黑深色", settings.amoled) { scope.launch { graph.settings.setAmoled(it) } }
                         val context = LocalContext.current
@@ -276,7 +276,7 @@ fun SettingsScreen(page: SettingsPage) {
                             HiddenLibrariesPerAccount.read(mlContext, mlSessionKey)
                         }
                         var hiddenLibsNow by remember(mlSessionKey) { mutableStateOf(hiddenLibs) }
-                        SwitchRow("隐藏媒体库", hiddenLibsNow) {
+                        SwitchRow("隐藏媒体", hiddenLibsNow) {
                             hiddenLibsNow = it
                             HiddenLibrariesPerAccount.write(mlContext, mlSessionKey, it)
                             (mlContext as? Activity)?.recreate()
@@ -287,7 +287,7 @@ fun SettingsScreen(page: SettingsPage) {
                         IosGroupTitle("通知")
                         IosGroup {
                             /** 本地存的通知开关，生效点 MainShell.kt 的 IngestNoticesEffect。 */
-                            SwitchRow("入库与获取通知", settings.ingestNotices) {
+                            SwitchRow("入库通知", settings.ingestNotices) {
                                 scope.launch { graph.settings.setIngestNotices(it) }
                             }
                         }
@@ -298,10 +298,10 @@ fun SettingsScreen(page: SettingsPage) {
                         IosGroupTitle("播放")
                         IosGroup {
                             ChoiceRow("播放内核", PlayerEngine.entries, settings.engine, { it.label }) { scope.launch { graph.settings.setEngine(it) } }
-                            ChoiceRow("解码", DecoderPreference.entries, settings.decoder, { it.label }) { scope.launch { graph.settings.setDecoder(it) } }
+                            ChoiceRow("解码方式", DecoderPreference.entries, settings.decoder, { it.label }) { scope.launch { graph.settings.setDecoder(it) } }
                             ChoiceRow("片头片尾", SkipMode.entries, settings.skipMode, { it.label }) { scope.launch { graph.settings.setSkipMode(it) } }
                             ChoiceRow("默认倍速", listOf(1f, 1.25f, 1.5f, 2f), settings.defaultSpeed, { "${it}×" }) { scope.launch { graph.settings.setDefaultSpeed(it) } }
-                            SwitchRow("自动播放下一集", settings.autoPlayNext) { scope.launch { graph.settings.setAutoPlayNext(it) } }
+                            SwitchRow("自动连播", settings.autoPlayNext) { scope.launch { graph.settings.setAutoPlayNext(it) } }
                             SwitchRow("后台播放", settings.backgroundPlay) { scope.launch { graph.settings.setBackgroundPlay(it) } }
                             /**
                              * 2026-11-29（#246）**「车载歌词」开关**。
@@ -388,7 +388,7 @@ private fun TabPicker(settings: Settings, side: Boolean, onChange: (Set<String>)
 @Composable
 fun DanmakuControls(style: DanmakuStyle, onChange: (DanmakuStyle) -> Unit) {
     SwitchRow("显示弹幕", style.enabled) { onChange(style.copy(enabled = it)) }
-    SwitchRow("跟随主题色", style.themeColor) { onChange(style.copy(themeColor = it)) }
+    SwitchRow("跟随主题", style.themeColor) { onChange(style.copy(themeColor = it)) }
     SliderRow("行数", style.rows.toFloat(), DanmakuStyle.Rows.first.toFloat()..DanmakuStyle.Rows.last.toFloat(), 1f, { it.roundToInt().toString() }) {
         onChange(style.copy(rows = it.roundToInt()))
     }
@@ -575,17 +575,17 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings) {
         }
         usage = xyz.etkn.mobile.player.cache.VideoCache.usedBytes()
     }
-    SwitchRow("预加载下一集", settings.preloadNext) { scope.launch { graph.settings.setPreloadNext(it) } }
-    NumberRow("最大缓存大小", settings.cacheMemoryMb, "MB", listOf(200, 400, 600, 800, 1200)) {
+    SwitchRow("预加载项", settings.preloadNext) { scope.launch { graph.settings.setPreloadNext(it) } }
+    NumberRow("内存缓存", settings.cacheMemoryMb, "MB", listOf(200, 400, 600, 800, 1200)) {
         scope.launch { graph.settings.setCacheMemoryMb(it) }
     }
-    NumberRow("最大缓存时长", settings.cacheMemorySeconds, "秒", listOf(600, 1200, 1800, 2400, 3600)) {
+    NumberRow("缓存时长", settings.cacheMemorySeconds, "秒", listOf(600, 1200, 1800, 2400, 3600)) {
         scope.launch { graph.settings.setCacheMemorySeconds(it) }
     }
-    NumberRow("最大磁盘缓存大小", settings.cacheDiskGb, "GB", listOf(2, 5, 10, 20, 50)) {
+    NumberRow("磁盘缓存", settings.cacheDiskGb, "GB", listOf(2, 5, 10, 20, 50)) {
         scope.launch { graph.settings.setCacheDiskGb(it) }
     }
-    SwitchRow("播放结束后自动清空磁盘缓存", settings.cacheClearOnFinish) {
+    SwitchRow("播完清空", settings.cacheClearOnFinish) {
         scope.launch { graph.settings.setCacheClearOnFinish(it) }
     }
     Row(
@@ -706,7 +706,7 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings) {
             },
         ) { Text("去设置") }
     }
-    NumberRow("音乐缓存大小", settings.musicCacheMb, "MB", listOf(512, 1024, 2048, 4096, 8192, 16384, 20480)) {
+    NumberRow("音乐缓存", settings.musicCacheMb, "MB", listOf(512, 1024, 2048, 4096, 8192, 16384, 20480)) {
         /** 同时写进 MusicCache 的内存配额，播放器下次创建就用新值（#39）。 */
         xyz.etkn.mobile.music.MusicCache.setLimit(it)
         scope.launch { graph.settings.setMusicCacheMb(it) }

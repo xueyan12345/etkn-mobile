@@ -153,7 +153,7 @@ internal fun ServerHideWatchedLatest() {
     // 未加载完时用 false 占位（不 return，保证行一直在），加载完才允许切换
     val loaded = prefs != null
     val value = prefs?.hideWatchedLatest ?: false
-    SwitchRow("最新列表隐藏已观看", value) { next ->
+    SwitchRow("隐藏已看", value) { next ->
         if (loaded) scope.launch {
             runCatching { graph.api.savePlaybackPreference("hide_watched_latest", JsonPrimitive(next)) }
             prefs = runCatching { PlaybackPreferences.from(graph.api.clientPreferences()) }.getOrNull() ?: prefs
