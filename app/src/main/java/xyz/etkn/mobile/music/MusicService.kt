@@ -365,6 +365,107 @@ class MusicService : MediaSessionService() {
                      * 「暂停时按下一首=开始播放」这个需求暂时不做，
                      * 等有实测条件（车机/蓝牙）时再按精确匹配实现。
                      */
+                    /**
+                     * 2026-11-29（#269）**车机「静音键」= 播放/暂停，且要能冷启动起来**。
+                     *
+                     * ## 用户实测（日志铁证，exo_log_26-11-29_13-34-20）
+                     *
+                     * ```
+                     * 13:34:26.957  ETKN-Cmd: raw=1 playing=false  → AudioTrack: start → playing=true  ✅
+                     * 13:34:34.172  ETKN-Cmd: raw=1 playing=true   → AudioTrack: pause → playing=false ✅
+                     * ```
+                     * 车机方向盘那个「静音」键，下发的是 `raw=1` = `COMMAND_PLAY_PAUSE`，
+                     * 不是音量命令。App 正常播起来之后，它就是标准的播放/暂停。
+                     *
+                     * ## 但刚连上 CarLife、App 刚被拉起时，第一次按没反应
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「如果刚连上 CarLife 这个通道之后，APP 打开，它不是暂停的状态吗，
+                     *   我必须手动去车机上点，或者在手机上点播放，它正常播放了之后，
+                     *   然后再点这个静音，它才是暂停」
+                     * ```
+                     *
+                     * ## 根因
+                     *
+                     * Media3 对 `COMMAND_PLAY_PAUSE` 的默认处理是
+                     * `player.play() / player.pause()`，而 `play()` 只把
+                     * `playWhenReady` 置 true —— **它不会帮你准备数据源**。
+                     *
+                     * 冷启动时 player 处于：
+                     * ```
+                     * playbackState = STATE_IDLE（还没 prepare）
+                     * 或 mediaItemCount = 0（记忆项还没加载进来）
+                     * ```
+                     * 这时 `play()` 只是翻了个开关，没有任何音频产生 →
+                     * 用户看到的就是「按了没反应」。
+                     * 一旦用户手动点过播放、player 进入 `STATE_READY`，
+                     * 后面 `play()/pause()` 就都正常了 —— 完全对应用户描述。
+                     *
+                     * ## 本版只做一件事
+                     *
+                     * **只精确匹配 `COMMAND_PLAY_PAUSE`**（`==` 不是位与，历史教训见上），
+                     * 且**只在「还没准备好」时**补一次 `prepare() + play()`：
+                     * ```
+                     * player 处于 IDLE / 没有 item     → 装上记忆项、prepare、play
+                     * player 已 READY 且在播            → pause（原样）
+                     * player 已 READY 但暂停            → play（原样）
+                     * ```
+                     * 已经 READY 的情况一行不加逻辑，完全是 Media3 默认行为，
+                     * 所以「正常播放后再按暂停」的现有手感不变。
+                     *
+                     * ## 边界（用户明确要求「只限车机的这个按钮」）
+                     *
+                     * 不区分 controller 来源 —— 因为这条路径对车机/蓝牙/系统状态栏
+                     * 是同一个 `COMMAND_PLAY_PAUSE`，本来就是同一个语义（播放/暂停）。
+                     * 补的 `prepare()` 只影响「IDLE 时按播放」，而那种情况下
+                     * 任何来源按键都希望它响，不会造成误伤。
+                     *
+                     * 不碰：`restoreForResumption()` / `saveMemory()` / 蓝牙 Receiver。
+                     */
+                    if (playerCommands == androidx.media3.common.Player.COMMAND_PLAY_PAUSE) {
+                        val p = graph.music.player
+                        val notReady = p.playbackState == androidx.media3.common.Player.STATE_IDLE ||
+                            p.mediaItemCount == 0
+                        if (notReady) {
+                            /**
+                             * 冷启动补一步：把记忆项装进去并 prepare。
+                             * 只读 `remembered`，不改写它 —— 续播状态不动。
+                             */
+                            val mem = graph.music.remembered.value
+                            android.util.Log.i(
+                                "ETKN-Cmd",
+                                "PLAY_PAUSE 冷启动：state=${p.playbackState} count=${p.mediaItemCount} " +
+                                    "mem=${mem?.name}",
+                            )
+                            when {
+                                p.mediaItemCount == 0 && mem != null -> {
+                                    runCatching {
+                                        p.setMediaItem(graph.music.resumeMediaItem(mem))
+                                        p.prepare()
+                                        p.play()
+                                    }.onFailure {
+                                        android.util.Log.w("ETKN-Cmd", "冷启动播放失败", it)
+                                    }
+                                }
+                                p.mediaItemCount > 0 -> {
+                                    runCatching {
+                                        p.prepare()
+                                        p.play()
+                                    }.onFailure {
+                                        android.util.Log.w("ETKN-Cmd", "IDLE 补 prepare 失败", it)
+                                    }
+                                }
+                                else -> {
+                                    // 没记忆项也没 item：无法播放，交给默认逻辑
+                                    android.util.Log.i("ETKN-Cmd", "PLAY_PAUSE 冷启动：无记忆项，放行默认逻辑")
+                                }
+                            }
+                            return true
+                        }
+                        // 已经准备好：完全走 Media3 默认（播放↔暂停），一行不改
+                    }
+
                     return super.onPlayerCommandRequest(mediaSession, controller, playerCommands)
                 }
 
