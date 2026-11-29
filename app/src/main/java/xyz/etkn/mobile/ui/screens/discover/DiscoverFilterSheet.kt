@@ -60,6 +60,7 @@ import xyz.etkn.mobile.ui.theme.Corner
 import xyz.etkn.mobile.ui.components.PillGap
 import xyz.etkn.mobile.ui.components.PillToggle
 import xyz.etkn.mobile.ui.components.EtknLoading
+import xyz.etkn.mobile.ui.components.IosSlider
 
 /** [department] = TMDb department a typed name is matched in (people pickers only). */
 private enum class Picker(val title: String, val department: String = "") {
@@ -129,7 +130,8 @@ internal fun FilterSheet(
             FilterGroup("最低评分 · ${if (vote > 0f) "%.1f".format(vote) else "不限"}") {}
             val voteState = remember { SliderState(vote, 19, 0f..9.5f) }
             voteState.value = vote
-            Slider(state = voteState, onValueChange = { draft = draft.copy(minVote = it.takeIf { v -> v > 0f }) })
+            // 2026-11-29（#255）：换 iOS 造型，与设置页滑块统一
+            IosSlider(state = voteState, onValueChange = { draft = draft.copy(minVote = it.takeIf { v -> v > 0f }) })
             Row(
                 Modifier.fillMaxWidth().clickable { draft = draft.copy(hideInLibrary = !draft.hideInLibrary) }.padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

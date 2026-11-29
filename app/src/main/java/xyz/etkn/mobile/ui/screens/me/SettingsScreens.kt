@@ -95,6 +95,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.foundation.layout.heightIn
+import xyz.etkn.mobile.ui.components.IosSlider
 
 enum class SettingsPage(val title: String) {
     Appearance("外观"),
@@ -494,57 +495,14 @@ private fun SliderRow(
          * 而是叠一层透明 Slider 只吃手势，视觉完全自己画。
          * 这样不管 Compose 版本怎么变，样式都是我们要的。
          */
-        Box(Modifier.fillMaxWidth().height(32.dp)) {
-            // ① 视觉层：轨道 + 已走过部分 + 白色圆点
-            Canvas(Modifier.fillMaxSize()) {
-                val cy = size.height / 2
-                val trackH = 4.dp.toPx()
-                val r = 2.dp.toPx()
-                val inset = 12.dp.toPx()          // 两侧留出圆点半径
-                val usable = size.width - inset * 2
-                val span = range.endInclusive - range.start
-                val frac = if (span > 0f) ((local - range.start) / span).coerceIn(0f, 1f) else 0f
-
-                // 未走过：浅灰（iOS systemGray5）
-                drawRoundRect(
-                    color = Color(0xFFE5E5EA),
-                    topLeft = Offset(inset, cy - trackH / 2),
-                    size = Size(usable, trackH),
-                    cornerRadius = CornerRadius(r, r),
-                )
-                // 已走过：系统蓝
-                if (frac > 0f) {
-                    drawRoundRect(
-                        // 2026-11-29（#254）iOS 已走过部分是系统蓝，不是灰
-                        color = Color(0xFF007AFF),
-                        topLeft = Offset(inset, cy - trackH / 2),
-                        size = Size(usable * frac, trackH),
-                        cornerRadius = CornerRadius(r, r),
-                    )
-                }
-                // 白色圆点（带一层淡淡的边，避免白底上看不见）
-                val cx = inset + usable * frac
-                drawCircle(Color(0x14000000), radius = 12.dp.toPx(), center = Offset(cx, cy + 1.dp.toPx()))
-                drawCircle(Color.White, radius = 11.dp.toPx(), center = Offset(cx, cy))
-                drawCircle(Color(0x0D000000), radius = 11.dp.toPx(), center = Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(0.5.dp.toPx()))
-            }
-            // ② 手势层：透明 Slider 只负责拖动
-            Slider(
-                value = local,
-                onValueChange = { local = it },
-                onValueChangeFinished = { onCommit(local) },
-                valueRange = range,
-                steps = steps,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.Transparent,
-                    activeTrackColor = Color.Transparent,
-                    inactiveTrackColor = Color.Transparent,
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent,
-                ),
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        // 2026-11-29（#255）：换成公共 IosSlider（同一套造型，跨页面统一）
+        IosSlider(
+            value = local,
+            onValueChange = { local = it },
+            onValueChangeFinished = { onCommit(local) },
+            valueRange = range,
+            steps = steps,
+        )
     }
 }
 

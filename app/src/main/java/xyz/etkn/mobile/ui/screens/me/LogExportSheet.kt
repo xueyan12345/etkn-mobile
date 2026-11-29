@@ -37,6 +37,7 @@ import kotlin.math.roundToInt
 import xyz.etkn.mobile.ui.components.PillGap
 import xyz.etkn.mobile.ui.components.PillToggle
 import xyz.etkn.mobile.ui.components.EtknLoading
+import androidx.compose.ui.graphics.Color
 
 /** Pick one day and an hour range of the local error log, then save it as a text file. */
 @Composable
@@ -83,7 +84,22 @@ fun LogExportSheet(onDismiss: () -> Unit) {
                         val range = remember { RangeSliderState(0f, 24f, steps = 23, trackRange = 0f..24f) }
                         range.startValue = hours.start
                         range.endValue = hours.endInclusive
-                        RangeSlider(state = range, onValueChange = { hours = it })
+                        /**
+                         * 2026-11-29（#255）：RangeSlider 是双头滑块，IosSlider 只支持单值，
+                         * 这里用 Material 的 RangeSlider 但把颜色改成 iOS 蓝 + 浅灰轨道，
+                         * 视觉上和 IosSlider 一致（蓝轨 + 白点）。
+                         */
+                        RangeSlider(
+                            state = range,
+                            onValueChange = { hours = it },
+                            colors = androidx.compose.material3.SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color(0xFF007AFF),
+                                inactiveTrackColor = Color(0xFFE5E5EA),
+                                activeTickColor = Color.Transparent,
+                                inactiveTickColor = Color.Transparent,
+                            ),
+                        )
                     }
                 }
             }

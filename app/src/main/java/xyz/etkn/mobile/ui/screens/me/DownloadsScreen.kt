@@ -47,6 +47,7 @@ import xyz.etkn.mobile.ui.components.glassBarClearance
 import xyz.etkn.mobile.ui.components.glassSource
 import xyz.etkn.mobile.ui.nav.LocalBottomInset
 import xyz.etkn.mobile.ui.nav.LocalNav
+import androidx.compose.ui.graphics.Color
 
 /** This account's downloads: progress while running, tap a finished one to play it offline. */
 @Composable
@@ -128,7 +129,17 @@ private fun DownloadRow(entry: DownloadEntry, progress: DownloadProgress?, onPla
                 color = if (progress?.status == DownloadProgress.Status.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (progress?.status == DownloadProgress.Status.Running) {
-                LinearProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp), drawStopIndicator = {})
+                /**
+                 * 2026-11-29（#255）：进度条也统一成 iOS 蓝 + 浅灰轨道，
+                 * 和设置页滑块、日志导出用的是同一套色。
+                 */
+                LinearProgressIndicator(
+                    progress = { progress.fraction },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    color = Color(0xFF007AFF),
+                    trackColor = Color(0xFFE5E5EA),
+                    drawStopIndicator = {},
+                )
             }
         }
         IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, "删除", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
