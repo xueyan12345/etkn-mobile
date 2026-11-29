@@ -307,16 +307,42 @@ internal fun Dock(
                      * 选中/未选中字重一致（只变色不改粗细）——
                      * 原来是 labelMedium + SemiBold，字重会跳，视觉上"抖"。
                      */
+                    /**
+                     * 2026-11-29（#292）**图标放大、改实心、和文字贴紧**。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「图标我要换一换，你参考人家那个，给我换个饱满点的，
+                     *   然后图标和字的间距要缩短，咱们那个间距太大了」
+                     * ```
+                     *
+                     * 参考图量出来的规格：
+                     * ```
+                     * 图标 52~56px（约 Dock 高 30%）→ 我们 25dp 明显偏小
+                     * 图标高 ≈ 文字的 1.8~2 倍
+                     * 图标-文字间距只有 8~10px，几乎贴在一起
+                     * 图标是实心填充风格，不是纯描边
+                     * ```
+                     *
+                     * 现在：
+                     * ```
+                     * 图标 25 → 32dp（+28%）
+                     * 一律用 selectedIcon（Rounded 实心版），未选中也用 ——
+                     *   参考图未选中项同样是实心的，没有「选中实心/未选中描边」的切换
+                     * 间距 Spacer 2dp → 0dp（Row 内靠 Arrangement 撑，视觉贴紧）
+                     * 文字 12 → 13sp
+                     * ```
+                     */
                     Icon(
-                        if (active) tab.selectedIcon else tab.icon, null,
+                        // 参考图未选中也是实心图标，所以统一用 selectedIcon
+                        tab.selectedIcon, null,
                         tint = tint,
-                        modifier = Modifier.size(25.dp),
+                        modifier = Modifier.size(32.dp),
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(1.dp))
                     Text(
                         tab.label, color = tint, maxLines = 1,
-                        // 视频里文字高度约图标的 55%；25dp 图标 → 约 12sp
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }

@@ -1418,14 +1418,21 @@ private fun ActionRow(
             // 继续播放 | 从头播放 | ⋮
             if (resumable) {
                 Box(Modifier.padding(start = 8.dp)) {
-                    FilledTonalButton(
-                        onClick = { play(resume = false) },
-                        modifier = Modifier.height(SmallAction),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    /**
+                     * 2026-11-29（#302）：Material `FilledTonalButton` → iOS 浅灰胶囊按钮。
+                     * 用户报「影视详情/剧集页还是老安卓」。
+                     */
+                    Row(
+                        Modifier.height(SmallAction)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                            .background(Color(0xFFE3E3E8))
+                            .clickable { play(resume = false) }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.Replay, null, Modifier.size(17.dp))
+                        Icon(Icons.Rounded.Replay, null, Modifier.size(17.dp), tint = Color(0xFF000000))
                         Spacer(Modifier.width(5.dp))
-                        Text("从头播放", style = MaterialTheme.typography.labelMedium)
+                        Text("从头播放", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF000000))
                     }
                 }
             }

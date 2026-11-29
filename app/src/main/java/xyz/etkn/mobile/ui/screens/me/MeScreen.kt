@@ -148,7 +148,8 @@ fun MeScreen() {
          */
         item {
             SearchEntry(
-                Modifier.padding(horizontal = Etkn.space.screen, vertical = 12.dp),
+                // #297：下方 12 → 8dp，配合首组 first=true，收藏标题上方更匀称
+                Modifier.padding(horizontal = Etkn.space.screen, top = 12.dp, bottom = 8.dp),
                 onClick = { showSearch = true },
             )
         }
@@ -171,8 +172,19 @@ fun MeScreen() {
          *   账号   —— 退出登录
          */
         item {
-            Column(Modifier.padding(top = 4.dp)) {
-                IosGroupTitle("收藏")
+            /**
+             * #297：搜索框下方到「收藏」标题的间距收紧。
+             *
+             * 用户原话：「这个收藏上面的空白好像也有点太大了，
+             *            跟下面的设置距离相比，好像偏大」
+             *
+             * 原来：搜索框 vertical 12dp + 本组 top 4dp + 标题 top 18dp = 34dp，
+             * 而「设置」组上方只有 18dp。
+             * 现在：标题按首组算（top 8dp），Column 的 4dp 去掉 → 合计约 20dp，
+             * 与组间 18dp 基本一致。
+             */
+            Column(Modifier.padding(top = 0.dp)) {
+                IosGroupTitle("收藏", first = true)
                 IosGroup {
                     Entry(Icons.Rounded.Favorite, "我的收藏") { nav.to(FavoritesRoute) }
                     Entry(Icons.Rounded.Download, "下载") { nav.to(DownloadsRoute) }

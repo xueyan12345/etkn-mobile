@@ -61,6 +61,12 @@ import xyz.etkn.mobile.ui.components.PillGap
 import xyz.etkn.mobile.ui.components.PillToggle
 import xyz.etkn.mobile.ui.components.EtknLoading
 import xyz.etkn.mobile.ui.components.IosSlider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /** [department] = TMDb department a typed name is matched in (people pickers only). */
 private enum class Picker(val title: String, val department: String = "") {
@@ -141,12 +147,35 @@ internal fun FilterSheet(
                 Modifier.fillMaxWidth().clickable { draft = draft.copy(hideInLibrary = !draft.hideInLibrary) }.padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("隐藏已入库", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text("隐藏已入库", fontSize = 17.sp, color = Color(0xFF000000), modifier = Modifier.weight(1f))
                 Switch(checked = draft.hideInLibrary, onCheckedChange = { draft = draft.copy(hideInLibrary = it) })
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = { draft = DiscoverFilter(query = initial.query) }, modifier = Modifier.weight(1f)) { Text("重置") }
-                Button(onClick = { onApply(draft) }, modifier = Modifier.weight(1f)) { Text("应用") }
+            /**
+             * #300：`OutlinedButton` 描边 + `Button` 填色 → iOS 一对按钮。
+             * 重置 = 灰底浅色块（次要），应用 = 蓝底白字（主要）。
+             */
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier.weight(1f).height(46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFE3E3E8))
+                        .clickable { draft = DiscoverFilter(query = initial.query) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("重置", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color(0xFF000000))
+                }
+                Box(
+                    Modifier.weight(1f).height(46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF007AFF))
+                        .clickable { onApply(draft) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("应用", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                }
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -167,8 +196,19 @@ private fun labels(options: List<DiscoverOption>, values: Set<String>): List<Str
 
 @Composable
 private fun FilterGroup(title: String, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+    /**
+     * 2026-11-29（#300）：分组标题改 iOS 灰字。
+     * 原来 `titleSmall` + `colorScheme.primary` 是主题色的 Material 小标题，
+     * 用户报「筛选界面现在还是老安卓风」。
+     */
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xFF8A8A8E),
+            modifier = Modifier.weight(1f),
+        )
         if (trailing != null) Row(horizontalArrangement = Arrangement.spacedBy(PillGap)) { trailing() }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(PillGap), verticalArrangement = Arrangement.spacedBy(PillGap)) { content() }
@@ -181,16 +221,21 @@ private fun PickerRow(title: String, chosen: List<String>, onClick: () -> Unit) 
         Modifier.fillMaxWidth().clip(Corner.card).clickable(onClick = onClick).padding(vertical = 12.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(72.dp))
+        // #300：Material 排版 → iOS 值行（左标题 17sp 黑、右值 17sp 灰/蓝、尾部灰箭头）
+        Text(title, fontSize = 17.sp, color = Color(0xFF000000), modifier = Modifier.width(80.dp))
         Text(
             chosen.joinToString("、").ifEmpty { "不限" },
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (chosen.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+            fontSize = 17.sp,
+            color = if (chosen.isEmpty()) Color(0xFF8A8A8E) else Color(0xFF007AFF),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
+            tint = Color(0xFFC7C7CC),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

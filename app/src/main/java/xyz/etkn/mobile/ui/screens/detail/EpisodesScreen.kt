@@ -168,14 +168,30 @@ private fun EpisodesContent(route: EpisodesRoute) {
             item(key = "play") {
                 val first = state.items.firstOrNull()
                 Box(Modifier.padding(horizontal = Etkn.space.screen).padding(top = 12.dp, bottom = 8.dp)) {
-                    FilledTonalButton(
-                        onClick = { first?.let { nav.play(it, resume = true) } },
-                        enabled = first != null,
-                        modifier = Modifier.fillMaxWidth(),
+                    /**
+                     * 2026-11-29（#302）：Material 填色按钮 → iOS 主按钮（蓝底白字、10dp 圆角、46dp 高）。
+                     */
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .height(46.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                            .background(
+                                if (first != null) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+                            )
+                            .clickable(enabled = first != null) {
+                                first?.let { nav.play(it, resume = true) }
+                            },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
+                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp), tint = Color.White)
                         Spacer(Modifier.width(6.dp))
-                        Text("播放${state.items.firstOrNull()?.episodeLabel ?: ""}")
+                        Text(
+                            "播放${state.items.firstOrNull()?.episodeLabel ?: ""}",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
                     }
                 }
             }
@@ -203,7 +219,15 @@ private fun EpisodesContent(route: EpisodesRoute) {
                 state.loading -> item(key = "loading") { InlineLoading() }
                 state.error != null -> item(key = "error") {
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        FilledTonalButton(onClick = vm.episodes::retry) { Text("剧集加载失败，重试") }
+                        Row(
+                            Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                .background(Color(0xFFE3E3E8))
+                                .clickable { vm.episodes.retry() }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("剧集加载失败，重试", fontSize = 15.sp, color = Color(0xFF000000))
+                        }
                     }
                 }
             }

@@ -110,7 +110,7 @@ internal fun AboutSettings(
      * 诊断      保存播放日志（开关，从弹窗里提出来）/ 播放器日志（垫底）
      * ```
      */
-    IosGroupTitle("版本")
+    IosGroupTitle("版本", first = true)
     IosGroup {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp)

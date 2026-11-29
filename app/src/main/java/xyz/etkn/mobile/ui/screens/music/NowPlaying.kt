@@ -116,6 +116,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 
 /** Polls the shared player position at [intervalMs] while composed. */
 @Composable
@@ -231,16 +232,42 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
          * · 1dp 细边 #E5E5EA
          * · 左右留 12dp、下面留 8dp（不和 Dock 黏在一起）
          */
+        /**
+         * 2026-11-29（#293）**液体玻璃 + 压到 Dock 同高**。
+         *
+         * 用户原话：
+         * ```
+         * 「这个歌的小控制栏我想给他高度再减少点，跟 dock 栏一样高」
+         * 「也想做成 dock 栏一样的液体效果」
+         * ```
+         *
+         * ## 原来
+         * ```
+         * 实底 #F7F7F9 + 1dp 描边 → 一块实心浅灰卡
+         * 总高 ≈ 4+8+56+6+4 = 78dp（比 Dock 的 68dp 高 10dp）
+         * ```
+         *
+         * ## 现在
+         * ```
+         * .glass() 液体玻璃（带模糊，和 Dock 同一套材质与 tint）
+         * 歌词区 56 → 44dp（两行）
+         * Row 上下 8/6 → 6/4
+         * 总高 ≈ 4+6+48+4+4 = 66dp，与 Dock 的 68dp 对齐
+         * 封面仍 48dp（用户要求其他元素不缩小）
+         * ```
+         */
         Column(
             modifier.fillMaxWidth()
                 .padding(vertical = 4.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFFF7F7F9))
-                .border(1.dp, Color(0xFFE5E5EA), RoundedCornerShape(22.dp))
+                .glass(
+                    RoundedCornerShape(22.dp),
+                    elevation = 6.dp,
+                    tint = Color(0x61FFFFFF),
+                )
                 .clickable(onClick = onOpen),
         ) {
             Row(
-                Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
+                Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 /**
@@ -296,7 +323,7 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                  *
                  * 没有歌词/没有歌时显示歌名+歌手（保证这条永远有内容，不会空成一条）。
                  */
-                Box(Modifier.weight(1f).height(56.dp).padding(horizontal = 10.dp)) {
+                Box(Modifier.weight(1f).height(44.dp).padding(horizontal = 10.dp)) {
                     /** 用户口径（#38）：把 remembered 也传进去，重启后仍能取歌词。 */
                     MiniLyrics(track, remembered, position)
                 }
@@ -448,16 +475,25 @@ private fun MiniLyrics(track: Item?, remembered: xyz.etkn.mobile.music.MusicMemo
         Modifier.fillMaxSize().graphicsLayer { alpha = 1f },
         verticalArrangement = Arrangement.Center,
     ) {
-        // 三行：当前行在中间，上下各一行；上下用低透明度形成渐隐
-        listOf(-1, 0, 1).forEach { offset ->
+        /**
+     * 2026-11-29（#293）**三行改两行**：只显示当前句 + 下一句待唱。
+     *
+     * 用户原话：「歌词三行变成两行，只显示当前唱的歌词和下一行待唱的歌词」
+     */
+        listOf(0, 1).forEach { offset ->
             val line: LyricLine? = lines.getOrNull(current + offset)
             Text(
                 text = line?.text ?: "",
                 style = if (offset == 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
                 color = base.copy(
+                    /**
+                     * #293：三行改两行后，下一句不该太淡 ——
+                     * 原来 0.32 是给"三行渐隐"用的，两行时读起来像没显示。
+                     * 提到 0.55：既能区分主次，又不至于看不见。
+                     */
                     alpha = when (offset) {
                         0 -> 1f
-                        else -> 0.32f   // 上下两行淡出
+                        else -> 0.55f
                     },
                 ),
                 maxLines = 1,
@@ -541,7 +577,43 @@ fun NowPlayingScreen() {
              *  · 歌名/歌手与封面之间的间距 14dp → 18dp
              *  · 歌词区是 weight(1f) 自适应，上面多占的部分自然从这里扣
              */
-            Spacer(Modifier.height(34.dp))
+            /**
+             * 2026-11-29（#303）**加返回按钮**。
+             *
+             * 用户原话：「这个界面还有没有可优化空间了？还是有点老」
+             * 并结合 skill 的既有结论：**顶部要留返回键** ——
+             * 只有系统手势返回时，用户会觉得「层级不明确、还是老」。
+             *
+             * 布局：一行 44dp，左返回箭头（iOS 蓝），中间留空，右侧预留。
+             * 原来那 34dp 的空白被这个按钮行替换掉，整体高度基本不变。
+             */
+            Row(
+                Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable { nav.back() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(11.dp, 18.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        drawPath(
+                            path = androidx.compose.ui.graphics.Path().apply {
+                                moveTo(w * 0.88f, h * 0.06f)
+                                lineTo(w * 0.10f, h * 0.5f)
+                                lineTo(w * 0.88f, h * 0.94f)
+                            },
+                            color = Color(0xFF007AFF),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 2.2.dp.toPx(),
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                            ),
+                        )
+                    }
+                }
+            }
             Box(Modifier.fillMaxWidth(0.58f).widthIn(max = 240.dp).aspectRatio(1f)) {
                 Artwork(
                     urls.music(track, 1080),
@@ -564,8 +636,9 @@ fun NowPlayingScreen() {
              */
             Text(
                 track.name,
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp),
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
+                color = Color(0xFF000000),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -573,8 +646,8 @@ fun NowPlayingScreen() {
             )
             Text(
                 listOfNotNull(track.artistLine.ifEmpty { null }, track.album).joinToString(" · "),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 15.sp,
+                color = Color(0xFF8A8A8E),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,

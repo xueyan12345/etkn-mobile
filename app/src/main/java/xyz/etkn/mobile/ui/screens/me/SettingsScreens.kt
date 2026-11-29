@@ -168,10 +168,15 @@ fun SettingsScreen(page: SettingsPage) {
              * **业务行（ChoiceRow/SwitchRow/CacheSettings…）一个都没动**，
              * 只是换外层容器。
              */
-            Column(Modifier.padding(top = 8.dp)) {
+            /**
+             * #296：外层 top 8dp → 0。
+             * 首组 `IosGroupTitle(first = true)` 自带 8dp，
+             * 两者叠加会让二级页顶部又空一截。
+             */
+            Column(Modifier.padding(top = 0.dp)) {
                 when (page) {
                     SettingsPage.Appearance -> {
-                        IosGroupTitle("主题")
+                        IosGroupTitle("主题", first = true)
                         IosGroup {
                         ChoiceRow("外观主题", ThemeMode.entries, settings.themeMode, { it.label }) { scope.launch { graph.settings.setTheme(it) } }
                         /**
@@ -266,7 +271,7 @@ fun SettingsScreen(page: SettingsPage) {
                         val heroNow = remember(mlSessionKey, settings.heroMode) {
                             HeroModePerAccount.read(mlContext, mlSessionKey, settings.heroMode)
                         }
-                        IosGroupTitle("首页")
+                        IosGroupTitle("首页", first = true)
                         IosGroup {
                         ChoiceRow("首页推荐", HeroMode.entries, heroNow, { it.label }) {
                             // 只写当前账号，绝不改全局默认值（沿用 11-23 的口径）
@@ -296,7 +301,7 @@ fun SettingsScreen(page: SettingsPage) {
                     }
                     SettingsPage.Playback -> {
                         // ── 卡 1：播放行为（内核/解码/倍速/连播）──
-                        IosGroupTitle("播放")
+                        IosGroupTitle("播放", first = true)
                         IosGroup {
                             ChoiceRow("播放内核", PlayerEngine.entries, settings.engine, { it.label }) { scope.launch { graph.settings.setEngine(it) } }
                             ChoiceRow("解码方式", DecoderPreference.entries, settings.decoder, { it.label }) { scope.launch { graph.settings.setDecoder(it) } }
@@ -313,7 +318,15 @@ fun SettingsScreen(page: SettingsPage) {
                              * 默认关闭（行车安全）。箭头音乐能显示就是因为开了它。
                              * 这里给同一个开关，默认开。
                              */
-                            SwitchRow("车载歌词", settings.carLyrics) { scope.launch { graph.settings.setCarLyrics(it) } }
+                            /**
+                             * 2026-11-29（#289）：**「车载歌词」开关已删除**。
+                             *
+                             * 用户原话：「车载歌词那个开关是不是可以去掉了？没啥用」
+                             *
+                             * 它原本只控制要不要写 `ucar.*` 私有键，而车机不读那些键。
+                             * 现在歌词改走标准 `artist` 字段（见 MusicConnection #290），
+                             * 始终生效，不需要开关。
+                             */
                         }
                         /**
                          * 用户口径（2026-11-29 #237）**「默认音轨 / 默认字幕」整块删掉**。

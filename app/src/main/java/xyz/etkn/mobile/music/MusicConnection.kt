@@ -120,8 +120,6 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             runCatching {
                 graph.settings.flow.collect { st ->
                     MusicCache.setLimit(st.musicCacheMb)
-                    // 2026-11-29（#246）：车载歌词开关缓存到本地，避免热路径去读 flow
-                    carLyricsEnabled = st.carLyrics
                 }
             }
         }
@@ -2045,7 +2043,6 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      * `refreshLyricMetadata()` 在进度回调里每秒都跑，不能在那里读
      * DataStore flow。init 里订阅一次，这里只存布尔。
      */
-    @Volatile private var carLyricsEnabled: Boolean = true
 
     /** 正在加载歌词的 itemId，防止同一个 id 重复发请求。 */
     private var lyricLoadingFor: String? = null
@@ -2289,10 +2286,18 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     ): android.os.Bundle {
         val out = android.os.Bundle()
         base.extras?.let { out.putAll(it) }
-        // 2026-11-29（#246）：设置里关掉「车载歌词」时完全不写歌词键（回到原行为）
-        if (!carLyricsEnabled) {
-            return out
-        }
+        /**
+         * 2026-11-29（#289）**去掉「车载歌词」开关**。
+         *
+         * 用户原话：「那说明我的设置里边有一个车载歌词那个开关是不是可以去掉了？没啥用」
+         *
+         * 确实没用 —— 它唯一的作用是决定要不要写 `ucar.media.metadata.*` 这几个键，
+         * 而日志已证明车机根本不读这些键（平台层 16 个键全都写进去了，
+         * 车机 CarLife 卡片依然不显示）。
+         *
+         * 现在歌词改走 `artist` 字段（见下面 setArtist），
+         * 这个开关再留着就是纯摆设，直接删掉、歌词始终推送。
+         */
         val whole = runCatching {
             lyricLines.joinToString("\n") { (ms, t) ->
                 val m = (ms / 60000).toInt()
@@ -2539,9 +2544,41 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * displayTitle 保留 —— 它是 MediaSession description 的规范字段，
              * 通知栏/系统媒体卡用它显示歌名，和歌词无关。
              */
+            /**
+             * 2026-11-29（#290）**车机歌词改走 `artist` 字段**。
+             *
+             * ## 用户实测的卡片结构（车内拍照确认）
+             *
+             * ```
+             * 第一行（大字）  不见长安      ← 歌名
+             * 第二行（小字）  河图          ← 歌手
+             * ```
+             * 两行都有内容，不是只有一行 —— 所以歌名和歌词**可以同时存在**，
+             * 不需要牺牲歌名。
+             *
+             * ## 为什么改 artist
+             *
+             * 用户原话：「按前者来」= 第一行留歌名，第二行歌手位置换成歌词。
+             *
+             * 之前写的三套私有键（ucar.media.metadata.LYRICS_WHOLE /
+             * music.media.extras.LYRIC / lyricInfo）在平台层 16 个键里全都在，
+             * 车机就是不读 —— CarLife 只认标准字段，不认这些私有扩展。
+             *
+             * `artist` 是标准字段，车机第二行显示的就是它。
+             * 每句歌词替换一次 artist，车机卡片第二行就会跟着滚动。
+             *
+             * ## 注意
+             *
+             * · `title` / `displayTitle` 保持歌名不变
+             * · 没歌词时 artist 保持原歌手（不为空，避免卡片空行）
+             * · 私有键仍然保留写入（不影响，万一别的车机读）
+             */
+            val lyricLine = text.trim()
             val newMeta = base.buildUpon()
                 .setDisplayTitle(songTitle)
                 .setTitle(songTitle)
+                // 第二行：优先显示当前歌词句，没有歌词就保留歌手
+                .setArtist(lyricLine.ifBlank { base.artist })
                 .setExtras(lyricExtras(base, text, lineIdx))
                 .build()
             p.replaceMediaItem(idx, old.buildUpon().setMediaMetadata(newMeta).build())

@@ -157,7 +157,27 @@ fun SearchScreen() {
             val onlineEmpty = discover == null
             when {
                 vm.current.isEmpty() && text.text.isEmpty() ->
-                    MessageState(scope.hint, icon = Icons.Rounded.Search)
+                    /**
+                     * 2026-11-29（#304）：空态不再重复搜索框的占位文字。
+                     *
+                     * 用户原话：「我的上面的搜索界面，感觉好像不是很好看」
+                     *
+                     * 原来同一句话在页面上出现三次：
+                     * ```
+                     * 顶部标题「搜索」
+                     * 搜索框占位「搜索电影、剧集」
+                     * 空态「搜索电影、剧集」   ← 完全重复，空态等于没起作用
+                     * ```
+                     * 现在空态改成有信息量的提示。
+                     */
+                    MessageState(
+                        when (scope) {
+                            SearchScope.Video -> "输入片名或剧名开始搜索"
+                            SearchScope.Music -> "输入歌名、专辑或歌手开始搜索"
+                            SearchScope.MusicVideo -> "输入 MV 名称开始搜索"
+                        },
+                        icon = Icons.Rounded.Search,
+                    )
                 paged.items.isEmpty() && paged.loading && onlineEmpty -> LoadingState()
                 libEmpty && onlineEmpty -> MessageState(scope.none)
                 scope == SearchScope.Video -> SearchResults(

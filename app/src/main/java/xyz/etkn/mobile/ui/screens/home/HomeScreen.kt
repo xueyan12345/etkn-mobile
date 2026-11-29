@@ -61,6 +61,7 @@ import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.LocalSettings
 import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.asPaddingValues
 
 @Composable
 fun HomeScreen() {
@@ -136,12 +137,36 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
      * 内容层被这个 padding 裁在下面，滚不上来。
      */
     Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
-        // 状态栏高度的实色遮罩（内容不会透上来）
-        Box(
-            Modifier.fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .background(IosSettingsBackground),
-        )
+        /**
+         * 2026-11-29（#294）**修：这个遮罩之前高度是 0，什么都没挡住**。
+         *
+         * 用户原话：
+         * ```
+         * 「这个首页顶部，它能滑到状态栏，手机信号那块，我想在上面加一个白色块，
+         *   不让它出去类似于音乐和探索界面的那个」
+         * ```
+         *
+         * ## 错在哪
+         *
+         * ```kotlin
+         * Box(Modifier.fillMaxWidth()
+         *     .windowInsetsPadding(WindowInsets.statusBars)   // ← 这是内边距，不是高度
+         *     .background(色))
+         * ```
+         * `windowInsetsPadding` 给**子内容**加 padding，Box 自身没有子内容时高度就是 0，
+         * 所以这条"遮罩"从头到尾一次都没挡住过任何东西。
+         *
+         * ## 正确写法
+         *
+         * 用 `height()` 显式撑到状态栏高度，再铺色：
+         * ```kotlin
+         * val statusH = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+         * Box(Modifier.fillMaxWidth().height(statusH).background(色))
+         * ```
+         * 内容层再单独往下推一个 statusH，两者配合才真正"挡 + 推"。
+         */
+        val statusH = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        Box(Modifier.fillMaxWidth().height(statusH).background(IosSettingsBackground))
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().glassSource(haze)) {
             if (hasHero) {
                 item(key = "hero", contentType = "hero") {
@@ -174,7 +199,8 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
             // （下面的「国产剧集」「华语电影」等分区标题保持可点带 >，不动）。
             // 长按封面 → 弹服务端功能菜单（生成封面/提取缩略图/扫描/刷新），非管理员自动不出菜单项。
             if (!hideLibraries) {
-            shelf("libraries", "媒体库", data.libraries, onMore = null, showChevron = false) { library ->
+            // #295：第一个区块去掉顶部 18dp，避免「媒体库」上方多一行空行
+            shelf("libraries", "媒体库", data.libraries, onMore = null, showChevron = false, topPadding = 0.dp) { library ->
                 val anchor = xyz.etkn.mobile.ui.actions.rememberPopupAnchor()
                 val actions = buildList {
                     if (canManage) {

@@ -266,7 +266,20 @@ fun GlassBackBar(
 
 /** Top padding that keeps scrolling content clear of a floating [GlassBackBar] at rest. */
 @Composable
-fun glassBarClearance(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+/**
+ * 二级页顶栏下方的避让高度。
+ *
+ * 2026-11-29（#296）：**68dp → 44dp**。
+ *
+ * 用户原话：「所有的设置界面的二级菜单里面，头顶是不是空白有点太大了，
+ *            统一一下，稍微缩小缩小，也别太缩小」
+ *
+ * `GlassBackBar` 自身只有 44dp 高（状态栏之外的那条返回栏），
+ * 而这里给 68dp，等于每页顶部都多垫了 24dp。
+ * 收到 44dp 后，7 个用它的页面（下载/收藏/设置/音乐搜索/音乐列表/人物/账号）
+ * 顶部留白一起变紧凑，且都与顶栏高度对齐。
+ */
+fun glassBarClearance(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 44.dp
 
 @Composable
 fun ArtworkBackButton(onBack: () -> Unit, modifier: Modifier = Modifier, onGlass: Boolean = false) =

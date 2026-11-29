@@ -53,15 +53,27 @@ internal val IOSText = Color(0xFF000000)
 private val IOSGreen = Color(0xFF34C759)
 private val IOSSwitchOff = Color(0xFFE9E9EB)
 
-/** 分组标题（卡片外，左缩进比卡片多 16dp）。 */
+/**
+ * 分组标题（卡片外，左缩进比卡片多 16dp）。
+ *
+ * @param first 是否是页面里的第一组。
+ *   2026-11-29（#296）：第一个分组不需要"和上一组隔开"的 18dp，
+ *   只留 8dp 呼吸空间。用户报「二级菜单头顶空白太大」与
+ *   「我的页收藏上面空白比设置的大」都是这个 18dp 在第一组上多垫出来的。
+ *   不直接改公共 top 值，否则组间距会一起变紧。
+ */
 @Composable
-internal fun IosGroupTitle(text: String, horizontal: Dp = Etkn.space.screen) {
+internal fun IosGroupTitle(
+    text: String,
+    horizontal: Dp = Etkn.space.screen,
+    first: Boolean = false,
+) {
     Text(
         text = text,
         fontSize = 13.sp,
         color = IOSLabel,
         modifier = Modifier.padding(horizontal = horizontal + 16.dp, vertical = 0.dp)
-            .padding(top = 18.dp, bottom = 7.dp),
+            .padding(top = if (first) 8.dp else 18.dp, bottom = 7.dp),
     )
 }
 
@@ -393,15 +405,29 @@ private fun IosChipColor(label: String): Color = when {
      * 对应 iOS 系统设置里那套图标色其实也不是满饱和 ——
      * 它在小白块上是偏沉稳的（如 #E8633E / #2FA25B / #9A6BD1）。
      */
-    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFE05A78)   // 粉（压暗）
-    label.contains("下载") -> Color(0xFF3AAE63)                              // 绿（压暗）
-    label.contains("外观") || label.contains("主题") -> Color(0xFF9B6BD1)   // 紫（压暗）
-    label.contains("播放") || label.contains("解码") -> Color(0xFF3B7FD4)   // 蓝（压暗）
-    label.contains("媒体库") -> Color(0xFFE08A3C)                            // 橙（压暗）
-    label.contains("弹幕") || label.contains("字幕") -> Color(0xFFDE5A52)   // 红（压暗）
-    label.contains("关于") || label.contains("更新") -> Color(0xFF3E9BC4)   // 青（压暗）
-    label.contains("账号") || label.contains("设备") -> Color(0xFF6A68C4)   // 靛（压暗）
-    label.contains("日志") || label.contains("诊断") -> Color(0xFFD4A72C)   // 黄（压暗，白字才看得清）
+    /**
+     * 2026-11-29（#291）**恢复成用户认可的那一版配色**。
+     *
+     * 用户原话：「我的那个图标颜色不好看，你还是给我恢复成，
+     *            我说半死不活（阴死阳活）那个版本吧」
+     *
+     * 三版配色走了一圈（记录在案，别再重算第四套）：
+     * ```
+     * ① 本版这组自调低饱和色  → 用户：「阴死阳活的」（这是他要恢复的）
+     * ② 苹果系统满饱和色      → 用户：「太亮了、太艳了、对比度太高」
+     * ③ 我压一档的中间值      → 用户：「还是不好看，恢复成①」
+     * ```
+     * 色值从 git 历史 49c4f1b 原样取回，不重新设计。
+     */
+    label.contains("收藏") || label.contains("喜欢") -> Color(0xFFE8506B)   // 红粉
+    label.contains("下载") || label.contains("缓存") -> Color(0xFF4BAE6E)   // 绿
+    label.contains("外观") || label.contains("主题") -> Color(0xFF7C6BD6)   // 紫
+    label.contains("播放") || label.contains("解码") -> Color(0xFF7C6BD6)   // 紫
+    label.contains("媒体库") -> Color(0xFF4B8DD6)                            // 蓝
+    label.contains("弹幕") || label.contains("字幕") -> Color(0xFF4BAE6E)   // 绿
+    label.contains("更新") || label.contains("关于") -> Color(0xFF8E8E93)   // 灰
+    label.contains("账号") || label.contains("设备") -> Color(0xFF4B8DD6)   // 蓝
+    label.contains("日志") -> Color(0xFFD98E4B)                              // 橙
     label.contains("搜索") -> Color(0xFF8E8E93)                              // 灰
     /**
      * 2026-11-29（#283）：**危险操作用红**。

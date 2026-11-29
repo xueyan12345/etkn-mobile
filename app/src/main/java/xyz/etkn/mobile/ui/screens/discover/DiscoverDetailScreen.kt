@@ -75,6 +75,8 @@ import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.Corner
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun DiscoverDetailScreen(route: DiscoverDetailRoute) {
@@ -101,36 +103,61 @@ fun DiscoverDetailScreen(route: DiscoverDetailRoute) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    /**
+                     * 2026-11-29（#301）**详情页按钮改成 iOS 语言**。
+                     *
+                     * 用户原话：「探索界面的影片点进去不好看，需要改，现在还是老安卓」
+                     *
+                     * 原来三个按钮都是 Material：`Button`（填色方块）+
+                     * `FilledTonalButton`（浅色填充带 ripple），
+                     * 圆角是 Material 的药丸形，和全 App 的 iOS 语言不搭。
+                     *
+                     * 现在统一用 [IosActionButton]：
+                     * ```
+                     * 主要操作  蓝底白字 17sp SemiBold / 10dp 圆角 / 40dp 高
+                     * 次要操作  浅灰底 #E3E3E8 黑字 / 同样圆角高度
+                     * ```
+                     * 每个按钮内部布局与原来完全一致（图标 + 间距 + 文字），
+                     * 只是换了外观。
+                     */
                     if (item.mediaItemId.isNotEmpty()) {
-                        Button(onClick = { nav.to(DetailRoute(item.mediaItemId)) }) {
-                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(ButtonDefaults.IconSize))
-                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                            Text("在片库观看")
-                        }
+                        IosActionButton(
+                            text = "在片库观看",
+                            icon = Icons.Rounded.PlayArrow,
+                            primary = true,
+                            onClick = { nav.to(DetailRoute(item.mediaItemId)) },
+                        )
                     }
                     if (item.kind == DiscoverKind.Movie) {
                         val subscribeLabel = if (item.status != null) "再次订阅" else "订阅"
                         val primary = item.mediaItemId.isEmpty()
-                        if (primary) {
-                            Button(onClick = { confirm = ConfirmSubscribe(null, false) }, enabled = !busy) { Text(subscribeLabel) }
-                        } else {
-                            FilledTonalButton(onClick = { confirm = ConfirmSubscribe(null, false) }, enabled = !busy) { Text(subscribeLabel) }
-                        }
+                        IosActionButton(
+                            text = subscribeLabel,
+                            primary = primary,
+                            enabled = !busy,
+                            onClick = { confirm = ConfirmSubscribe(null, false) },
+                        )
                     } else if (missing > 0) {
-                        Button(onClick = { confirm = ConfirmSubscribe(null, true) }, enabled = !busy) { Text("订阅缺失季") }
+                        IosActionButton(
+                            text = "订阅缺失季",
+                            primary = true,
+                            enabled = !busy,
+                            onClick = { confirm = ConfirmSubscribe(null, true) },
+                        )
                     }
-                    FilledTonalButton(onClick = { nav.to(CloudRoute(item.id, item.kind.wire, item.title)) }) {
-                        Icon(Icons.Rounded.CloudDownload, null, Modifier.size(ButtonDefaults.IconSize))
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text("云资源")
-                    }
+                    IosActionButton(
+                        text = "云资源",
+                        icon = Icons.Rounded.CloudDownload,
+                        primary = false,
+                        onClick = { nav.to(CloudRoute(item.id, item.kind.wire, item.title)) },
+                    )
                 }
             }
             if (item.tagline.isNotEmpty() || item.overview.isNotEmpty()) {
                 item(key = "overview") {
                     Column(Modifier.padding(horizontal = Etkn.space.screen, vertical = 4.dp)) {
                         if (item.tagline.isNotEmpty()) {
-                            Text(item.tagline, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(item.tagline, fontSize = 15.sp, color = Color(0xFF007AFF))
                             Spacer(Modifier.height(6.dp))
                         }
                         if (item.overview.isNotEmpty()) ExpandableText(item.overview)
@@ -225,13 +252,13 @@ private fun DiscoverHeader(item: DiscoverItem) {
         )
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
             item.status?.let { StatusPill(it, Modifier.padding(bottom = 6.dp)) }
-            Text(item.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(item.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFF000000), maxLines = 3, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(
                 item.year.ifEmpty { null },
                 item.kind.label,
                 formatRating(item.vote)?.let { "★ $it" },
             ).joinToString("  ·  ")
-            Text(meta, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            Text(meta, fontSize = 13.sp, color = Color(0xFF8A8A8E), modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -241,7 +268,8 @@ internal fun ExpandableText(text: String) {
     var expanded by remember { mutableStateOf(false) }
     Text(
         text,
-        style = MaterialTheme.typography.bodyMedium,
+        fontSize = 15.sp,
+        color = Color(0xFF3C3C43),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = if (expanded) Int.MAX_VALUE else 4,
         overflow = TextOverflow.Ellipsis,
@@ -264,11 +292,11 @@ private fun SeasonRow(season: DiscoverSeason, busy: Boolean, onSubscribe: () -> 
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 if (season.number == 0) "特别篇" else "第 ${season.number} 季" + if (season.name.isNotEmpty()) " · ${season.name}" else "",
-                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color(0xFF000000), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 "${season.episodes} 集 · ${season.airDate.ifEmpty { "日期待定" }}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp, color = Color(0xFF8A8A8E),
             )
             season.status?.let { StatusPill(it, Modifier.padding(top = 4.dp)) }
         }
@@ -309,5 +337,54 @@ private fun CastAvatar(name: String, role: String, profilePath: String, onClick:
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
         }
+    }
+}
+
+
+/**
+ * iOS 风格的操作按钮（2026-11-29，#301）。
+ *
+ * 详情页「在片库观看 / 订阅 / 云资源」这类操作用它，
+ * 替代 Material 的 `Button`（填色方块）与 `FilledTonalButton`（浅色填充）。
+ *
+ * ```
+ * primary = true   蓝底 #007AFF + 白字 17sp SemiBold
+ * primary = false  浅灰底 #E3E3E8 + 黑字 17sp Medium
+ * 两者都是 10dp 圆角、40dp 高、图标 18dp
+ * ```
+ */
+@Composable
+private fun IosActionButton(
+    text: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    enabled: Boolean = true,
+) {
+    val bg = when {
+        !enabled -> Color(0xFFC7C7CC)
+        primary -> Color(0xFF007AFF)
+        else -> Color(0xFFE3E3E8)
+    }
+    val fg = if (primary && enabled) Color.White else Color(0xFF000000)
+    Row(
+        Modifier.height(40.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, Modifier.size(18.dp), tint = fg)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text,
+            fontSize = 17.sp,
+            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
     }
 }

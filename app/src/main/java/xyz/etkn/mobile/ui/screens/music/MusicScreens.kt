@@ -337,20 +337,84 @@ private fun Playlists(parentId: String) {
         is Load.Failed -> ErrorState(s.message, vm::load)
         is Load.Ready -> LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
             item {
-                FilledTonalButton(onClick = { creating = true }, modifier = Modifier.padding(horizontal = Etkn.space.screen, vertical = 8.dp)) {
-                    Icon(Icons.Rounded.Add, null)
+                /**
+                 * 2026-11-29（#299）：Material `FilledTonalButton` → iOS 文字按钮。
+                 * 用户报「歌曲歌手歌单这三个页面还是老安卓风」。
+                 */
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = Etkn.space.screen, vertical = 10.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF007AFF).copy(alpha = 0.10f))
+                        .clickable { creating = true }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Rounded.Add, null,
+                        tint = Color(0xFF007AFF),
+                        modifier = Modifier.size(20.dp),
+                    )
                     Spacer(Modifier.width(8.dp))
-                    Text("新建歌单")
+                    Text(
+                        "新建歌单",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF007AFF),
+                    )
                 }
             }
             items(s.value, key = { it.key }) { list ->
-                ListItem(
-                    onClick = { nav.to(MusicListRoute(parentId, "playlists", list.key, list.name)) },
-                    supportingContent = { Text("${list.count} 首") },
-                    leadingContent = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null) },
-                    trailingContent = { IconButton(onClick = { deleting = list }) { Icon(Icons.Rounded.Delete, "删除歌单") } },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                ) { Text(list.name) }
+                /**
+                 * 2026-11-29（#299）：Material `ListItem` → iOS 列表行。
+                 *
+                 * 规格同歌曲行：主标题 16sp Medium、副行 13sp #8A8A8E、
+                 * 前导图标灰色、尾部删除灰色、行内边距 8dp、无涟漪。
+                 */
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable { nav.to(MusicListRoute(parentId, "playlists", list.key, list.name)) }
+                        .padding(horizontal = Etkn.space.screen, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(44.dp).clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFFE3E3E8)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.QueueMusic, null,
+                            tint = Color(0xFF8A8A8E),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(
+                            list.name,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF000000),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${list.count} 首",
+                            fontSize = 13.sp,
+                            color = Color(0xFF8A8A8E),
+                        )
+                    }
+                    Box(
+                        Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
+                            .clickable { deleting = list },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Delete, "删除歌单",
+                            tint = Color(0xFF8A8A8E),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -359,7 +423,30 @@ private fun Playlists(parentId: String) {
         GlassDialog(
             onDismissRequest = { creating = false },
             title = { Text("新建歌单") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, singleLine = true, label = { Text("名称") }) },
+            text = {
+                // #299：Material 描边输入框 → iOS 实色底无描边
+                Box(
+                    Modifier.fillMaxWidth().height(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFE3E3E8))
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (name.isEmpty()) {
+                        Text("名称", fontSize = 16.sp, color = Color(0xFF8A8A8E))
+                    }
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = name,
+                        onValueChange = { name = it.take(80) },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            fontSize = 16.sp, color = Color(0xFF000000),
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF007AFF)),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
             confirmButton = { TextButton(onClick = { vm.create(name); creating = false }, enabled = name.isNotBlank()) { Text("创建") } },
             dismissButton = { TextButton(onClick = { creating = false }) { Text("取消") } },
         )

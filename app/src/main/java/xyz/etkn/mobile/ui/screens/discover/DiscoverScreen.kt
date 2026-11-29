@@ -286,7 +286,8 @@ private fun DiscoverTopBar(
         modifier.fillMaxWidth()
             .background(IosSettingsBackground)
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = Etkn.space.screen, vertical = 6.dp),
+            // #298：与音乐页顶栏统一（原来这里是 6dp，音乐页是 8dp，高度差 4dp）
+            .padding(horizontal = Etkn.space.screen, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

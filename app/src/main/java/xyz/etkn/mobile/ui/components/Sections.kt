@@ -106,10 +106,16 @@ fun Shelf(
      * 其它 shelf 不传（null）→ 行为完全不变，用户手动滚到哪就停在哪。
      */
     resetKey: Any? = null,
+    /**
+     * 顶部间距。模块之间统一 18dp；**首页第一个「媒体库」传 0**。
+     *
+     * 2026-11-29（#295）：用户说「首页媒体库那仨字上面好像有一行空行，可以稍微往上提一提」。
+     * 原因是这个 18dp 是给"模块之间"的，第一个区块照吃就多出一行空白。
+     */
+    topPadding: androidx.compose.ui.unit.Dp = 18.dp,
     itemContent: @Composable (Item) -> Unit,
 ) {
-    // 用户口径（2026-11-23）：模块之间的竖向间距 18dp，紧凑（参考图那密度）。
-    Column(modifier.fillMaxWidth().padding(top = 18.dp)) {
+    Column(modifier.fillMaxWidth().padding(top = topPadding)) {
         SectionHeader(title, onMore = onMore, showChevron = showChevron)
         val listState = rememberLazyListState()
         if (resetKey != null) {
@@ -138,10 +144,12 @@ fun LazyListScope.shelf(
     showChevron: Boolean = true,
     /** 见 [Shelf]：非空时数据一变就滚回最左端。 */
     resetKey: Any? = null,
+    /** 见 [Shelf]：第一个区块传 0 可去掉顶部多出的空行。 */
+    topPadding: androidx.compose.ui.unit.Dp = 18.dp,
     itemContent: @Composable (Item) -> Unit,
 ) {
     if (items.isEmpty()) return
     item(key = key, contentType = "shelf") {
-        Shelf(title, items, onMore = onMore, showChevron = showChevron, resetKey = resetKey, itemContent = itemContent)
+        Shelf(title, items, onMore = onMore, showChevron = showChevron, resetKey = resetKey, topPadding = topPadding, itemContent = itemContent)
     }
 }
