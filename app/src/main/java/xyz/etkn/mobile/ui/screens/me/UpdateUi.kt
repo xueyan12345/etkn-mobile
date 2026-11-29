@@ -331,47 +331,94 @@ private fun UpdatePanel(state: UpdateState) {
                 scope.launch { graph.settings.setUpdateSource(UpdateSource.Proxy) }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        /**
+         * 2026-11-29（#278）**更新下载区块改成 iOS 语言**。
+         *
+         * 用户原话：「这个下载界面也是安卓风吧」（圈出下载进度那块）
+         *
+         * ## 原来是纯 Material 三件套
+         *
+         * ```
+         * Button { }                        ← 填色方块按钮，全宽
+         * OutlinedButton { }                ← 描边按钮"取消"
+         * LinearWavyProgressIndicator       ← Material 3 的波浪动画进度条（最典型的安卓味）
+         * bodyMedium / bodySmall            ← Material 排版
+         * ```
+         *
+         * ## 现在（iOS App Store 里「正在下载」的样子）
+         *
+         * ```
+         * 进度条    4dp 圆角细条，#007AFF 实色 / #E5E5EA 底，无波浪
+         * 主信息    15sp 黑字「456 KB / 21.5 MB」
+         * 副信息    13sp 灰字「241 KB/s · 加速源」
+         * 取消      iOS 纯文字按钮（蓝 15sp），不是描边方框
+         * 开始下载  iOS 填色主按钮（系统蓝底白字、10dp 圆角、44dp 高）
+         * 安装      同上
+         * ```
+         */
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             when (val download = state.download) {
-                DownloadState.Idle -> Button(onClick = start, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.Download, null, Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                    Text("下载更新")
-                }
+                DownloadState.Idle -> IosPrimaryButton("下载更新") { start() }
                 is DownloadState.Running -> {
                     val fraction = if (download.total > 0) download.done.toFloat() / download.total else 0f
-                    if (download.total > 0) {
-                        LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                    } else {
-                        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    // 细进度条：4dp 圆角，蓝条 / 浅灰轨，符合 iOS 观感
+                    Box(
+                        Modifier.fillMaxWidth().height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFFE5E5EA)),
+                    ) {
+                        if (download.total > 0) {
+                            Box(
+                                Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f))
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color(0xFF007AFF)),
+                            )
+                        }
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                formatBytes(download.done) + if (download.total > 0) " / ${formatBytes(download.total)}" else "",
-                                style = MaterialTheme.typography.bodyMedium,
+                                formatBytes(download.done) +
+                                    if (download.total > 0) " / ${formatBytes(download.total)}" else "",
+                                fontSize = 15.sp,
+                                color = Color(0xFF000000),
                             )
                             Text(
                                 "${formatBytes(download.bytesPerSecond)}/s · ${download.source.label}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                color = Color(0xFF8A8A8E),
                             )
                         }
-                        OutlinedButton(onClick = graph.updates::cancel) { Text("取消") }
+                        // iOS 文字按钮，不是描边方框
+                        Text(
+                            "取消",
+                            fontSize = 15.sp,
+                            color = Color(0xFF007AFF),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { graph.updates.cancel() }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
                     }
                 }
                 DownloadState.Verifying -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    EtknLoading(Modifier.size(32.dp), size = 6.dp)
-                    Text("正在校验安装包…", modifier = Modifier.padding(start = 12.dp))
+                    EtknLoading(Modifier.size(28.dp), size = 6.dp)
+                    Text(
+                        "正在校验安装包…",
+                        fontSize = 15.sp,
+                        color = Color(0xFF8A8A8E),
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
                 }
                 is DownloadState.Done -> {
-                    Text("已保存到 下载/${download.name}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = { graph.updates.install(context) }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Rounded.InstallMobile, null, Modifier.size(ButtonDefaults.IconSize))
-                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                        Text("安装")
-                    }
+                    Text(
+                        "已保存到 下载/${download.name}",
+                        fontSize = 15.sp,
+                        color = Color(0xFF000000),
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                    IosPrimaryButton("安装") { graph.updates.install(context) }
                 }
                 is DownloadState.Failed -> {
                     Text(download.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -388,5 +435,33 @@ private fun UpdatePanel(state: UpdateState) {
                 )
             }
         }
+    }
+}
+
+
+/**
+ * iOS 填色主按钮（2026-11-29，#278）。
+ *
+ * 系统蓝底 + 白字 17sp SemiBold + 10dp 圆角 + 44dp 高。
+ * 用于「下载更新」「安装」这类主操作。
+ * 和 Material `Button` 的区别：没有 elevation、没有 ripple 扩散、
+ * 圆角是连续的 10dp 而不是 Material 默认的 20dp 药丸。
+ */
+@Composable
+private fun IosPrimaryButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF007AFF))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+        )
     }
 }
