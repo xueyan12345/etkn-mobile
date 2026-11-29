@@ -65,12 +65,34 @@ fun Artwork(
      * ```
      * 这样没图的时候是一块"有质感的浅色区"，不是一块灰。
      */
+    /**
+     * 2026-11-29（#277）**透明底不画渐变**。
+     *
+     * 用户报「视频播放界面左上角艺术字怎么有个阴影」。
+     *
+     * 查下来：那个位置的剧名是服务端的书法艺术字 logo，
+     * 调用时显式传了 `background = Color.Transparent`（要贴在画面上），
+     * 而这个占位函数无条件铺一层竖向渐变 ——
+     * 虽然 `Transparent.copy(alpha=0.55f)` 算下来还是 alpha 0、
+     * 肉眼不可见，但这个写法本身不严谨：
+     * 一旦有人传半透明色，就会在没有图的时候多出一层色块。
+     *
+     * 现在显式判断：**背景全透明就不铺任何底色**，保持纯透明。
+     * （真正的阴影来自 logo 图片素材本身，不是代码叠加的。）
+     */
+    val hasBackground = background.alpha > 0f
     val softBg = background.copy(alpha = 0.55f)
     Box(
-        modifier.background(
-            Brush.verticalGradient(
-                listOf(softBg, softBg.copy(alpha = 0.35f)),
-            ),
+        modifier.then(
+            if (hasBackground) {
+                Modifier.background(
+                    Brush.verticalGradient(
+                        listOf(softBg, softBg.copy(alpha = 0.35f)),
+                    ),
+                )
+            } else {
+                Modifier
+            },
         ),
         contentAlignment = Alignment.Center,
     ) {
