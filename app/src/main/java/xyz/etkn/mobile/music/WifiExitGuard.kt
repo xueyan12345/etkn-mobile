@@ -342,8 +342,38 @@ object WifiExitGuard {
             )
             return
         }
-        /** 二次确认：切到另一个 WiFi 时 onLost 也会触发，这里再读一次当前 SSID。 */
+        /**
+         * 用户口径（2026-11-29，#227）
+         *
+         * 用户原话：
+         * 「就是判断当前连的是不是选中的那个，如果不是就啥都不用操作，
+         *   如果是的话，WiFi切换或者断开就关闭app」
+         *
+         * ## 为什么要多这一层
+         *
+         * `armed` 是持久化的，可能出现这种残留：
+         * ```
+         * 昨天在家连着目标 WiFi     → armed = true
+         * 今天在公司连着公司 WiFi   → armed 还是 true，没人清
+         * 公司 WiFi 断了           → armed=true 且 SSID≠目标 → 误退出 ❌
+         * ```
+         *
+         * 所以断开这一刻，如果读到了**另一个具体的 SSID**，
+         * 说明本来就不在目标 WiFi 上 —— 按用户要求「啥都不用操作」，
+         * 清掉 armed 并返回。
+         *
+         * 注意 `now == null`（真断网/移动数据）说明不了「在别处」：
+         * 那时保留 armed 继续往下走，才是「目标 WiFi 断了就退出」。
+         */
         val now = currentSsid(context)
+        if (now != null && now != s.wifiExitSsid) {
+            context.graph.settings.setWifiExitArmed(false)
+            android.util.Log.i(
+                "ETKN-WifiExit",
+                "当前在「$now」（非目标「${s.wifiExitSsid}」）→ 不管，清 armed 不退出",
+            )
+            return
+        }
         if (now != null && now == s.wifiExitSsid) {
             android.util.Log.i("ETKN-WifiExit", "onLost 但仍在「$now」，忽略")
             return
