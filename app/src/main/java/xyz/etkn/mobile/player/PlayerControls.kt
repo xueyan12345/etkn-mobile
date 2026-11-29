@@ -183,11 +183,56 @@ internal fun Controls(
      */
     val netSpeed = rememberNetSpeed()
     Box(Modifier.fillMaxSize()) {
-        // 上下渐变，保证文字/按钮在亮画面上也看得清
-        Box(Modifier.fillMaxWidth().height(200.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent))))
+        /**
+         * 2026-11-29（#279）**修「视频播放艺术字有个大黑框」**。
+         *
+         * 用户原话：「所有的视频播放艺术字都有个大黑框」
+         * （截图《醉梦》：左上角剧名背后一块和画面明显不同的深色矩形）
+         *
+         * ## 根因
+         *
+         * 不是 logo 图片的问题（查过：服务器返回的 logo 是 RGBA 透底，
+         * `Artwork` 传 `Color.Transparent` 时也不铺任何底色）。
+         *
+         * 是这一层**顶部遮罩**：
+         * ```kotlin
+         * Box(height(200.dp).background(
+         *     Brush.verticalGradient(listOf(Black.copy(alpha=0.72f), Transparent))
+         * ))
+         * ```
+         * 一条 200dp 高、从 72% 黑渐到透明的横带，本来是给白字垫底用的。
+         * 但《醉梦》这种本来就暗的画面，这层 72% 黑压上去以后，
+         * 左上角明显比周围更黑，**边界又是一条笔直的横线** ——
+         * 看起来就是艺术字背后贴了一块黑方块。
+         *
+         * ## 改法（对齐 iOS / 主流播放器）
+         *
+         * ```
+         * 高度 200 → 260dp（拉长让过渡更缓）
+         * 起始 alpha 0.72 → 0.45（淡一半多）
+         * 改成三段渐变：0.45 → 0.18 → 0（中间多一档，消除硬边）
+         * 底部遮罩 0.84 → 0.62，同样改成三段
+         * ```
+         * 白字在亮画面上依然看得清，但在暗画面上不再出现"黑方块"。
+         */
+        Box(
+            Modifier.fillMaxWidth().height(260.dp).background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.45f),
+                    0.45f to Color.Black.copy(alpha = 0.18f),
+                    1f to Color.Transparent,
+                ),
+            ),
+        )
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.58f)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f)))),
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.55f to Color.Black.copy(alpha = 0.28f),
+                        1f to Color.Black.copy(alpha = 0.62f),
+                    ),
+                ),
         )
 
         // ===== 用户口径（2026-11-23，照参考图重排）=====
