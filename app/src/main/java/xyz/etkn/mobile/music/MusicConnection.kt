@@ -2210,7 +2210,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             val ctrl = android.media.session.MediaController(ctx, token)
             // 建好立刻读一次；metadata 可能在会话就绪后才到，所以延后 300ms 再读一次
             ctrl.registerCallback(object : android.media.session.MediaController.Callback() {
-                override fun onMetadataChanged(metadata: android.media.session.MediaMetadata?) {
+                override fun onMetadataChanged(metadata: android.media.MediaMetadata?) {
                     dumpPlatformMetadata("onMetadataChanged", metadata)
                 }
             })
@@ -2223,7 +2223,6 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 runCatching {
                     dumpPlatformMetadata("延迟 300ms 回读", ctrl.metadata)
-                    ctrl.release()
                 }
             }, 300L)
         }.onFailure {
@@ -2237,7 +2236,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      * 这是判断「Media3 有没有把自定义 extras 透传下去」的唯一可靠证据。
      * 只打键名和长度，不打内容（避免日志爆炸）。
      */
-    private fun dumpPlatformMetadata(tag: String, md: android.media.session.MediaMetadata?) {
+    private fun dumpPlatformMetadata(tag: String, md: android.media.MediaMetadata?) {
         if (md == null) {
             android.util.Log.w("ETKN-CarLyric", "平台[$tag] metadata=null")
             return
