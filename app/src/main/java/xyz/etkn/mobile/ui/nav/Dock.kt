@@ -86,13 +86,66 @@ internal fun Dock(
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val pillShape = Corner.inPanel(6.dp)
+    val last = (tabs.size - 1).coerceAtLeast(0).toFloat()
+    val position = { (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, last) }
+    var held by remember { mutableStateOf(false) }
+    // 2026-11-29（#249）视频里的回弹很克制：1.03（上一版 1.06 太大）
+    val lift by animateFloatAsState(if (held) 1.03f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "dockLift")
     val frame = if (vertical) Modifier.width(Etkn.space.sideDock) else Modifier.fillMaxWidth().height(68.dp)
     BoxWithConstraints(modifier.then(frame).glass(Corner.panel, elevation = 14.dp).padding(6.dp)) {
         val slot: Dp = if (vertical) SIDE_SLOT else maxWidth / tabs.size.coerceAtLeast(1)
+        val slotPx = with(LocalDensity.current) { slot.toPx() }
         // 用户口径（2026-11-23）：禁止滑动底栏切换标签，只能点图标。
         // 之前 HorizontalPager 的 userScrollEnabled=false 只禁了页面本体，
         // 滑动底栏这条手势还在走 pager.dispatchRawDelta → 照样能换页。这里彻底去掉。
         val gestures = Modifier
+        /**
+         * 2026-11-29（#249）**恢复滑动胶囊，按参考视频规格**。
+         *
+         * #242 我把这块整个删了，理由写「iOS 标签栏没有色块」——
+         * 用户发来参考视频后确认：**参考 App 恰恰有，而且做得很讲究**。
+         * 原话：
+         * ```
+         * 「你就看底部的 Dock 栏就行，你看看他那个呼吸感看看他那个玻璃动画，
+         *   没切换之前就是黑色图标感觉特别好看，切过去之后变成了那种蓝色，
+         *   然后下边的字也挺大，咱们下边的字现在有点小」
+         * ```
+         *
+         * 视频里量到的规格：
+         * ```
+         * 未选中图标/文字   近黑 #1C1C1E（不是灰）
+         * 选中图标/文字     系统蓝 #007AFF
+         * 选中胶囊底        极淡中性灰（6% 黑），不是蓝色
+         * 胶囊行为          跟着选中项平滑滑动，有轻微拉伸回弹
+         * 文字              高度约为图标的 55%
+         * ```
+         * 上一版那块是 12% 黑（0x1F）—— 太重，看着发灰。
+         */
+        if (current != null) {
+            Box(
+                Modifier.graphicsLayer {
+                    val at = position()
+                    val stretch = sin(PI * abs(at - floor(at))).toFloat()
+                    val along = lift * (1f + 0.12f * stretch)
+                    val across = lift * (1f - 0.04f * stretch)
+                    transformOrigin = TransformOrigin.Center
+                    if (vertical) {
+                        translationY = slotPx * at
+                        scaleY = along
+                        scaleX = across
+                    } else {
+                        translationX = slotPx * at
+                        scaleX = along
+                        scaleY = across
+                    }
+                }
+                    .then(if (vertical) Modifier.size(Etkn.space.sideDock - 12.dp, slot) else Modifier.width(slot).fillMaxHeight())
+                    .padding(3.dp)
+                    // 6% 黑：视频里那颗胶囊比白底深一点点，极淡
+                    .background(Color(0x0F000000), pillShape),
+            )
+        }
+
         /**
          * 2026-11-29（#242）**删掉随页面滑动的选中胶囊**。
          *
@@ -122,8 +175,9 @@ internal fun Dock(
                  * systemBlue（#007AFF），未选中是 systemGray（#8E8E93）。
                  */
                 val tint by animateColorAsState(
+                    // 未选中是近黑不是灰 —— 视频里量到的、用户也说「黑色图标特别好看」
                     if (active) androidx.compose.ui.graphics.Color(0xFF007AFF)
-                    else androidx.compose.ui.graphics.Color(0xFF8E8E93),
+                    else androidx.compose.ui.graphics.Color(0xFF1C1C1E),
                     label = "dockTint",
                 )
                 // 用户口径（2026-11-22）：长按底栏「我的」弹快捷切号浮层（不跳页，就地切）。
@@ -194,8 +248,9 @@ internal fun Dock(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         tab.label, color = tint, maxLines = 1,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Normal,
+                        // 视频里文字高度约图标的 55%；25dp 图标 → 约 12sp
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }

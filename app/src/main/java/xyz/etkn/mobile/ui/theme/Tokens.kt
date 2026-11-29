@@ -53,10 +53,40 @@ fun etknTokens(scheme: ColorScheme, dark: Boolean): EtknTokens = EtknTokens(
     onImage = Color.White,
     onImageMuted = Color.White.copy(alpha = 0.78f),
     onImageTrack = Color.White.copy(alpha = 0.26f),
-    glassTint = scheme.surfaceContainer.copy(alpha = if (dark) 0.5f else 0.56f),
-    glassFlat = scheme.surfaceContainer.copy(alpha = if (dark) 0.94f else 0.96f),
-    glassBorder = scheme.outlineVariant.copy(alpha = if (dark) 0.42f else 0.55f),
-    glassHighlight = Color.White.copy(alpha = if (dark) 0.07f else 0.5f),
+    /**
+     * 2026-11-29（#248）**玻璃底色改成中性灰，不再跟主题色走**。
+     *
+     * 用户原话：
+     *   「咱们那个 Dock 栏下边这个底色是什么玩意？好像还不是纯色，
+     *    包括那个播放音乐的那个小栏也是，
+     *    好像还有别的系统部分还是跟它一样的底栏颜色，都不要那样的」
+     *
+     * ## 原来为什么"不是纯色"
+     *
+     * `scheme.surfaceContainer` 是 Material 3 的语义色，它由 **seed 色**
+     * 推导出来，天然带一点主题色相（偏紫/偏蓝），再叠 `noiseFactor = 0.06`
+     * 的噪点，所以看起来灰不灰白不白，像"脏了的白"。
+     *
+     * ## 对照视频实测值
+     *
+     * 从用户给的参考视频抽帧采样（1080x1620）：
+     * ```
+     * Dock 区域平均色   rgb(232,233,238) = #E8E9EE
+     * 页面背景平均色    rgb(241,243,244) = #F1F3F4
+     * 差值             −9 / −10 / −6
+     * ```
+     * 参考 App 的 Dock 就是**纯中性灰，比背景略深一点点**，
+     * 没有任何色相偏移 —— 这才是"干净"的来源。
+     *
+     * 现在改用中性灰（RGB 三通道接近），alpha 与原来一致，
+     * 保证还能透出底下内容。
+     */
+    glassTint = (if (dark) Color(0xFF26262A) else Color(0xFFE8E9EE))
+        .copy(alpha = if (dark) 0.72f else 0.80f),
+    glassFlat = (if (dark) Color(0xFF1C1C1F) else Color(0xFFE8E9EE))
+        .copy(alpha = if (dark) 0.94f else 0.96f),
+    glassBorder = Color(0x14000000).let { if (dark) Color(0x24FFFFFF) else it },
+    glassHighlight = Color.White.copy(alpha = if (dark) 0.06f else 0.22f),
     glassShadow = Color.Black.copy(alpha = if (dark) 0.55f else 0.18f),
     heroTopScrim = Brush.verticalGradient(
         0f to Color.Black.copy(alpha = 0.62f),

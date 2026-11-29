@@ -69,7 +69,10 @@ import androidx.compose.ui.graphics.Color
  *   只是把 Material 的 `FilledTonalButton` 换成 iOS 行的点击态。
  */
 @Composable
-internal fun AboutSettings(settings: Settings) {
+internal fun AboutSettings(
+    settings: Settings,
+    onOpenLogs: () -> Unit,
+) {
     val graph = LocalContext.current.graph
     val scope = rememberCoroutineScope()
     val state by graph.updates.state.collectAsStateWithLifecycle()
@@ -121,6 +124,22 @@ internal fun AboutSettings(settings: Settings) {
     IosGroupTitle("更新")
     IosGroup {
         SwitchRow("启动时自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
+    }
+
+    /**
+     * 2026-11-29（#251）**「播放器日志」从播放页挪到关于页**。
+     *
+     * 用户原话：「你把那个播放器的日志挪到关于的菜单里」
+     *
+     * 它本来就在「我的」页一级 → #236 我按用户要求挪进「播放」页，
+     * 现在再挪到「关于」—— 和版本号、检查更新放在一起，
+     * 都属于"这个 App 自己的信息"，比塞在播放设置里更合理。
+     *
+     * 点击行为完全不变：`onOpenLogs()` → 同一层 PlayerLogsScreen。
+     */
+    IosGroupTitle("诊断")
+    IosGroup {
+        IosValueRow("播放器日志", "导出") { onOpenLogs() }
     }
 
     if (state.release != null) {

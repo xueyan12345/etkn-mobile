@@ -89,6 +89,13 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.background
 import xyz.etkn.mobile.ui.components.EtknLoading
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.clip
 
 @Composable
 fun SearchScreen() {
@@ -208,26 +215,101 @@ fun SearchScreen() {
                 .padding(horizontal = Etkn.space.screen, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-        Box(Modifier.fillMaxWidth().glass(shape, elevation = 8.dp, state = haze)) {
-            SearchBarDefaults.InputField(
-                textFieldState = text,
-                searchBarState = barState,
-                onSearch = { keyboard?.hide() },
-                placeholder = { Text(scope.hint) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = {
-                    if (text.text.isNotEmpty()) {
-                        IconButton(onClick = { text.clearText(); focus.requestFocus() }) { Icon(Icons.Rounded.Close, "清除") }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused },
+        /**
+         * 2026-11-29（#250）**搜索页去安卓味**。
+         *
+         * 用户发截图说：「这个搜索界面一下就暴露了原来的老安卓风」。
+         *
+         * ## 三处安卓味
+         *
+         * ```
+         * ① SearchBarDefaults.InputField
+         *    Material 的搜索框：自带 28dp 大圆角、内部 56dp 高、
+         *    放大镜和占位文字的间距/配色都是 Material 规范
+         * ② PillToggle 三个药丸
+         *    用户之前就明确说过「我不想要那种大胶囊的椭圆按钮」「太丑」
+         *    这是第三次出现在界面上
+         * ③ 整块浮在毛玻璃上
+         *    外面套一层 glass() 再套 Material 组件，两层圆角都不一样
+         * ```
+         *
+         * ## iOS 的样子
+         *
+         * 搜索页顶部是：
+         * ```
+         * · 一个 10dp 圆角的浅灰搜索框（高 36dp，不是 56dp 大药丸）
+         * · 下面一排「分段控件」（UISegmentedControl）：
+         *   一个整体浅灰底槽，选中项是白色圆角块浮在上面
+         * · 没有第三个药丸、没有蓝色填充
+         * ```
+         * 这里按这个重做，并且**不再套 glass**（iOS 搜索页顶栏是纯色不透明）。
+         */
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFFE3E3E8))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Rounded.Search, "搜索",
+                tint = Color(0xFF8A8A8E),
+                modifier = Modifier.size(18.dp),
             )
+            Spacer(Modifier.width(7.dp))
+            BasicTextField(
+                state = text,
+                modifier = Modifier.weight(1f).focusRequester(focus).onFocusChanged { focused = it.isFocused },
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontSize = 17.sp,
+                    color = Color(0xFF000000),
+                ),
+                cursorBrush = SolidColor(Color(0xFF007AFF)),
+                decorationBox = { inner ->
+                    if (text.text.isEmpty()) {
+                        Text(scope.hint, fontSize = 17.sp, color = Color(0xFF8A8A8E))
+                    }
+                    inner()
+                },
+            )
+            if (text.text.isNotEmpty()) {
+                Icon(
+                    Icons.Rounded.Close, "清除",
+                    tint = Color(0xFF8A8A8E),
+                    modifier = Modifier.size(18.dp).clickable { text.clearText(); focus.requestFocus() },
+                )
+            }
         }
-        // Same glass pill of choices as 探索's type switch.
-        GlassPiece(haze, Corner.pill) {
-            Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(PillGap)) {
-                SearchScope.entries.forEach { option ->
-                    PillToggle(checked = option == scope, onClick = { vm.setScope(option) }) { Text(option.label) }
+        /**
+         * 分段控件（UISegmentedControl 形状）：
+         * 一条浅灰底槽 + 选中项白色圆角块。不是三个独立药丸。
+         */
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(9.dp))
+                .background(Color(0xFFE3E3E8))
+                .padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            SearchScope.entries.forEach { option ->
+                val sel = option == scope
+                Box(
+                    Modifier.weight(1f)
+                        .clip(RoundedCornerShape(7.dp))
+                        .then(
+                            if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp))
+                            else Modifier
+                        )
+                        .clickable { vm.setScope(option) }
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        option.label,
+                        fontSize = 13.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (sel) Color(0xFF000000) else Color(0xFF6B6B70),
+                    )
                 }
             }
         }

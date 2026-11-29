@@ -83,14 +83,29 @@ fun Modifier.glass(
     } else {
         m.hazeEffect(
             state = state,
+            /**
+             * 2026-11-29（#248）**底色改中性灰、噪点归零**。
+             *
+             * `backgroundColor = surface` 是纯白，透过模糊后被下面的内容
+             * 染成各种偏色；再叠 `noiseFactor = 0.06` 的随机噪点，
+             * 整体就是用户说的「不是纯色」的脏白感。
+             *
+             * 参考视频实测：Dock = #E8E9EE、页面 = #F1F3F4，
+             * 是干净的**中性灰**，没有任何噪点。
+             *
+             * 现在：
+             * · backgroundColor 用中性灰（和 glassFlat 同源）
+             * · noiseFactor = 0（去掉颗粒）
+             * · 顶部高光从 0.5 降到 0.22，只留一丝"玻璃边"的暗示
+             */
             style = HazeStyle(
-                backgroundColor = surface,
+                backgroundColor = tokens.glassFlat,
                 tints = listOf(
                     HazeTint(tint ?: tokens.glassTint),
-                    HazeTint(Brush.verticalGradient(0f to tokens.glassHighlight, 0.2f to Color.Transparent)),
+                    HazeTint(Brush.verticalGradient(0f to tokens.glassHighlight, 0.15f to Color.Transparent)),
                 ),
                 blurRadius = blur,
-                noiseFactor = 0.06f,
+                noiseFactor = 0f,
                 fallbackTint = HazeTint(tint ?: tokens.glassFlat),
             ),
         ) {

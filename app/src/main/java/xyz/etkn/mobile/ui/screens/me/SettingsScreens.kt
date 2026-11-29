@@ -301,22 +301,9 @@ fun SettingsScreen(page: SettingsPage) {
                         // ── 卡 4：WiFi 退出 ──
                         // 用户口径（2026-11-27 #74）：放最后
                         WifiExitSettings(settings)
-                        /**
-                         * 2026-11-29（#236）**「播放器日志」从「我的」页搬到这里**。
-                         *
-                         * 用户原话：「把那个播放日志移动到播放的里边」
-                         * 日志导出本来只收播放相关（ETKN-Play/ETKN-Music 等 tag），
-                         * 放在「播放」页比放在一级更合理。
-                         *
-                         * 点击行为完全不变：仍然是 `onOpenLogs()` → 同一层 PlayerLogsScreen。
-                         */
-                        IosGroupTitle("诊断")
-                        IosGroup {
-                            IosValueRow("播放器日志", "导出") { exportingLog = true }
-                        }
                     }
                     SettingsPage.Danmaku -> IosGroup { DanmakuControls(settings.danmaku) { scope.launch { graph.settings.setDanmaku(it) } } }
-                    SettingsPage.Update -> AboutSettings(settings)
+                    SettingsPage.Update -> AboutSettings(settings) { exportingLog = true }
                 }
             }
             Spacer(Modifier.height(LocalBottomInset.current + 16.dp))
