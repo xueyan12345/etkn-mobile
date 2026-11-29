@@ -461,7 +461,8 @@ class MusicService : MediaSessionService() {
                                     android.util.Log.i("ETKN-Cmd", "PLAY_PAUSE 冷启动：无记忆项，放行默认逻辑")
                                 }
                             }
-                            return true
+                            // 已自行处理，不必再交给 Media3
+                            return androidx.media3.session.SessionResult.RESULT_SUCCESS
                         }
                         // 已经准备好：完全走 Media3 默认（播放↔暂停），一行不改
                     }
