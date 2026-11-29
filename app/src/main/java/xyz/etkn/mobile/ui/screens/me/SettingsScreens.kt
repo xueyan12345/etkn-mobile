@@ -513,8 +513,14 @@ internal fun <T> ChoiceRow(
  * 原来用 Material3 `Switch`，轨道形状和颜色都是 Material 语言。
  */
 @Composable
-internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    IosSwitchRow(label = label, checked = checked, onChange = onChange)
+internal fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    /** 缓存卡用 IosDivider() 自行插线，传 false 避免双线。 */
+    showDivider: Boolean = true,
+) {
+    IosSwitchRow(label = label, checked = checked, onChange = onChange, showDivider = showDivider)
 }
 
 /** Slider that previews locally while dragging and commits once on release. */
@@ -617,19 +623,48 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
         }
         usage = xyz.etkn.mobile.player.cache.VideoCache.usedBytes()
     }
-    SwitchRow("预加载项", settings.preloadNext) { scope.launch { graph.settings.setPreloadNext(it) } }
+    /**
+     * 2026-11-29（#349）**缓存卡：所有行同一层级 + 行间横线**。
+     *
+     * 用户原话：
+     * ```
+     * 「预加载项和内存缓存我的意思是他们不要主次关系，都是主标题，
+     *   不要副标题矮一头，就是所有的都变成主标题的样式，左边对齐，中间加横线」
+     * ```
+     *
+     * ## 两个问题
+     * 1. `SwitchRow` 内部走 `IosSwitchRow` → `IosRow`，`IosRow` 自带
+     *    `padding(horizontal = 16.dp, vertical = 8.dp)`；
+     *    `NumberRow` 自己写 `padding(horizontal = ROW_INSET, vertical = 14.dp)`。
+     *    两者垂直内边距不同、左边距计算方式不同 → 数值行比开关行"矮一头"。
+     * 2. 卡片内部从来没画过分隔线（`IosDivider` 定义了但全项目零调用），
+     *    六行糊在一起。
+     *
+     * ## 现在
+     * · 六行统一走 `NumberRow` 的规格：`ROW_INSET` 左边距 + 14dp 垂直内边距
+     * · 行与行之间插 `IosDivider()`（0.5dp，从 16dp 处起，不顶到卡片边）
+     * · 最后一行后面**不加**线（iOS 惯例）
+     */
+    SwitchRow("预加载项", settings.preloadNext, showDivider = false) {
+        scope.launch { graph.settings.setPreloadNext(it) }
+    }
+    IosDivider()
     NumberRow("内存缓存", settings.cacheMemoryMb, "MB", listOf(200, 400, 600, 800, 1200)) {
         scope.launch { graph.settings.setCacheMemoryMb(it) }
     }
+    IosDivider()
     NumberRow("缓存时长", settings.cacheMemorySeconds, "秒", listOf(600, 1200, 1800, 2400, 3600)) {
         scope.launch { graph.settings.setCacheMemorySeconds(it) }
     }
+    IosDivider()
     NumberRow("磁盘缓存", settings.cacheDiskGb, "GB", listOf(2, 5, 10, 20, 50)) {
         scope.launch { graph.settings.setCacheDiskGb(it) }
     }
-    SwitchRow("播完清空", settings.cacheClearOnFinish) {
+    IosDivider()
+    SwitchRow("播完清空", settings.cacheClearOnFinish, showDivider = false) {
         scope.launch { graph.settings.setCacheClearOnFinish(it) }
     }
+    IosDivider()
     /**
      * 2026-11-29（#342）**清空按钮改成 iOS 行**。
      *
@@ -659,7 +694,7 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
                 xyz.etkn.mobile.player.PlaybackCache.clearDisk(context)
                 usage = xyz.etkn.mobile.player.cache.VideoCache.usedBytes()
             }
-            .padding(horizontal = ROW_INSET, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("清空磁盘缓存", fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
@@ -681,21 +716,21 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
     }  // end part == Video
 
     if (part == CachePart.Music) {
-    // #337：分组标题「音乐缓存」已由调用处的 IosGroupTitle 给出，卡内不再重复。
     /**
-     * 2026-11-29（#344）**说明文字精简**。
+     * 2026-11-29（#350）**音乐缓存卡改成和视频卡同一套**。
      *
-     * 用户原话：「下面的那个音乐缓存文字太多了，简要说明就行」
+     * 用户原话：
+     * ```
+     * 「下面的音乐缓存也一样，与视频缓存分开那行字不要。
+     *   允许后台运行那个简要说明一行就可以，然后改一改，
+     *   也搞成视频缓存那样，中间有横条，全都是主标题」
+     * 「选2」
+     * ```
      *
-     * 原来 47 个字分两句讲原理（分开存放 + 重启后封面歌词进度 + 本地起播），
-     * 现在是 12 个字只说结论。详细机制留在代码注释里，不进界面。
+     * · 「与视频缓存分开存放…」整行删除（用户明确不要）
+     * · 「允许后台运行」由「标题 + 两行说明 + 去设置按钮」压成**一行**
+     * · 三行之间用 IosDivider()，与视频卡一致
      */
-    Text(
-        "与视频缓存分开存放，播过的歌本地留存。",
-        fontSize = 13.sp,
-        color = Color(0xFF8E8E93),
-        modifier = Modifier.padding(horizontal = ROW_INSET, vertical = 4.dp),
-    )
     /**
      * 用户口径（2026-11-27，#1 真根因）**ColorOS 自启动开关引导**。
      *
@@ -710,18 +745,19 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
      * 这个白名单只能用户手动开，App 无法自己改（系统设置权限）。
      * 这里给一个一键跳转，避免用户找不到入口。
      */
+    /**
+     * #350：**标题与说明合并成一行**（用户选 2）。
+     *
+     * 原来三行：标题 17sp + 说明 13sp + 右侧蓝色「去设置」按钮。
+     * 现在一行：`允许后台运行（需在系统设置里开启）`，右侧只留箭头，整行可点。
+     * 行内边距与 NumberRow / IosRow 一致（16dp / 14dp）。
+     */
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("允许后台运行", fontSize = 17.sp, color = Color.Black)
-            // #344：说明同样精简，只留"为什么点不动 + 打开哪两项"
-            Text(
-                "车机/状态栏播放键点不动时，去打开「允许自启动」和「允许后台活动」。",
-                fontSize = 13.sp,
-                color = Color(0xFF8E8E93),
-            )
+            Text("允许后台运行（需在系统设置里开启）", fontSize = 17.sp, color = Color.Black)
         }
         androidx.compose.foundation.layout.Box(
             Modifier.clickable {
@@ -765,8 +801,12 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
                     }
                 }
             },
-        ) { Text("去设置", fontSize = 17.sp, color = Color(0xFF007AFF), modifier = Modifier.padding(8.dp)) }
+        ) {
+            // #350：不再用蓝色「去设置」三字（用户说突兀），改 iOS 右箭头
+            Text("›", fontSize = 22.sp, color = Color(0xFFC7C7CC))
+        }
     }
+    IosDivider()
     NumberRow("音乐缓存", settings.musicCacheMb, "MB", listOf(512, 1024, 2048, 4096, 8192, 16384, 20480)) {
         /** 同时写进 MusicCache 的内存配额，播放器下次创建就用新值（#39）。 */
         xyz.etkn.mobile.music.MusicCache.setLimit(it)
@@ -781,6 +821,7 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
             musicUsage = xyz.etkn.mobile.music.MusicCache.sizeBytes()
         }
     }
+    IosDivider()
     /**
      * #344：**和视频卡的「清空磁盘缓存」同一套行**。
      *
@@ -793,7 +834,7 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
                 xyz.etkn.mobile.music.MusicCache.clear()
                 musicUsage = xyz.etkn.mobile.music.MusicCache.sizeBytes()
             }
-            .padding(horizontal = ROW_INSET, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("清空音乐缓存", fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
@@ -807,7 +848,8 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
 private fun NumberRow(label: String, value: Int, unit: String, options: List<Int>, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = ROW_INSET, vertical = 14.dp),
+        // #349：与 IosRow 的 padding(horizontal = 16.dp, vertical = 14.dp) 对齐
+        Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         /**

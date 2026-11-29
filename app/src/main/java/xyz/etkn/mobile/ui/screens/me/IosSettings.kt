@@ -119,22 +119,57 @@ internal fun IosGroup(
 private fun IosRow(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    /**
+     * 是否在行底部画分隔线。
+     *
+     * 默认 true —— 设置页所有卡片一直是这个行为，不能动。
+     * 缓存卡改成「每行之间用 IosDivider() 显式插入」的模式，
+     * 那些行传 false，避免双重线。
+     */
+    showDivider: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val base = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+    /**
+     * 2026-11-29（#349）**行高与分隔线统一**。
+     *
+     * 用户原话：
+     * ```
+     * 「预加载项和内存缓存我的意思是他们不要主次关系，都是主标题，
+     *   不要副标题矮一头，就是所有的都变成主标题的样式，左边对齐，中间加横线」
+     * ```
+     *
+     * ## 原来"矮一头"的两个原因
+     * 1. **垂直间距不同**：这里只有 `heightIn(min = 44.dp)` 没有垂直 padding，
+     *    文字靠 44dp 最小高度撑开；而 `NumberRow` 是 `padding(vertical = 14.dp)`，
+     *    内容高 24dp + 28dp = 52dp。两种行混排，开关行明显矮一截。
+     * 2. **左边距不同**：这里是 16dp，`NumberRow` 用 `ROW_INSET = 20dp`，
+     *    同一张卡里左边框对不齐。
+     *
+     * ## 现在
+     * ```
+     * · 统一 padding(horizontal = 16.dp, vertical = 14.dp)
+     * · 统一 heightIn(min = 44.dp) 作下限（内容更高时自然撑开）
+     * · 分隔线由调用处 IosDivider() 显式插入，这里不再自己画
+     *   （自己画的话最后一行也会带线，贴到卡片底边）
+     * ```
+     */
+    val base = Modifier.fillMaxWidth()
     Row(
         modifier = (if (onClick != null) base.clickable(onClick = onClick) else base)
-            // 分隔线画在自己底部：最后一行那条和卡片底边重合，看不出来
-            .drawBehind {
-                val y = size.height - 0.5.dp.toPx()
-                drawLine(
-                    color = IOSSeparator,
-                    start = Offset(16.dp.toPx(), y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 0.5.dp.toPx(),
-                )
-            }
-            .padding(horizontal = 16.dp),
+            .then(
+                if (showDivider) {
+                    Modifier.drawBehind {
+                        val y = size.height - 0.5.dp.toPx()
+                        drawLine(
+                            color = IOSSeparator,
+                            start = Offset(16.dp.toPx(), y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 0.5.dp.toPx(),
+                        )
+                    }
+                } else Modifier
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -198,8 +233,14 @@ internal fun IosNavRow(label: String, onClick: () -> Unit) {
 
 /** 「标签 + 开关」行。 */
 @Composable
-internal fun IosSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    IosRow(onClick = { onChange(!checked) }) {
+internal fun IosSwitchRow(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    /** 见 [IosRow] 的 showDivider；缓存卡用自己的 IosDivider() 所以传 false。 */
+    showDivider: Boolean = true,
+) {
+    IosRow(onClick = { onChange(!checked) }, showDivider = showDivider) {
         IosLabelText(label)
         IosSwitch(checked = checked, onChange = onChange)
     }

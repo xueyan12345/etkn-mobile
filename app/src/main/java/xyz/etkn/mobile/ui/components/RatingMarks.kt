@@ -61,7 +61,8 @@ private fun RatingMark(rating: Rating, height: Dp) {
         RatingSource.Imdb -> Wordmark("IMDb", SolidColor(IMDB), Color.Black, height)
         RatingSource.Tmdb -> Wordmark("TMDB", Brush.horizontalGradient(listOf(TMDB_GREEN, TMDB_BLUE)), TMDB_NAVY, height)
         RatingSource.Douban -> Box(
-            Modifier.size(height).background(DOUBAN, RoundedCornerShape(height / 4)),
+            // #346：圆角从 height/4（25%）收到 22%，接近 iOS 的连续圆角，块感更轻
+            Modifier.size(height).background(DOUBAN, RoundedCornerShape(height * 0.22f)),
             contentAlignment = Alignment.Center,
         ) { Text("豆", style = markText(height, Color.White)) }
         RatingSource.RottenTomatoes -> if (rating.fresh) Tomato(height) else Splat(height)
@@ -71,7 +72,7 @@ private fun RatingMark(rating: Rating, height: Dp) {
 @Composable
 private fun Wordmark(text: String, fill: Brush, ink: Color, height: Dp) {
     Box(
-        Modifier.height(height).background(fill, RoundedCornerShape(height / 4)).padding(horizontal = 3.dp),
+        Modifier.height(height).background(fill, RoundedCornerShape(height * 0.22f)).padding(horizontal = 3.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = markText(height, ink)) }
 }

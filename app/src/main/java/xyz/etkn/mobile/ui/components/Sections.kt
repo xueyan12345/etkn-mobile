@@ -71,8 +71,31 @@ fun SectionHeader(
              * 指「媒体库」「继续观看」「国产剧集」「华语电影」这些区块标题。
              * SemiBold → Bold，17sp 不变（字号上次已经定过）。
              */
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-            fontWeight = FontWeight.Bold,
+            /**
+             * 2026-11-29（#346）**区块标题改成 iOS 分组标题语言**。
+             *
+             * 用户问「这个主界面，是ios风格吗」，确认不是之后选了「第一类优化」。
+             *
+             * ## 原来为什么不像 iOS
+             * ```
+             * 17sp Bold 纯黑 + 右侧粗箭头 —— 这是安卓内容平台「货架标题」的写法，
+             * 标题本身在抢视觉。iOS 的分组标题（Settings / App Store）是
+             * 13sp、灰色 #8E8E93、SemiBold，只做"分区提示"，不当主角。
+             * ```
+             * ## 现在
+             * ```
+             * 13sp / #8E8E93 / SemiBold / 字距略放宽 0.2sp
+             * 箭头缩到 16dp、颜色 #C7C7CC（iOS 的 chevron 灰），不再抢视线
+             * ```
+             * 留白节奏由外层控制：`topPadding` 已从 18dp 提到 24dp（见 [Shelf]），
+             * 标题到内容的间距反而收紧（4dp），形成"上松下紧"的分组感。
+             */
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.sp,
+                letterSpacing = 0.2.sp,
+            ),
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF8E8E93),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = if (arrow) Modifier else Modifier.weight(1f),
@@ -81,8 +104,8 @@ fun SectionHeader(
             Icon(
                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "查看全部",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 2.dp),
+                tint = Color(0xFFC7C7CC),
+                modifier = Modifier.size(16.dp).padding(start = 2.dp),
             )
         }
     }
@@ -112,7 +135,7 @@ fun Shelf(
      * 2026-11-29（#295）：用户说「首页媒体库那仨字上面好像有一行空行，可以稍微往上提一提」。
      * 原因是这个 18dp 是给"模块之间"的，第一个区块照吃就多出一行空白。
      */
-    topPadding: androidx.compose.ui.unit.Dp = 18.dp,
+    topPadding: androidx.compose.ui.unit.Dp = 24.dp,
     itemContent: @Composable (Item) -> Unit,
 ) {
     Column(modifier.fillMaxWidth().padding(top = topPadding)) {
@@ -145,7 +168,7 @@ fun LazyListScope.shelf(
     /** 见 [Shelf]：非空时数据一变就滚回最左端。 */
     resetKey: Any? = null,
     /** 见 [Shelf]：第一个区块传 0 可去掉顶部多出的空行。 */
-    topPadding: androidx.compose.ui.unit.Dp = 18.dp,
+    topPadding: androidx.compose.ui.unit.Dp = 24.dp,
     itemContent: @Composable (Item) -> Unit,
 ) {
     if (items.isEmpty()) return

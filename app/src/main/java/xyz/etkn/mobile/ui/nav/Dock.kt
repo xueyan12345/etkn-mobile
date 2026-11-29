@@ -62,6 +62,8 @@ import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
 
 /**
  * Floating glass dock of the tab pager: a bar along the bottom, or a slim column at the side of
@@ -196,11 +198,48 @@ internal fun Dock(
              * elevation 保持 14dp（阴影负责"浮起来"的层次，不动）
              * ```
              */
+            /**
+             * 2026-11-29（#347）**玻璃感再加强**（第三轮）。
+             *
+             * 用户原话：「下面的dock看还是不够透明，玻璃感不强需要加强一下」
+             *
+             * ## 前两轮做过什么
+             * ```
+             * 第一轮 tint 38% → 30%，blur 40 → 56dp     ← 只变透了，还是"塑料片"
+             * ```
+             * ## 为什么还像塑料
+             * 玻璃感 = 透 + **有厚度**。只有透明没有边界层次，
+             * 就是一块半透明磨砂塑料。iOS 的 Dock 靠三样东西立住：
+             * ```
+             * ① 内侧顶部一道亮边（光从上方打在玻璃边缘）
+             * ② 外侧底部一道暗影（玻璃有厚度，落在背景上）
+             * ③ 底色够淡，模糊层能透出来
+             * ```
+             * ## 这轮
+             * ```
+             * tint 30% → 22%（更透，模糊更明显）
+             * blur 56 → 64dp
+             * 外面再叠一层边框：上亮下暗的竖向渐变（0x66FFFFFF → 0x14000000），
+             *   模拟玻璃边缘受光，1dp 宽，沿圆角走
+             * ```
+             * 阴影 elevation 14dp 不动（那是"浮起来"的层次）。
+             */
             .glass(
                 Corner.panel,
                 elevation = 14.dp,
-                tint = Color(0x4DFFFFFF),
-                blur = 56.dp,
+                tint = Color(0x38FFFFFF),
+                blur = 64.dp,
+                border = false,
+            )
+            // #347：玻璃厚度——上亮下暗的 1dp 边，沿圆角走
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    0f to Color(0x66FFFFFF),
+                    0.5f to Color(0x22FFFFFF),
+                    1f to Color(0x14000000),
+                ),
+                shape = Corner.panel,
             )
             .padding(6.dp),
     ) {
