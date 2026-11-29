@@ -40,6 +40,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.rememberHazeState
@@ -106,7 +108,13 @@ fun SettingsScreen(page: SettingsPage) {
     val haze = rememberHazeState()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
-        Column(Modifier.fillMaxSize().glassSource(haze).verticalScroll(rememberScrollState()).padding(top = glassBarClearance())) {
+        Column(
+            Modifier.fillMaxSize()
+                .background(IosSettingsBackground)          // #228：iOS 分组灰底
+                .glassSource(haze)
+                .verticalScroll(rememberScrollState())
+                .padding(top = glassBarClearance()),
+        ) {
             SettingsGroup {
                 when (page) {
                     SettingsPage.Appearance -> {
@@ -259,42 +267,80 @@ fun DanmakuControls(style: DanmakuStyle, onChange: (DanmakuStyle) -> Unit) {
 /** Where every settings row starts its label (and a pill row its first pill), inside a [SettingsGroup]. */
 internal val ROW_INSET = 20.dp
 
+/**
+ * 分组卡片。2026-11-29（#228）改成 **iOS inset grouped** 风格：
+ * 圆角 10dp 的纯白卡、无内边距（让行自己撑满）、组间留白靠调用方的 gap。
+ *
+ * 原来用的是 `Corner.panel`（28dp 大圆角）+ `surfaceContainer`（带色相的表面色），
+ * 那是 Material 3 的语言，看起来就是「安卓味」的来源之一。
+ */
 @Composable
 internal fun SettingsGroup(horizontal: Dp = Etkn.space.screen, content: @Composable () -> Unit) {
     Surface(
-        shape = Corner.panel,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 4.dp),
-    ) { Column(Modifier.padding(vertical = 8.dp)) { content() } }
+        shape = RoundedCornerShape(10.dp),
+        color = Color.White,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontal),
+    ) { Column { content() } }
 }
 
-/** A labelled row of [PillToggle]s; the first pill starts exactly under the label. */
+/**
+ * 单选行。2026-11-29（#228）**从横向胶囊改成 iOS 的「当前值 + ›」**。
+ *
+ * 用户原话：「尤其是上面的这个椭圆大胶囊按钮我很不喜欢」。
+ *
+ * ## 原来的样子
+ *
+ * ```
+ * 播放内核
+ * [自动] [ExoPlayer] [mpv]      ← 一排胶囊铺在页面上
+ * 解码
+ * [自动] [仅硬件] [软件]
+ * ```
+ * 把选择器整个摊在页面上，既占地方又抢注意力，而且那种「一排圆角胶囊」
+ * 正是最典型的安卓/Material 观感。
+ *
+ * ## 现在的样子
+ *
+ * ```
+ * 播放内核                    自动 ›
+ * 解码方式                    自动 ›
+ * ```
+ * 一行显示当前值，点开才是一个干净的单选列表（带对勾）。
+ * 页面从「一堆控件」变成「一条列表」，这才是 iOS 设置页的节奏。
+ */
 @Composable
-internal fun <T> ChoiceRow(label: String, options: List<T>, selected: T, name: (T) -> String, onSelect: (T) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 8.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 8.dp))
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(PillGap),
-        ) {
-            options.forEach { option ->
-                PillToggle(checked = option == selected, onClick = { onSelect(option) }, modifier = Modifier.semantics { role = Role.RadioButton }) {
-                    Text(name(option), maxLines = 1)
-                }
-            }
-        }
+internal fun <T> ChoiceRow(
+    label: String,
+    options: List<T>,
+    selected: T,
+    name: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    IosValueRow(
+        label = label,
+        value = name(selected),
+        onClick = { open = true },
+    )
+    if (open) {
+        IosChoiceSheet(
+            title = label,
+            options = options,
+            selected = selected,
+            name = name,
+            onSelect = onSelect,
+            onDismiss = { open = false },
+        )
     }
 }
 
+/**
+ * 开关行。2026-11-29（#228）改用 iOS 风格开关（开=绿、关=灰）。
+ * 原来用 Material3 `Switch`，轨道形状和颜色都是 Material 语言。
+ */
 @Composable
 internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = ROW_INSET, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
+    IosSwitchRow(label = label, checked = checked, onChange = onChange)
 }
 
 /** Slider that previews locally while dragging and commits once on release. */
