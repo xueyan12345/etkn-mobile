@@ -2208,9 +2208,27 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 val m = (ms / 60000).toInt()
                 val sec = (ms % 60000) / 1000.0
                 // 手动补零，避免 String.format 在部分 locale 下输出逗号小数点
-                val s2 = String.format(java.util.Locale.US, "%05.2f", sec)
+                /**
+                 * 2026-11-29（#247）**时间戳改成 3 位毫秒**。
+                 *
+                 * 之前是 `%05.2f` → `[00:10.50]`（两位小数）。
+                 * ColorOS 的 lyricInfo 规范示例是 `[00:10.000]`，
+                 * 车机侧的解析器通常按 `mm:ss.SSS` 严格匹配，
+                 * 两位小数会被当成非法行丢掉 —— 整首看起来就是空歌词。
+                 *
+                 * 这里改成标准的 LRC 三位毫秒：
+                 * ```
+                 * [00:00.500]第 0.5 秒
+                 * [01:23.456]
+                 * ```
+                 */
+                val ms3 = (ms % 60000).toInt()          // 0..59999
+                val secInt = ms3 / 1000
+                val milli = ms3 % 1000
                 val m2 = if (m < 10) "0$m" else "$m"
-                "[$m2:$s2]$t"
+                val s2 = if (secInt < 10) "0$secInt" else "$secInt"
+                val m3 = if (milli < 100) "0" + (if (milli < 10) "0$milli" else "$milli") else "$milli"
+                "[$m2:$s2.$m3]$t"
             }
         }.getOrNull().orEmpty()
 
@@ -2267,6 +2285,48 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             out.putString("ucar.media.metadata.LYRICS_WHOLE", whole)
             out.putString("music.media.extras.LYRIC", whole)
             out.putInt("music.media.extras.LYRIC_IS_ALLOWED", 1)
+            /**
+             * 2026-11-29（#247）**ColorOS 系组件读的是 `extras.lyricInfo`**。
+             *
+             * 这条是查 limczhh/LyricInfo 项目确认的（97 star，Apache-2.0）：
+             * ```
+             * 它将音乐应用中的歌曲信息和歌词整理为统一的 lyricInfo JSON，
+             * 并写入 MediaMetadata.extras.lyricInfo，
+             * 供 ColorOS 锁屏岛等歌词组件读取。
+             * ```
+             *
+             * 用户是 OPPO 手机（ColorOS 16）+ Car+ 车联投屏，
+             * 走的正是 ColorOS 这套组件 —— 锁屏岛、车联桌面卡片共用同一份数据源。
+             *
+             * JSON 结构（官方给出的完整字段表）：
+             * ```json
+             * {
+             *   "songName": "歌曲名",
+             *   "artist":   "歌手",
+             *   "lyric":    "[00:10.000]原文逐行歌词",
+             *   "songId":   "稳定歌曲 ID",
+             *   "album":    "专辑名"        // 可选
+             * }
+             * ```
+             * 规则里特别强调：`lyric` 只放原文逐行歌词，不能混翻译；
+             * 可选字段只在有内容时才写。
+             *
+             * 到这一步我们一共写了三套厂商协议 —— 它们互不影响，
+             * 车机读到哪套就用哪套：
+             *   ucar.*                   小米 CarWith / vivo JoviInCar
+             *   music.media.extras.*     OPPO 另一条分支
+             *   extras.lyricInfo         ColorOS 锁屏岛 / Car+
+             */
+            val song = base.title?.toString().orEmpty()
+            val artist = base.artist?.toString().orEmpty()
+            val info = org.json.JSONObject().apply {
+                put("songName", song)
+                put("artist", artist)
+                put("lyric", whole)
+                put("songId", lyricForItemId.orEmpty())
+                base.albumTitle?.toString()?.takeIf { it.isNotBlank() }?.let { put("album", it) }
+            }
+            out.putString("lyricInfo", info.toString())
             android.util.Log.i(
                 "ETKN-CarLyric",
                 "写入 LYRICS_WHOLE: ${whole.length} 字符 / ${lyricLines.size} 行 / 首行=${whole.take(30)}",
