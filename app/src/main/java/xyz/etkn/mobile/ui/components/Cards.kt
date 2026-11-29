@@ -155,11 +155,27 @@ private fun androidx.compose.foundation.layout.BoxScope.PosterBadges(item: Item)
      */
     val unplayed = item.userData.unplayedItemCount ?: 0
     when {
+        /**
+         * 2026-11-29（#359）**「已播放」标记重做**。
+         *
+         * 用户原话：「这个右上角的已播放，看着不太清楚，你看看给它重新设计一下」
+         *
+         * ## 原来为什么看不清
+         * ```
+         * 20dp 图标 + 35% 黑圆底 + 主题蓝
+         * → 海报本身也偏暗时，暗底叠暗蓝，整个标记融进背景
+         * ```
+         * ## 现在
+         * ```
+         * 24dp 图标 + 88% 不透明白圆底 + #007AFF 蓝勾
+         * 白底在任何海报上都能把标记"托"出来，蓝勾对比度 4.0+（原来目测不到 2）
+         * ```
+         */
         item.userData.played -> Icon(
             Icons.Rounded.CheckCircle, "已观看",
-            Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp)
-                .background(Color.Black.copy(alpha = 0.35f), CircleShape),
-            tint = MaterialTheme.colorScheme.primary,
+            Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp)
+                .background(Color.White.copy(alpha = 0.88f), CircleShape),
+            tint = Color(0xFF007AFF),
         )
         item.isSeries && unplayed > 0 -> EpisodesRing(item)
     }

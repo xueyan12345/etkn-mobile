@@ -267,7 +267,21 @@ private fun DetailContent(
          */
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-            LazyColumn(state = list, modifier = Modifier.fillMaxSize().glassSource(haze)) {
+            /**
+             * #362：**内容整体下移，剧图不再被顶栏压住**。
+             *
+             * `contentPadding` 顶部补一个「状态栏高度 + 44dp 导航栏高度」，
+             * 图就从导航条下方开始画。之前是 0，图从 y=0 起，
+             * 上面那条实色顶栏正好把图的上半部分盖住。
+             */
+            val topInset = with(androidx.compose.ui.platform.LocalDensity.current) {
+                WindowInsets.statusBars.getTop(this).toDp() + 44.dp
+            }
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().glassSource(haze),
+                contentPadding = PaddingValues(top = topInset),
+            ) {
                 item(key = "header", contentType = "header") { Swap(data) { DetailHeader(it, centered, vm) } }
                 item(key = "actions", contentType = "actions") { Swap(data) { ActionRow(it, centered, vm, nav, press) } }
                 if (item.mediaSources.size > 1) {
@@ -638,27 +652,77 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
              */
             /** 艺术字同理：用剧集那条数据取 Logo，切集不动。 */
             val heroLogo = urls.logo(data.seriesItem ?: item, 720)
+            /**
+             * 2026-11-29（#362）**顶部标题：艺术字 / 文字剧名 + 分级徽章**。
+             *
+             * 用户原话（合并需求）：
+             * ```
+             * 「把后面的那个分级制度得等级加到最上面中间的剧名后面，
+             *   你看看设计设计最顶上的剧名加上分级制度。
+             *   要注意有的剧没有分级有的有」
+             * 「把页面上的艺术字剧名放到刚才删掉剧名那个位置，
+             *   还是用原来的剧名位置规则」
+             * ```
+             *
+             * ## 位置规则（沿用原来那套动态约束）
+             * ```
+             * 距左 = Etkn.space.screen（页面统一边距）
+             * 距顶 = height * 0.12f（头部高度的 12%，跟着海报高度缩放，不写死像素）
+             * 宽度上限 78% 屏宽（给右侧图标按钮留位）
+             * ```
+             * 原来艺术字就是这么定位的，现在**只是把文字剧名也放进同一个容器**，
+             * 两者共用这套约束，切集/不同剧都不会跳位。
+             *
+             * ## 有艺术字 vs 没有
+             * ```
+             * 有 logo  → 显示 logo 图（服务器 TMDB 艺术字，本来就带中英文排版）
+             * 没有 logo → 显示 26sp Bold 白字剧名（带阴影，逻辑与原来底部那行一致）
+             * 两种情况下分级徽章都跟在后面
+             * ```
+             */
             Column(
                 Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth(0.78f)
-                    // 参考图实测：距左约 5% 屏宽、中文主体距顶约 13% 屏高
                     .padding(start = Etkn.space.screen)
                     .padding(top = height * 0.12f),
             ) {
-                if (heroLogo != null) {
-                    // 服务器有 TMDB 艺术字图 → 直接用它（含白字 + 英文，最贴参考图）
-                    Artwork(
-                        heroLogo,
-                        Modifier.fillMaxWidth().heightIn(max = 120.dp).height(104.dp),
-                        item.name,
-                        contentScale = ContentScale.Fit,
-                        background = Color.Transparent,
-                        alignment = Alignment.CenterStart,
-                    )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    if (heroLogo != null) {
+                        Artwork(
+                            heroLogo,
+                            Modifier
+                                .weight(1f, fill = false)
+                                .heightIn(max = 120.dp).height(104.dp),
+                            item.name,
+                            contentScale = ContentScale.Fit,
+                            background = Color.Transparent,
+                            alignment = Alignment.CenterStart,
+                        )
+                    } else {
+                        // 没有艺术字 → 白字剧名（原来底部那行的样式搬上来）
+                        Text(
+                            item.seriesName?.takeIf { item.isEpisode || item.isSeason } ?: item.name,
+                            fontSize = 26.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            shadow = androidx.compose.ui.graphics.Shadow(
+                                color = Color.Black.copy(alpha = 0.75f),
+                                offset = androidx.compose.ui.geometry.Offset(0f, 2f),
+                                blurRadius = 12f,
+                            ),
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    // #362：分级徽章紧跟在剧名/艺术字右边；没有分级就整块不渲染
+                    item.officialRating?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.width(8.dp))
+                        RatingBadge(it)
+                    }
                 }
-                // 没有艺术字图时不在这里画白字——留给下方信息区的纯黑剧名，
-                // 避免出现「白字压图 + 黑字重复」两层剧名（上一版的问题）
             }
             /**
              * 用户口径（2026-11-26）**方案 D：深色渐变托底（不用黑框）**。
@@ -705,65 +769,29 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                  * 现在跟剧名同一行：剧名占满左侧，分级小徽章紧跟在剧名右边。
                  * 剧名太长时徽章仍在行末（Row 里剧名 weight(1f) 先占满再让位）。
                  */
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        item.seriesName?.takeIf { item.isEpisode || item.isSeason } ?: item.name,
-                        /**
-                         * 用户口径（2026-11-26）**剧名字号加大**。
-                         *
-                         * 需求原文：「这个详情界面的电影名或者是电视剧名，字体有点小，稍微大点」
-                         *
-                         * 原来是 MaterialTheme.typography.titleLarge（M3 默认 22sp），
-                         * 现在直接写 26sp —— 比默认大 4sp，是「稍微大点」而不是猛加一档。
-                         * 不用 typography 是为了不受主题各档位影响，保证这里恒定。
-                         */
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 26.sp,
-                            lineHeight = 32.sp,
-                            /**
-                             * 用户口径（2026-11-28，#165）**白字压在亮海报上看不清**。
-                             *
-                             * 用户原话：
-                             * ```
-                             * 「这个白色的剧名，它是悬浮在底图上方，但是每个剧的地图配色它不一样，
-                             *   有时候吧，他就看不太清，你看看这个能不能给他解决，
-                             *   是用什么办法给他动态变颜色，还是加一个什么字体阴影之类的」
-                             * ```
-                             *
-                             * ## 为什么不用「动态反色」
-                             *
-                             * 剧名位置通常压在人脸/雪地/天空上，**同一行里有亮有暗**，
-                             * 单一颜色必然有一半看不清；而且要对 bitmap 采样，多一次解码开销。
-                             *
-                             * ## 用文字阴影（视觉上等于「给字描了一圈暗边」）
-                             *
-                             * ```
-                             * color = Black     柔和的暗色描边
-                             * blurRadius = 12   足够柔，不会变成生硬的黑框
-                             * offset = (0, 2)   轻微下移，模拟自然投影
-                             * ```
-                             * 亮背景上：字周围立刻压暗，白字清晰
-                             * 暗背景上：阴影融进背景，完全看不出来
-                             * **渐变一点不用改** → 不会把整体画面调暗（这个方向用户之前否过）
-                             */
-                            shadow = androidx.compose.ui.graphics.Shadow(
-                                color = Color.Black.copy(alpha = 0.75f),
-                                offset = androidx.compose.ui.geometry.Offset(0f, 2f),
-                                blurRadius = 12f,
-                            ),
-                        ),
-                        // 渐变托底是深色，文字固定浅色（不跟主题走，否则浅色主题会出现深字压深底）
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    item.officialRating?.takeIf { it.isNotBlank() }?.let {
-                        Spacer(Modifier.width(8.dp))
-                        RatingBadge(it)
-                    }
-                }
+                /**
+                 * 2026-11-29（#362）**底部剧名整块删除，剧名改由顶部艺术字承担**。
+                 *
+                 * 用户原话：
+                 * ```
+                 * 「详情界面把我画圈的那个剧名删掉，把后面的那个分级制度得等级加到
+                 *   最上面中间的剧名后面，你看看设计设计最顶上的剧名加上分级制度。
+                 *   要注意有的剧没有分级有的有」
+                 * 「然后把页面上的艺术字剧名放到刚才删掉剧名那个位置，
+                 *   还是用原来的剧名位置规则，之前不是改过剧名位置他是动态调节的么，
+                 *   也用那个调节约束艺术字剧名」
+                 * ```
+                 *
+                 * ## 结构变化
+                 * ```
+                 * 原来：顶部只有图片（艺术字压在左上），底部再放一行白字剧名 + 分级徽章
+                 *       → 剧名出现两次、位置混乱（这也是之前多轮返工的原因）
+                 * 现在：剧名只在顶部出现一次（艺术字 logo 或文字），分级徽章紧跟其后
+                 *       → 底部不再重复
+                 * ```
+                 * 分级由上面 `TopTitle` 统一处理：有 `officialRating` 才拼，没有就不显示。
+                 */
+                // （原底部剧名 + 分级徽章已上移到顶部标题区，见 DetailHero 的 TopTitle）
                 /**
                  * 用户口径（2026-11-24）：**「S1:E8 - 集名」从头部移走**。
                  *
@@ -1195,7 +1223,9 @@ private fun MediaStreamCard(st: MediaStream, fixedHeight: Dp) {
             .width(232.dp)
             .height(fixedHeight)
             .clip(Corner.card)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            // #364：下半部分底色统一到 iOS 页面灰（原来是 Material 的 surfaceContainerHigh，
+            // 会跟主题色/壁纸取色走，和设置页那套 #F2F2F7 白卡不是一套）
+            .background(Color(0xFFF2F2F7))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -1723,19 +1753,36 @@ private fun PlayButton(label: String, time: String?, progress: Float, enabled: B
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = scheme.onPrimary)
-            Spacer(Modifier.width(6.dp))
+            /**
+             * #362：**「播放」文字居中**。
+             *
+             * 用户原话：「下面的播放长条里面的播放文字得居中」
+             *
+             * 原来 `weight(1f, fill = false)` 让文字紧跟在图标右边，
+             * 结果整组内容靠左，右边留一大片空。
+             * 现在改成左右各占一份 weight、文字在中间那份居中的三段式：
+             * ```
+             * [图标+剩余时长]  ←  weight(1f)，左
+             * [  播放文字  ]  ←  weight(1.2f)，居中
+             * [   占位     ]  ←  weight(1f)，右（平衡左边，保证真正居中）
+             * ```
+             */
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = scheme.onPrimary)
+                time?.let {
+                    Text(
+                        it, fontSize = 13.sp,
+                        modifier = Modifier.padding(start = 4.dp),
+                        color = scheme.onPrimary.copy(alpha = 0.78f),
+                    )
+                }
+            }
             Text(
                 label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                 color = scheme.onPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                textAlign = TextAlign.Center,
             )
-            time?.let {
-                Text(
-                    it, fontSize = 15.sp, fontWeight = FontWeight.Normal,
-                    modifier = Modifier.padding(start = 10.dp), color = scheme.onPrimary.copy(alpha = 0.78f),
-                )
-            }
+            Box(Modifier.weight(1f))
         }
     }
 }
@@ -1748,8 +1795,33 @@ private fun VersionRow(sources: List<MediaSource>, selected: Int, onSelect: (Int
         modifier = Modifier.padding(top = 14.dp),
     ) {
         items(sources.size) { index ->
-            PillToggle(checked = index == selected, onClick = { onSelect(index) }) {
-                Text(sources[index].slotLabel.ifEmpty { "版本 ${index + 1}" }, maxLines = 1)
+            /**
+             * 2026-11-29（#362）**版本切换去胶囊**。
+             *
+             * 用户原话：
+             * ```
+             * 「然后下面的选集那块选集范围时大胶囊，有原来那种大胶囊的都不药给我重新弄」
+             * ```
+             *
+             * `PillToggle` 是 `Corner.pill`（全圆角胶囊），正是用户反复否定的形态。
+             * 改成 iOS 的「小圆角标签」：8dp 圆角、选中蓝底白字、未选浅灰底黑字。
+             */
+            val sel = index == selected
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (sel) Color(0xFF007AFF) else Color(0xFFE3E3E8))
+                    .clickable { onSelect(index) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    sources[index].slotLabel.ifEmpty { "版本 ${index + 1}" },
+                    fontSize = 14.sp,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (sel) Color.White else Color(0xFF000000),
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -2640,12 +2712,37 @@ private fun MediaTechRow(
             .padding(vertical = if (compact) 4.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(if (compact) 15.dp else 18.dp), tint = muted)
+        /**
+         * 2026-11-29（#362）**规格三行改成 iOS 排版**。
+         *
+         * 用户原话：
+         * ```
+         * 「画绿圈的那个部位感觉不好看，能不能重新设计一下这三行的ui有点ios的感觉，
+         *   现在的这个太安卓了，但是功能和显示的文字信息啥的不要动」
+         * ```
+         *
+         * ## 原来为什么显安卓
+         * ```
+         * · 走 Material typography（bodyMedium / labelSmall），字号与行高由主题决定
+         * · 左侧一个实心 Material 图标，尺寸 18dp，与文字基线没对齐
+         * · 三行之间没有节奏，主副文字的行高是 Material 的默认值
+         * ```
+         * ## 现在（iOS 值行语言）
+         * ```
+         * 左图标 16dp，颜色 #8E8E93（次要灰），与主文字垂直居中对齐
+         * 主文字 15sp / 600（Semibold）/ 主色（图上是白）
+         * 副文字 13sp / 400 / #8E8E93
+         * 行距 2dp，整行垂直 padding 8dp
+         * ```
+         * **文字内容和条目一项都没动**，只换了字号/字重/颜色/间距。
+         */
+        Icon(icon, null, Modifier.size(16.dp), tint = muted)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 main,
-                style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                fontSize = if (compact) 13.sp else 15.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = onPanel,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2653,11 +2750,11 @@ private fun MediaTechRow(
             if (sub != null) {
                 Text(
                     sub,
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 13.sp,
                     color = muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 1.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }

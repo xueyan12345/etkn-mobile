@@ -60,6 +60,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 
 /** Episodes per range chip. */
 private const val RANGE = 20
@@ -254,14 +257,33 @@ internal fun EpisodeShelf(
                 items(ranges.coerceAtLeast(1)) { index ->
                     val rangeStart = index * RANGE + 1
                     val rangeEnd = minOf(rangeStart + RANGE - 1, state.items.size)
-                    PillToggle(
-                        checked = index == activeRange,
-                        onClick = {
-                            // 直接请求「滚到该区间第一集」；高亮由滚动结果自然驱动
-                            pendingScroll = PendingScroll(rangeStart, offset = 0)
-                        },
+                    /**
+                     * 2026-11-29（#362）**选集范围去胶囊**。
+                     *
+                     * 用户原话：「然后下面的选集那块选集范围时大胶囊，
+                     *          有原来那种大胶囊的都不药给我重新弄」
+                     *
+                     * PillToggle 是全圆角胶囊；改成 8dp 圆角小标签：
+                     * 选中蓝底白字，未选浅灰底黑字，尺寸也比原来紧凑。
+                     */
+                    val sel = index == activeRange
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) Color(0xFF007AFF) else Color(0xFFE3E3E8))
+                            .clickable {
+                                pendingScroll = PendingScroll(rangeStart, offset = 0)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text("$rangeStart-$rangeEnd")
+                        Text(
+                            "$rangeStart-$rangeEnd",
+                            fontSize = 13.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (sel) Color.White else Color(0xFF000000),
+                            maxLines = 1,
+                        )
                     }
                 }
             }

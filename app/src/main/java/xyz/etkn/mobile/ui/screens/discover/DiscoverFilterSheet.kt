@@ -88,7 +88,7 @@ internal fun FilterSheet(
 ) {
     var draft by remember { mutableStateOf(initial) }
     var picker by remember { mutableStateOf<Picker?>(null) }
-    GlassSheet(onDismissRequest = onDismiss) {
+    GlassSheet(onDismissRequest = onDismiss, solid = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             /**
              * 2026-11-29（#317）**筛选面板重新设计**。

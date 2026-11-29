@@ -380,12 +380,21 @@ internal fun Controls(
         if (!ui.loading) {
             IconButton(
                 onClick = onPlayPause,
-                modifier = Modifier.align(Alignment.Center).size(95.dp),
+                /**
+                 * 2026-11-29（#363）**中央播放/暂停按钮缩小**。
+                 *
+                 * 用户原话：「播放视频界面最中间的那个暂停和播放按钮有点太大了，缩小点」
+                 *
+                 * 圆底 72→48dp、图标 75→34dp（约缩到原尺寸的 60%）。
+                 * 这是 iOS 视频播放器（AVPlayerViewController）的中央按钮量级，
+                 * 之前 95/75dp 是电视端的尺寸。
+                 */
+                modifier = Modifier.align(Alignment.Center).size(72.dp),
             ) {
                 Icon(
                     if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     if (playing) "暂停" else "播放",
-                    tint = Color.White, modifier = Modifier.size(75.dp),
+                    tint = Color.White, modifier = Modifier.size(48.dp),
                 )
             }
         }

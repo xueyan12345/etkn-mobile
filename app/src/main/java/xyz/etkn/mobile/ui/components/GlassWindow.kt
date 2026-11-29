@@ -93,15 +93,29 @@ fun GlassSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+    /**
+     * 2026-11-29（#361）**可选实色底**。
+     *
+     * 用户原话：
+     * ```
+     * 「探索界面的右上角那个筛选，点进去之后不想让它透明，
+     *   它现在透明的话，感觉看不太清」
+     * ```
+     *
+     * 默认仍走毛玻璃（别处弹层保持原样）。筛选面板内容密集、下面又是彩色海报，
+     * 模糊层透上来会让选项文字和背景混在一起，所以那边传 `solid = true`：
+     * 底改纯白 `#FFFFFF`、不再叠 `BlurBehindWindow()`（那层才是"透"的来源）。
+     */
+    solid: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        containerColor = glassContainer(MaterialTheme.colorScheme.surfaceContainerLow),
+        containerColor = if (solid) Color.White else glassContainer(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        BlurBehindWindow()
+        if (!solid) BlurBehindWindow()
         content()
     }
 }

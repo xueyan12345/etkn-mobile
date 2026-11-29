@@ -508,8 +508,8 @@ fun PosterGrid(
     }
     LazyVerticalGrid(
         state = grid,
-        // #356：手机 108→132dp，四列变三列（原四列每张仅约 80dp，比探索页三列还挤）
-        columns = GridCells.Adaptive(cell ?: if (LocalWindowLayout.current.wide) 160.dp else 132.dp),
+        // #358：列数恢复原样（我上一版擅自改成 132dp 变三列，用户反馈「变少了，不好看」）
+        columns = GridCells.Adaptive(cell ?: if (LocalWindowLayout.current.wide) 140.dp else 108.dp),
         contentPadding = PaddingValues(start = Etkn.space.screen, end = Etkn.space.screen, top = top, bottom = LocalBottomInset.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),

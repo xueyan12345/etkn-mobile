@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 
 /**
  * Blur source behind the app chrome (dock, mini player); null means "no blur, paint flat".
@@ -254,9 +256,28 @@ fun GlassBackBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // 右侧占位，保证标题视觉居中（actions 是 RowScope 扩展，要包一层 Row）
+            /**
+             * 2026-11-29（#362）**修：右上角三个按钮只显示一个**。
+             *
+             * 用户原话：
+             * ```
+             * 「这个界面的右上角现在只有收藏的红心，应该再添加一个已播放未播放的按钮
+             *   和下载得按钮，这俩按钮得功能原来的这个界面上都有，你给搞没了」
+             * ```
+             *
+             * ## 真正原因不是删了代码
+             * `DetailTopActions` 里三个按钮（收藏 / 已播放 / 下载）全都在，
+             * 但这个槽位被写死成 `Modifier.size(44.dp)` —— 44dp 见方只能放下**一个**图标，
+             * 后两个被裁到组件外，看起来就是"没了"。
+             *
+             * ## 现在
+             * ```
+             * 去掉固定 44dp，改成 wrapContentWidth + 最小 44dp（触控下限）
+             * 三个 40dp 按钮 = 120dp 宽，标题区自然会缩短，但标题有 Ellipsis 不会崩
+             * ```
+             */
             Row(
-                Modifier.size(44.dp),
+                Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) { actions(true) }
@@ -302,18 +323,47 @@ fun ArtworkIconButton(
      */
     highlighted: Boolean = false,
 ) {
+    /**
+     * 2026-11-29（#364）**右上角动作按钮改成 iOS 语义色**。
+     *
+     * 用户原话：
+     * ```
+     * 「最起码我点右上角的红心收藏应该是红色的填充吧」
+     * 「这俩按钮得功能原来的这个界面上都有，你给搞没了，按钮图标也要跟ios走」
+     * ```
+     *
+     * ## 原来
+     * ```
+     * highlighted = 主题色实心圆底（Material primary）—— 收藏了显示成主题蓝的圆，
+     * 既不是红色也不像"收藏"，而且和设置页那套 iOS 白卡语言完全不是一回事。
+     * ```
+     * ## 现在（iOS 语言）
+     * ```
+     * highlighted → 白色 88% 圆底 + #FF3B30 实心图标（iOS 收藏红）
+     * 普通态（压在图上）→ 黑色 45% 圆底 + 白色图标
+     * onGlass（顶栏上，本身是浅灰条）→ 无底 + 黑色图标
+     * ```
+     * 收藏 / 已播放 / 下载 三个按钮共用，状态一眼可辨。
+     */
     val colors = when {
         highlighted -> IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = Color.White.copy(alpha = 0.88f),
+            contentColor = Color(0xFFFF3B30),
         )
-        onGlass -> IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.Transparent)
+        onGlass -> IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = Color.Transparent,
+            contentColor = Color(0xFF000000),
+        )
         else -> IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = Color.Black.copy(alpha = 0.35f),
+            containerColor = Color.Black.copy(alpha = 0.45f),
             contentColor = Color.White,
         )
     }
-    FilledTonalIconButton(onClick = onClick, modifier = modifier, colors = colors) {
-        Icon(icon, description)
+    /**
+     * #364：FilledTonalIconButton 默认 40dp 见方、带 tonal 底色，
+     * 这里是"压在大图上的图标按钮"，只要圆形底 + 图标，不要 tonal 容器的其他装饰。
+     */
+    FilledTonalIconButton(onClick = onClick, modifier = modifier.size(36.dp), colors = colors) {
+        Icon(icon, description, Modifier.size(20.dp))
     }
 }

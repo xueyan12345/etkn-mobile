@@ -94,6 +94,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
 
 @Composable
 fun DiscoverScreen() {
@@ -472,7 +473,9 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
             color = Color(0xFF000000),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
+            // #360：与首页/媒体库页的 PosterCard 一致，居中显示
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )
         // #357：评分并入片名下这行，格式 `8.0 · 2026`
         // formatRating 返回 String?，year 是 String（可能空串），统一收成 String?
@@ -487,7 +490,8 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
                 fontSize = 13.sp,
                 color = Color(0xFF8E8E93),
                 maxLines = 1,
-                modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 1.dp, bottom = 6.dp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 1.dp, bottom = 6.dp),
             )
         }
     }
