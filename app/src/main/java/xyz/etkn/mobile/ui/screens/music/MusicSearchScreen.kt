@@ -70,6 +70,14 @@ import kotlinx.coroutines.flow.StateFlow
 import dev.chrisbanes.haze.rememberHazeState
 import xyz.etkn.mobile.ui.components.SquareCard
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 
 /**
  * 用户口径（2026-11-27，#33）**音乐专用搜索页**。
@@ -103,27 +111,79 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
             .collect { vm.search(it) }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    /**
+     * 2026-11-29（#274）**音乐搜索页改成 iOS 语言**。
+     *
+     * 用户原话：「这个界面也没做适配」（附「搜索音乐」页截图）
+     *
+     * ## 原来是
+     *
+     * ```kotlin
+     * OutlinedTextField(shape = Corner.pill, ...)
+     * ```
+     * Material 的**带描边**输入框 + 胶囊圆角 —— 这正是全 App
+     * 已经被清掉的那套老安卓风（搜索页、探索页早就换成 iOS 实色底框了，
+     * 唯独音乐搜索这条漏了）。
+     *
+     * ## 现在（与全局搜索页完全一致）
+     *
+     * ```
+     * 底 #E3E3E8 实色、10dp 圆角、无描边
+     * 左侧 17dp 灰放大镜、右侧灰色清空按钮
+     * 占位文字 15sp #8A8A8E
+     * 页面底色 #F2F2F7
+     * ```
+     */
+    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.height(glassBarClearance()))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                Modifier.fillMaxWidth()
                     .padding(horizontal = Etkn.space.screen)
-                    .padding(top = 4.dp, bottom = 8.dp),
-                singleLine = true,
-                placeholder = { Text("搜歌名 / 歌手 / 专辑") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Clear, "清空") }
+                    .padding(top = 4.dp, bottom = 8.dp)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFFE3E3E8))
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.Search, null,
+                    tint = Color(0xFF8A8A8E),
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text("搜歌名 / 歌手 / 专辑", fontSize = 15.sp, color = Color(0xFF8A8A8E))
                     }
-                },
-                shape = Corner.pill,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-            )
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            fontSize = 15.sp,
+                            color = Color(0xFF000000),
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF007AFF)),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        Modifier.size(22.dp).clickable { query = "" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Clear, "清空",
+                            tint = Color(0xFF8A8A8E),
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+            }
 
             when (val s = state) {
                 Load.Loading -> LoadingState()
