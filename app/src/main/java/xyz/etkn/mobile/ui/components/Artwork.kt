@@ -134,8 +134,12 @@ fun Artwork(
                 onSuccess = { st ->
                     onRatio?.let { cb ->
                         val img = st.result.image
+                        android.util.Log.i(
+                            "ETKN-Ratio",
+                            "onSuccess img=${img.width}x${img.height} cb=${cb.hashCode()}",
+                        )
                         if (img.width > 0 && img.height > 0) cb(img.width.toFloat() / img.height.toFloat())
-                    }
+                    } ?: android.util.Log.i("ETKN-Ratio", "onSuccess but onRatio==null")
                 },
                 contentDescription = contentDescription,
                 contentScale = contentScale,

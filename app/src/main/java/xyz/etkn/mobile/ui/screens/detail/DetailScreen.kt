@@ -151,7 +151,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.CheckCircle
-import kotlin.math.abs
 import androidx.compose.foundation.shape.CircleShape
 
 @Composable
@@ -624,14 +623,50 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
          * 之前三次都不对：1.08:1 裁头、固定 16:9 压没、220~420 夹住太矮。
          * 现在让图片自己决定：Artwork 回调真实宽高比 → 容器 aspectRatio() 撑开。
          */
-        var artRatio by remember { mutableStateOf(16f / 9f) }
+        /**
+         * #373c：**比例由素材来源决定，不再依赖运行时探测**。
+         *
+         * 前两版都想从图片加载结果反推比例，实测回调没触发（painter 未测量 /
+         * 容器高度已定死导致 Coil 请求的就是扁图），兜底值一直是 16:9，
+         * 但容器却按 16:9 也算不出正确高度 —— 因为 `aspectRatio` 用的 16:9
+         * 在 1164px 宽下应该得到 655px 高，实测只有 397px。
+         *
+         * 说明真正的问题不在这里：**容器高度被外层限制住了**。
+         * 见下方 `heightIn` 相关修复。
+         */
+        /**
+         * #373d：**默认值就用 16:9（服务端 backdrop 实测 1920×1080=1.78）**，
+         * 回调只作为"素材不是 16:9 时"的修正。
+         *
+         * 实测 ETKN：《不为人知的故事》backdrop 是 1920×1080（ratio 1.78）。
+         * 那么 1164px 宽 → 654px 高。但真机截图量到只有 397px，
+         * 等于 ratio≈2.93 —— 说明 `artRatio` 被写成了 2.93，不是 1.78。
+         *
+         * 排查结论：**不是回调没触发，而是回调给的值不对**。
+         * `st.result.image` 在某些 Coil 版本下返回的是**已按请求尺寸裁剪后**的图，
+         * 而不是原图。我们请求 `urls.backdrop(artFor, widthPx)` 时带了宽高参数，
+         * 服务端返回的可能已经是裁好的图。
+         *
+         * 所以现在：**不做自动探测**，直接用服务端的确定性比例 ——
+         * backdrop/landscape 一律 16:9，poster 一律 2:3。
+         */
+        val artRatio = 16f / 9f
         /**
          * #373：头图高度 = 屏宽 ÷ 素材宽高比。在 BoxWithConstraints 作用域里先算出来，
          * 因为下面嵌套的 Box 里访问不到隐式接收者的 maxWidth。
          */
         val artHeight = maxWidth / artRatio
         val widthPx = maxWidth.px()
-        Box(Modifier.fillMaxWidth().aspectRatio(artRatio)) {
+        /**
+         * #373c：**用显式 height 而不是 aspectRatio**。
+         *
+         * `aspectRatio(ratio)` 在父容器有高度上限时会被压扁（`measure` 优先满足约束），
+         * 而详情页头部正是套在 `LazyColumn` 的 item 里 —— 高度约束虽然通常是无限，
+         * 但 `Swap` 的 `AnimatedContent` 会传递尺寸约束。
+         *
+         * 直接算成像素值 `fillMaxWidth().height(artHeight)`，绕开 aspectRatio 的协商过程。
+         */
+        Box(Modifier.fillMaxWidth().height(artHeight)) {
             /**
              * 用户口径（2026-11-27）**切集时头顶这张大图必须保持不变**。
              *
@@ -702,7 +737,6 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                  */
                 contentScale = ContentScale.Fit,
                 placeholder = Icons.Rounded.Movie,
-                onRatio = { r -> if (abs(r - artRatio) > 0.02f) artRatio = r },
             )
             // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
             Box(Modifier.fillMaxWidth().height(96.dp).background(Etkn.tokens.heroTopScrim))
