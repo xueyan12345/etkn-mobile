@@ -69,10 +69,15 @@ fun PosterCard(
     val widthPx = (width ?: 160.dp).px()
     val url = images().poster(item, widthPx)
     val press = rememberItemPress(item)
+    /**
+     * 2026-11-29（#267）**修「卡片圆角把年份切掉」**（同 DiscoverCard）。
+     *
+     * `clip(CardShape)` 作用在整个 Column 上时，底部圆角会把年份文字裁掉一块。
+     * 只让海报图裁圆角，文字区不裁。
+     */
     Column(
         modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
             .then(press.modifier)
-            .clip(CardShape)
             .combinedClickable(onClick = onClick, onLongClick = if (press.enabled) press::open else null),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(CardShape)) {

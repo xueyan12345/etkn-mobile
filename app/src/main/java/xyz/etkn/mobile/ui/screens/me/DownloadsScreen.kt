@@ -89,18 +89,22 @@ fun DownloadsScreen() {
         GlassBackBar("下载", collapsed = true, haze = haze, onBack = nav::back)
     }
 
+    /**
+     * 2026-11-29（#263）：Material AlertDialog → iOS 弹窗。
+     * 逻辑不变：删下载记录 + 删本地文件走 `graph.downloads.remove`。
+     */
     deleting?.let { entry ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("删除下载") },
-            text = { Text("「${listOf(entry.title, entry.subtitle).filter { it.isNotEmpty() }.joinToString(" ")}」的本地文件会被删除。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleting = null
-                    scope.launch { graph.downloads.remove(entry) }
-                }) { Text("删除") }
+        xyz.etkn.mobile.ui.components.IosAlertDialog(
+            title = "删除下载",
+            message = "「${listOf(entry.title, entry.subtitle).filter { it.isNotEmpty() }.joinToString(" ")}」的本地文件会被删除",
+            confirmText = "删除",
+            dismissText = "取消",
+            destructive = true,
+            onConfirm = {
+                deleting = null
+                scope.launch { graph.downloads.remove(entry) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
+            onDismiss = { deleting = null },
         )
     }
 }

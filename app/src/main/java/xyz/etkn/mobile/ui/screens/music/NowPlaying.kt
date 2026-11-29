@@ -699,17 +699,42 @@ fun NowPlayingScreen() {
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    /**
+                     * 2026-11-29（#268）**控制区按苹果音乐重调**。
+                     *
+                     * 用户原话：「这个界面的感觉好像也是一种老安卓风，这个能不能给它重调一下」
+                     *
+                     * 原来：Material `FilledIconButton` 60dp 用主题色填色 ——
+                     * 圆是主题绿的、图标是主题色底上的白色，一眼 Material。
+                     *
+                     * 现在（Apple Music 的做法）：
+                     * ```
+                     * · 播放键 72dp 纯黑实心圆 + 白色图标（暂停/播放）
+                     * · 上一首/下一首 34dp 黑色图标，无底、无 ripple 圈
+                     * · 所有次要键统一 #8E8E93 灰
+                     * ```
+                     * 图标本身是 Rounded 材质图标，和 iOS SF Symbols 观感接近，
+                     * 不另外自己画。
+                     */
                     IconButton(onClick = music::previous) {
-                        Icon(Icons.Rounded.SkipPrevious, "上一首", Modifier.size(30.dp))
+                        Icon(
+                            Icons.Rounded.SkipPrevious, "上一首",
+                            Modifier.size(34.dp),
+                            tint = Color(0xFF000000),
+                        )
                     }
-                    FilledIconButton(
-                        onClick = music::toggle,
-                        modifier = Modifier.size(60.dp),
+                    Box(
+                        Modifier.size(72.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF000000))
+                            .clickable(onClick = music::toggle),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             if (state.isPlaying) "暂停" else "播放",
-                            Modifier.size(32.dp),
+                            Modifier.size(38.dp),
+                            tint = Color.White,
                         )
                     }
                     /**

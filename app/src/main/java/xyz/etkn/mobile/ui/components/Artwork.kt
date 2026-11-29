@@ -22,6 +22,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import xyz.etkn.mobile.data.api.ImageUrls
 import xyz.etkn.mobile.ui.theme.Etkn
+import androidx.compose.ui.graphics.Brush
 
 /** Artwork URL builder for the signed-in account (null while signed out). */
 val LocalImages = staticCompositionLocalOf<ImageUrls?> { null }
@@ -48,9 +49,37 @@ fun Artwork(
     background: Color = Etkn.tokens.skeleton,
     alignment: Alignment = Alignment.Center,
 ) {
-    Box(modifier.background(background), contentAlignment = Alignment.Center) {
+    /**
+     * 2026-11-29（#266）**占位图改柔和**。
+     *
+     * 用户原话：「这种搜索时候的占位图，这个能改吗，感觉这个占位图不太好看呢」
+     *
+     * 原来：一整块纯灰（`Etkn.tokens.skeleton`）+ 一个 28dp 图标，
+     * 边界生硬、图标的灰又和底色差不太多，看着像"没加载出来"的故障。
+     *
+     * 现在：
+     * ```
+     * · 底色改成更淡的灰（骨架色再往浅退一档）
+     * · 图标放大到 34dp 但透明度降到 0.28 —— 变成"水印"而不是"图标"
+     * · 加一层极淡的竖向渐变，让色块不那么死板
+     * ```
+     * 这样没图的时候是一块"有质感的浅色区"，不是一块灰。
+     */
+    val softBg = background.copy(alpha = 0.55f)
+    Box(
+        modifier.background(
+            Brush.verticalGradient(
+                listOf(softBg, softBg.copy(alpha = 0.35f)),
+            ),
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
         if (placeholder != null) {
-            Icon(placeholder, contentDescription = null, tint = placeholderTint, modifier = Modifier.size(28.dp))
+            Icon(
+                placeholder, contentDescription = null,
+                tint = placeholderTint.copy(alpha = 0.28f),
+                modifier = Modifier.size(34.dp),
+            )
         }
         if (url != null) {
             val context = LocalContext.current

@@ -121,8 +121,27 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
     }
     val haze = rememberHazeState()
 
-    // 2026-11-29（#252）：补实色底，同搜索页/探索页（原来透明透出下层玻璃灰）
+    /**
+     * 2026-11-29（#265）**状态栏区域盖一层实色，内容不再往上传透**。
+     *
+     * 用户原话：
+     *   「这个顶部莫不如就直接不让它这种透过来，像是音乐那个界面，我觉得还行，
+     *    按那个样整吧，音乐的顶上是全白的，就不会出现这种透过去的情况，
+     *    还有主页也是，主页也是在上边套一个纯白色的底，不让它往状态栏上透」
+     *
+     * 原来：内容 `LazyColumn` 铺满整屏，只用一个 Spacer 把第一项往下推，
+     * 滚动时内容会从状态栏下面穿过去（半透明可见）。
+     *
+     * 现在：外层 Box 里先铺一层状态栏高度的实色，
+     * 内容层被这个 padding 裁在下面，滚不上来。
+     */
     Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+        // 状态栏高度的实色遮罩（内容不会透上来）
+        Box(
+            Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .background(IosSettingsBackground),
+        )
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().glassSource(haze)) {
             if (hasHero) {
                 item(key = "hero", contentType = "hero") {

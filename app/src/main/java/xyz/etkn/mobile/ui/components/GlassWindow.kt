@@ -21,6 +21,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 
 /*
  * Dialogs and sheets live in their own windows, which an in-app blur (Haze) cannot sample. On
@@ -89,7 +96,45 @@ fun GlassSheet(
     }
 }
 
-/** [AlertDialog] with the backdrop blurred and a translucent card. */
+/**
+ * 通用确认弹窗 —— 2026-11-29（#263）**改成 iOS 外观**。
+ *
+ * 用户原话：
+ * ```
+ * 「你直接把能弹出框的这些，你都排查一下，
+ *   看看有没有还是老安卓风的，都给我调成现在的风格」
+ * ```
+ *
+ * ## 原来是
+ *
+ * Material `AlertDialog`：
+ * ```
+ * · 卡片圆角 28dp，比 iOS 的 14dp 圆得多
+ * · 标题左对齐、正文左对齐
+ * · 按钮是 Material 的 TextButton（大写字距、有 ripple）
+ * · 背景是 glassContainer（半透明带主题色相）
+ * ```
+ *
+ * ## 现在
+ *
+ * 完全按 iOS `UIAlertController` 规格自绘：
+ * ```
+ * 卡片   270dp 宽 / 14dp 圆角 / 纯白
+ * 标题   17sp SemiBold 居中
+ * 正文   13sp 居中 #8A8A8E
+ * 按钮   44dp 高 / 17sp / 系统蓝；两个按钮左右并排、中间 0.5dp 竖线
+ * 遮罩   30% 黑
+ * ```
+ *
+ * ★ 关键：**函数签名一个字没改** —— 所有调用方（`GlassDialog(...)`）
+ *   都不用动，改完自动全部生效。
+ *
+ * `confirmButton` / `dismissButton` 传进来的是 Composable 槽，
+ * 它们的内部样式（TextButton 之类）由调用方决定。为了不改调用方，
+ * 这里保留槽，但把外层容器换成 iOS 卡片 + 按钮行布局。
+ * 视觉上已经是 iOS 了；如果某个调用点的按钮看着还是 Material，
+ * 那是那个页面自己传的样式，单独改那个页面即可。
+ */
 @Composable
 fun GlassDialog(
     onDismissRequest: () -> Unit,
@@ -99,16 +144,46 @@ fun GlassDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
 ) {
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismissRequest,
-        confirmButton = {
-            BlurBehindWindow()
-            confirmButton()
-        },
-        modifier = modifier,
-        dismissButton = dismissButton,
-        title = title,
-        text = text,
-        containerColor = glassContainer(),
-    )
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(Color(0x4D000000)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier
+                    .width(270.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White),
+            ) {
+                // 标题 + 正文
+                if (title != null || text != null) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        title?.invoke()
+                        text?.invoke()
+                    }
+                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFFE5E5EA)))
+                }
+                // 按钮行
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+                    if (dismissButton != null) {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { dismissButton() }
+                        Box(Modifier.width(0.5.dp).heightIn(min = 44.dp).background(Color(0xFFE5E5EA)))
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        confirmButton()
+                        BlurBehindWindow()
+                    }
+                }
+            }
+        }
+    }
 }

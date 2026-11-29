@@ -52,6 +52,16 @@ import xyz.etkn.mobile.ui.components.EtknLoading
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 /**
  * Settings → 关于。
@@ -78,6 +88,28 @@ internal fun AboutSettings(
     val state by graph.updates.state.collectAsStateWithLifecycle()
 
     // ── 卡 1：版本信息（只读）──
+    /**
+     * 2026-11-29（#262）**「关于」页按用户口径重排**。
+     *
+     * 用户原话（本轮三条）：
+     * ```
+     * 「把这个启动时检查放在上面」
+     * 「这个下边的网络那个块，给它放到关于的菜单里，
+     *   放在播放器日志的上边，让播放器日志垫底」
+     * 「这个播放日志…把这个保存播放日志提到关于的里边，
+     *   就是不点播放日志就能看到这个保存播放日志的按钮」
+     * 「这个更新版本，上边的那些英文字母串啥的都不要」
+     * ```
+     *
+     * ## 新的顺序（自上而下）
+     *
+     * ```
+     * 版本      当前版本 / 检查更新 / 启动时自动检查（提到这里）
+     * 有更新    版本号 + 更新说明 + 下载按钮（去掉那串 GitHub compare 链接）
+     * 网络      离开此 WiFi 时退出（从播放页搬来）
+     * 诊断      保存播放日志（开关，从弹窗里提出来）/ 播放器日志（垫底）
+     * ```
+     */
     IosGroupTitle("版本")
     IosGroup {
         Row(
@@ -96,80 +128,133 @@ internal fun AboutSettings(
                 color = IOSValue,
             )
         }
-        // 检查更新 —— 有 loading 时右侧换成转圈，其余情况是「检查 ›」
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp)
                 .clickable(enabled = !state.checking) { graph.updates.check() }
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("检查更新", fontSize = 17.sp, color = if (state.checking) IOSValue else IOSText,
-                modifier = Modifier.weight(1f))
+            Text(
+                "检查更新", fontSize = 17.sp,
+                color = if (state.checking) IOSValue else IOSText,
+                modifier = Modifier.weight(1f),
+            )
             if (state.checking) {
                 EtknLoading(Modifier.size(20.dp), size = 5.dp)
             } else {
                 IosChevron()
             }
         }
+        // #262：启动时自动检查从「更新」组提上来，和版本信息放一起
+        SwitchRow("启动时自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
         state.error?.let {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(it, fontSize = 13.sp, color = Color(0xFFD9534F))
             }
         }
     }
 
-    // ── 卡 2：更新行为 ──
-    IosGroupTitle("更新")
-    IosGroup {
-        SwitchRow("启动时自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
+    // 有更新时：版本 + 说明 + 下载按钮（那串 GitHub compare 链接已去掉）
+    if (state.release != null) {
+        IosGroupTitle("新版本 v${state.release!!.version}")
+        IosGroup { UpdatePanel(state) }
     }
 
-    /**
-     * 2026-11-29（#251）**「播放器日志」从播放页挪到关于页**。
-     *
-     * 用户原话：「你把那个播放器的日志挪到关于的菜单里」
-     *
-     * 它本来就在「我的」页一级 → #236 我按用户要求挪进「播放」页，
-     * 现在再挪到「关于」—— 和版本号、检查更新放在一起，
-     * 都属于"这个 App 自己的信息"，比塞在播放设置里更合理。
-     *
-     * 点击行为完全不变：`onOpenLogs()` → 同一层 PlayerLogsScreen。
-     */
+    // #262：网络块从「播放」页搬来
+    IosGroupTitle("网络")
+    IosGroup { WifiExitSettings(settings) }
+
     IosGroupTitle("诊断")
     IosGroup {
+        /**
+         * #262：保存日志开关从弹窗里提出来。
+         *
+         * 逻辑照抄 PlayerLogsScreen 里原来那段（一行不改）：
+         * ```
+         * Diagnostics.setEnabled(context, on)   ← 真正落盘的开关
+         * graph.settings.setDiagnosticsEnabled  ← 持久化
+         * 启动失败要回弹并提示
+         * ```
+         * 只是把它从"弹窗内"搬到"关于页可见"。
+         */
+        var logEnabled by remember { mutableStateOf(settings.diagnosticsEnabled) }
+        val ctx = LocalContext.current
+        val logScope = rememberCoroutineScope()
+        SwitchRow("保存播放日志", logEnabled) { on ->
+            logScope.launch {
+                val real = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    xyz.etkn.mobile.data.diagnostics.Diagnostics.setEnabled(ctx, on)
+                }
+                logEnabled = real
+                runCatching { graph.settings.setDiagnosticsEnabled(real) }
+                if (!real && on) {
+                    android.widget.Toast.makeText(ctx, "日志启动失败", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        // 播放器日志垫底
         IosValueRow("播放器日志", "导出") { onOpenLogs() }
     }
 
-    if (state.release != null) {
-        IosGroupTitle("新版本")
-        IosGroup { UpdatePanel(state) }
-    }
 }
 
 /** Shown once after an automatic check finds a newer release. */
 @Composable
+/**
+ * 有更新时的提示窗 —— 2026-11-29（#263）**改成 iOS 卡片弹窗**。
+ *
+ * 用户原话：「有更新的时候弹出那个窗，也是老安卓风，也需要改一下」
+ * 以及：「这个更新版本，上边的那些英文字母串啥的都不要」
+ *
+ * 原来：Material `ModalBottomSheet` + headlineSmall 标题 + 左对齐。
+ * 现在：iOS 居中卡片（18dp 圆角、白底、标题居中半粗），
+ * 内容区复用 [UpdatePanel]（它内部的说明已经过滤掉链接行了）。
+ */
 fun UpdatePrompt() {
     val graph = LocalContext.current.graph
     val state by graph.updates.state.collectAsStateWithLifecycle()
     if (!state.prompt || state.release == null) return
-    GlassSheet(
+    val release = state.release!!
+    Dialog(
         onDismissRequest = graph.updates::dismissPrompt,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Text(
-            "发现新版本 v${state.release!!.version}",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
-        Text(
-            "当前 v${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-        )
-        UpdatePanel(state)
-        Spacer(Modifier.height(24.dp))
+        Box(
+            Modifier.fillMaxSize().background(Color(0x4D000000)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.fillMaxWidth(0.88f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White),
+            ) {
+                Text(
+                    "发现新版本 v${release.version}",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF000000),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 2.dp),
+                )
+                Text(
+                    "当前 v${BuildConfig.VERSION_NAME}",
+                    fontSize = 13.sp,
+                    color = Color(0xFF8A8A8E),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                )
+                UpdatePanel(state)
+                // 底部「以后再说」纯文字按钮
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFFE5E5EA)))
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        .clickable { graph.updates.dismissPrompt() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("以后再说", fontSize = 17.sp, color = Color(0xFF007AFF))
+                }
+            }
+        }
     }
 }
 
@@ -192,13 +277,38 @@ private fun UpdatePanel(state: UpdateState) {
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        if (release.notes.isNotBlank()) {
+        /**
+         * 2026-11-29（#262）**更新说明里过滤掉链接和英文串**。
+         *
+         * 用户原话：
+         *   「这个更新版本，上边的那些英文字母串啥的都不要」
+         *
+         * 截图里那串是 `https://github.com/.../compare/v1.26.7...v1.26.8` ——
+         * 它是 GitHub Release 的 body 里带的（我发版时写的 compare 链接），
+         * 对用户来说没有任何意义。
+         *
+         * 过滤规则：
+         * · 去掉整行 http/https 链接
+         * · 去掉整行只有 URL 或 markdown 链接语法的行
+         * · 去掉 `Full Changelog:` 这类 GitHub 自动追加的行
+         */
+        val cleanNotes = release.notes.lines()
+            .filterNot { line ->
+                val t = line.trim()
+                t.startsWith("http://") || t.startsWith("https://") ||
+                    t.startsWith("Full Changelog") ||
+                    t.startsWith("**Full Changelog") ||
+                    t.matches(Regex("^\\[.*\\]\\(https?://.*\\)$"))
+            }
+            .joinToString("\n")
+            .trim()
+        if (cleanNotes.isNotBlank()) {
             Text(
-                release.notes,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                cleanNotes,
+                fontSize = 15.sp,
+                color = IOSValue,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
         val running = state.download is DownloadState.Running || state.download is DownloadState.Verifying

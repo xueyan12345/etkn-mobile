@@ -96,6 +96,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.foundation.layout.heightIn
 import xyz.etkn.mobile.ui.components.IosSlider
+import xyz.etkn.mobile.ui.components.GlassDialog
 
 enum class SettingsPage(val title: String) {
     Appearance("外观"),
@@ -328,9 +329,6 @@ fun SettingsScreen(page: SettingsPage) {
                             // 用户口径（2026-11-23）：照参考图的缓存设置六项
                             CacheSettings(settings)
                         }
-                        // ── 卡 4：WiFi 退出 ──
-                        // 用户口径（2026-11-27 #74）：放最后
-                        WifiExitSettings(settings)
                     }
                     SettingsPage.Danmaku -> IosGroup { DanmakuControls(settings.danmaku) { scope.launch { graph.settings.setDanmaku(it) } } }
                     SettingsPage.Update -> AboutSettings(settings) { exportingLog = true }
@@ -756,29 +754,19 @@ private fun NumberRow(label: String, value: Int, unit: String, options: List<Int
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    /**
+     * 2026-11-29（#263）：选择弹窗换成 iOS 样式（白卡 + 蓝勾 + 取消）。
+     */
     if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(label) },
-            text = {
-                Column {
-                    options.forEach { option ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onPick(option); open = false }
-                                .padding(vertical = 12.dp),
-                        ) {
-                            Text(
-                                "$option $unit",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (option == value) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (option == value) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
+        xyz.etkn.mobile.ui.components.IosChoiceDialog(
+            title = label,
+            options = options.map { "$it $unit" },
+            selectedIndex = options.indexOfFirst { it == value },
+            onPick = { idx ->
+                options.getOrNull(idx)?.let { onPick(it) }
+                open = false
             },
-            confirmButton = { TextButton(onClick = { open = false }) { Text("取消") } },
+            onDismiss = { open = false },
         )
     }
 }
@@ -807,7 +795,7 @@ private fun formatBytes(bytes: Long): String = when {
  * WiFi 名称**不是输入框**，是弹窗列出系统保存过的网络让你点。
  */
 @Composable
-private fun WifiExitSettings(settings: Settings) {
+internal fun WifiExitSettings(settings: Settings) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val graph = context.graph
@@ -901,7 +889,7 @@ private fun WifiExitSettings(settings: Settings) {
     }
 
     if (pickerOpen) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { pickerOpen = false },
             title = { Text("选择 WiFi") },
             text = {

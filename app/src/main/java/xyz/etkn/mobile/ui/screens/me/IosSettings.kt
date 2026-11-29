@@ -233,30 +233,34 @@ internal fun <T> IosChoiceSheet(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {},
-        title = { Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(Modifier.fillMaxWidth()) {
-                options.forEachIndexed { i, option ->
-                    if (i > 0) IosDivider()
-                    Row(
-                        Modifier.fillMaxWidth().height(44.dp)
-                            .clickable(role = Role.RadioButton) {
-                                onSelect(option); onDismiss()
-                            }
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(name(option), fontSize = 17.sp, modifier = Modifier.weight(1f))
-                        if (option == selected) {
-                            Text("✓", fontSize = 17.sp, color = Color(0xFF007AFF))
-                        }
-                    }
-                }
-            }
+    /**
+     * 2026-11-29（#263）**从 Material AlertDialog 换成 iOS 卡片**。
+     *
+     * 用户发来主题选择的截图说：「主题这个菜单选项也是老安卓风」。
+     *
+     * 原来是 `AlertDialog` + 自绘的选项列 —— 内容对，但外壳是 Material：
+     * 圆角 28dp、标题左对齐、宽度贴边、背景带主题色相。
+     *
+     * 现在用公共的 [IosChoiceDialog]：
+     * ```
+     * 270dp 宽 / 14dp 圆角 / 纯白
+     * 标题 13sp 灰字居中
+     * 选项 44dp 高、选中项右侧蓝色 ✓
+     * 底部"取消"17sp 蓝色
+     * ```
+     * 这是 iOS UIActionSheet 的标准样子。
+     */
+    val labels = options.map(name)
+    val selIndex = options.indexOfFirst { it == selected }
+    xyz.etkn.mobile.ui.components.IosChoiceDialog(
+        title = title,
+        options = labels,
+        selectedIndex = selIndex,
+        onPick = { idx ->
+            options.getOrNull(idx)?.let(onSelect)
+            onDismiss()
         },
+        onDismiss = onDismiss,
     )
 }
 

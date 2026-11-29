@@ -271,8 +271,21 @@ private fun DiscoverTopBar(
      * ```
      * 不再有胶囊、不再有圆形玻璃、不再有第三个形状。
      */
+    /**
+     * 2026-11-29（#265）**顶栏加实色背景，内容不再透到状态栏**。
+     *
+     * 用户原话：「这个顶部莫不如就直接不让它这种透过来，像是音乐那个界面……
+     *            音乐的顶上是全白的，就不会出现这种透过去的情况」
+     *
+     * 原来这一栏只有 `windowInsetsPadding(statusBars)`（把内容往下推），
+     * 自身是透明的，列表滚上来就从它后面透过去。
+     *
+     * 现在给整栏铺 #F2F2F7（和页面同色），滚动内容被挡在下面。
+     */
     Column(
-        modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+        modifier.fillMaxWidth()
+            .background(IosSettingsBackground)
+            .windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = Etkn.space.screen, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -405,8 +418,28 @@ private fun DiscoverGrid(
 @Composable
 fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp? = null) {
     val url = images().tmdb(item.posterPath, "w342")
+    /**
+     * 2026-11-29（#267）**修「卡片圆角把年份切掉」**。
+     *
+     * 用户原话：
+     *   「它的每一个影视好像都有，外边包着一个胶囊，它那个下边的倒角会盖住
+     *    下边的年份……探索界面的好像都是这个问题」
+     *
+     * 根因：
+     * ```kotlin
+     * Column(... .clip(CardShape) ...) {      // ← 整个卡片（含文字）被圆角裁
+     *     Box(... .clip(CardShape)) { 海报 }
+     *     Text(标题)
+     *     Text(年份)                            // ← 落在底部圆角里，被切掉
+     * }
+     * ```
+     * `clip` 是"裁切"不是"圆角背景"，所以卡片底部的年份正好被圆角吃掉。
+     *
+     * iOS/安卓的常规做法：**只有图片裁圆角，文字区域不裁**。
+     * 现在去掉外层 clip，保留海报自己那层。
+     */
     Column(
-        modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clip(CardShape).clickable(onClick = onClick),
+        modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()).clickable(onClick = onClick),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(CardShape)) {
             Artwork(url, Modifier.fillMaxSize(), item.title, placeholder = Icons.Rounded.Movie)

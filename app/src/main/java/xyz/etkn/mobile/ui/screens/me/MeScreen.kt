@@ -288,13 +288,32 @@ fun MeScreen() {
         }
     }
 
+    /**
+     * 2026-11-29（#263）**退出登录改成 iOS 弹窗**。
+     *
+     * 用户原话：「退出登录的界面还是老安卓风」
+     *
+     * 原来用的是 `GlassDialog`（Material AlertDialog 包一层玻璃）+
+     * Material `TextButton` —— 按钮是大写/带 ripple/有内边距的 Material 样式。
+     *
+     * 现在用 [IosAlertDialog]：白卡 14dp 圆角、标题居中半粗、
+     * 「退出」用红色（危险操作）、「取消」蓝色，两个按钮并排中间一条竖线。
+     *
+     * 逻辑一行未改：`graph.music.stop()` + `graph.sessions.logout()`。
+     */
     if (confirmLogout) {
-        GlassDialog(
-            onDismissRequest = { confirmLogout = false },
-            title = { Text("退出登录？") },
-            text = { Text("将退出 ${session.userName} 在 ${session.serverName} 上的登录。") },
-            confirmButton = { TextButton(onClick = { confirmLogout = false; graph.music.stop(); scope.launch { graph.sessions.logout() } }) { Text("退出") } },
-            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("取消") } },
+        xyz.etkn.mobile.ui.components.IosAlertDialog(
+            title = "退出登录？",
+            message = "将退出 ${session.userName} 在 ${session.serverName} 上的登录",
+            confirmText = "退出",
+            dismissText = "取消",
+            destructive = true,
+            onConfirm = {
+                confirmLogout = false
+                graph.music.stop()
+                scope.launch { graph.sessions.logout() }
+            },
+            onDismiss = { confirmLogout = false },
         )
     }
 }
