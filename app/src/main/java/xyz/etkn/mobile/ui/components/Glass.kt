@@ -43,6 +43,11 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.Corner
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 
 /**
  * Blur source behind the app chrome (dock, mini player); null means "no blur, paint flat".
@@ -145,22 +150,67 @@ fun GlassBackBar(
     onBack: () -> Unit,
     actions: @Composable RowScope.(onGlass: Boolean) -> Unit = {},
 ) {
-    val shape = Corner.pill
-    Row(
-        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = Etkn.space.screen, vertical = 6.dp)
-            .then(if (collapsed) Modifier.glass(shape, elevation = 8.dp, state = haze) else Modifier)
-            .height(52.dp)
-            .padding(horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    /**
+     * 2026-11-29（#257）**改成 iOS 全宽顶栏，不再是悬浮胶囊**。
+     *
+     * 用户原话：
+     *   「所有的设置页里面，最顶上这个还是跟以前一样啊，这块没改掉，
+     *    这块也得改成跟现在的风格一样」
+     *
+     * ## 原来的样子
+     *
+     * ```
+     * 左右各留 16dp 边距的一颗胶囊，半透明毛玻璃 + 1dp 描边，
+     * 悬浮在内容上方（内容从它底下滚过去）
+     * ```
+     * 这是"沉浸式播放页"的做法，用在设置页上就很不搭 ——
+     * 设置页是文档型页面，不是媒体背景。
+     *
+     * ## iOS 的样子
+     *
+     * ```
+     * 通栏（edge-to-edge），没有左右边距、没有圆角、没有描边
+     * 背景：浅灰 #F2F2F7，和页面同色（滚动时内容从底下过，但看不清）
+     * 底部一条 0.5dp 分隔线（hairline），内容滚到底才显形
+     * 返回箭头 + 标题左对齐，箭头是 iOS 的 chevron（不是圆底按钮）
+     * ```
+     *
+     * 注意：`haze` 参数保留（别处可能还有引用），但这里不再用它做背景 ——
+     * 设置页的顶栏是实色，模糊没有意义还费性能。
+     */
+    Column(
+        Modifier.fillMaxWidth()
+            .background(IosSettingsBackground)
+            .windowInsetsPadding(WindowInsets.statusBars),
     ) {
-        ArtworkBackButton(onBack, onGlass = collapsed)
-        Text(
-            if (collapsed) title else "",
-            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
-        )
-        actions(collapsed)
+        Row(
+            Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 返回：iOS 的 ‹ 箭头，蓝色，可点区域做大
+            Box(
+                Modifier.size(44.dp).clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack, "返回",
+                    tint = Color(0xFF007AFF),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Text(
+                title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF000000),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 2.dp),
+            )
+            actions(true)
+        }
+        // 底部 hairline（iOS 的 separator）
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x29000000)))
     }
 }
 

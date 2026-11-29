@@ -105,7 +105,7 @@ enum class SettingsPage(val title: String) {
      * 从「外观」搬过来：首页推荐、隐藏媒体库（都按账号独立）。
      * 从「播放」搬过来：最新列表隐藏已观看（服务端存）、入库与获取通知（本地存）。
      */
-    MediaLibrary("媒体库设置"),
+    MediaLibrary("媒体库"),
     Playback("播放"),
     Danmaku("弹幕"),
     /**
@@ -233,7 +233,34 @@ fun SettingsScreen(page: SettingsPage) {
                      */
                     SettingsPage.MediaLibrary -> {
                         val mlContext = LocalContext.current
-                        val mlSessionKey = (graph.sessions.state.collectAsStateWithLifecycle().value as? SessionState.SignedIn)?.session?.key
+                        val mlSession = (graph.sessions.state.collectAsStateWithLifecycle().value as? SessionState.SignedIn)?.session
+                        val mlSessionKey = mlSession?.key
+                        // #256：session 未就绪时整块不画（避免"先画错再改"的闪烁）
+                        if (mlSession != null) {
+                        /**
+                         * 2026-11-29（#256）**修「打开媒体库设置时闪一下」**。
+                         *
+                         * 用户原话：「我每次打开媒体库的时候，里面的东西感觉好像闪了一下」
+                         *
+                         * ## 根因（两层）
+                         *
+                         * ① `SessionManager._state` 初值是 `SessionState.Restoring`，
+                         *    要等 SecureBox 从磁盘解出来才变成 SignedIn。所以这一页
+                         *    第一次组合时 `mlSessionKey` **一定是 null**，
+                         *    几十毫秒后才变成真 key → `remember(mlSessionKey)` 重新计算
+                         *    → 开关/选项从默认值跳到真实值。
+                         * ② 下面 `ServerHideWatchedLatest()` 异步拉服务端偏好，
+                         *    数据没回来那行直接 `return` 不渲染，回来才冒出来。
+                         *
+                         * 两件事加起来就是用户看到的"闪一下"。
+                         *
+                         * ## 现在
+                         *
+                         * session 还没就绪（Restoring）时，**整块什么都不画**，
+                         * 让这一页先空着；等状态定了再一次性渲染。
+                         * 这样用户看到的是"页面出来时内容就是对的"，
+                         * 而不是"先画一遍错的、再改一遍"。
+                         */
                         val heroNow = remember(mlSessionKey, settings.heroMode) {
                             HeroModePerAccount.read(mlContext, mlSessionKey, settings.heroMode)
                         }
@@ -263,6 +290,7 @@ fun SettingsScreen(page: SettingsPage) {
                                 scope.launch { graph.settings.setIngestNotices(it) }
                             }
                         }
+                    }
                     }
                     SettingsPage.Playback -> {
                         // ── 卡 1：播放行为（内核/解码/倍速/连播）──

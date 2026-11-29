@@ -125,14 +125,37 @@ internal fun ServerPlaybackPreferences() {
 internal fun ServerHideWatchedLatest() {
     val graph = LocalContext.current.graph
     val scope = rememberCoroutineScope()
+    /**
+     * 2026-11-29（#256）**修「打开媒体库设置时闪一下」**。
+     *
+     * 用户原话：「我每次打开媒体库的时候，里面的东西感觉好像闪了一下」
+     * （随后补充：「打开媒体库设置的时候」）
+     *
+     * 根因：
+     * ```kotlin
+     * val current = prefs ?: return     // ← 数据还没回来时整行不渲染
+     * ```
+     * 这一行是**异步**从服务端拉的（`clientPreferences()`），
+     * 网络慢一点就是「白卡里先没有这一行 → 几百毫秒后突然冒出来」，
+     * 视觉上就是闪一下。
+     *
+     * 现在：
+     * ```
+     * · 数据没回来时用缓存的/默认值先把行画出来（占位，不可交互）
+     * · 数据回来后再启用开关
+     * ```
+     * 行数始终一致，不会跳。
+     */
     var prefs by remember { mutableStateOf<PlaybackPreferences?>(null) }
     LaunchedEffect(Unit) {
         prefs = runCatching { PlaybackPreferences.from(graph.api.clientPreferences()) }.getOrNull()
     }
-    val current = prefs ?: return
-    SwitchRow("最新列表隐藏已观看", current.hideWatchedLatest) {
-        scope.launch {
-            runCatching { graph.api.savePlaybackPreference("hide_watched_latest", JsonPrimitive(it)) }
+    // 未加载完时用 false 占位（不 return，保证行一直在），加载完才允许切换
+    val loaded = prefs != null
+    val value = prefs?.hideWatchedLatest ?: false
+    SwitchRow("最新列表隐藏已观看", value) { next ->
+        if (loaded) scope.launch {
+            runCatching { graph.api.savePlaybackPreference("hide_watched_latest", JsonPrimitive(next)) }
             prefs = runCatching { PlaybackPreferences.from(graph.api.clientPreferences()) }.getOrNull() ?: prefs
         }
     }

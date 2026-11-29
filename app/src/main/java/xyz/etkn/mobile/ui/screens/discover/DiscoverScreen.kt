@@ -41,10 +41,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -81,7 +79,6 @@ import xyz.etkn.mobile.ui.components.InlineLoading
 import xyz.etkn.mobile.ui.components.LoadingState
 import xyz.etkn.mobile.ui.components.MessageState
 import xyz.etkn.mobile.ui.components.PillGap
-import xyz.etkn.mobile.ui.components.PillToggle
 import xyz.etkn.mobile.ui.components.formatRating
 import xyz.etkn.mobile.ui.components.glassSource
 import xyz.etkn.mobile.ui.components.images
@@ -93,6 +90,10 @@ import xyz.etkn.mobile.ui.theme.Corner
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
 import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun DiscoverScreen() {
@@ -247,49 +248,116 @@ private fun DiscoverTopBar(
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
+    /**
+     * 2026-11-29（#258）**探索页顶栏去安卓味**。
+     *
+     * 用户原话：「还有探索的页面最上方那几个，改一下」
+     *
+     * ## 原来
+     *
+     * ```
+     * 左：玻璃胶囊里塞三个 PillToggle 药丸（影视/剧集/人物）
+     * 右：两个圆形玻璃按钮（搜索、筛选）悬浮着
+     * 搜索时：再叠一个 GlassPiece + SearchBarDefaults.InputField 大药丸
+     * ```
+     * 三个不同形状的玻璃块拼在一起，是典型的"Material + 自定义玻璃"混搭。
+     *
+     * ## 现在（和搜索页同一套语言）
+     *
+     * ```
+     * 第一行：iOS 分段控件（浅灰底槽 + 白色选中块，通栏）
+     * 第二行（仅搜索时）：10dp 圆角浅灰搜索框，右侧一个蓝色"取消"
+     * 右上角两个动作 → 合并成行尾的一个「筛选」图标按钮（无玻璃底）
+     * ```
+     * 不再有胶囊、不再有圆形玻璃、不再有第三个形状。
+     */
     Column(
-        modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = Etkn.space.screen, vertical = 6.dp),
+        modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = Etkn.space.screen, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 用户口径（2026-11-23）：顶部这排按钮太大，按整体协调感缩小一档（40dp 高度、图标 20dp）。
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                GlassPiece(haze, Corner.pill) {
-                    Row(Modifier.padding(horizontal = 3.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(PillGap)) {
-                        DiscoverKind.entries.forEach { option ->
-                            PillToggle(checked = option == kind, onClick = { onKind(option) }) {
-                                Text(option.label, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
+            // iOS 分段控件，占满剩余宽度
+            Row(
+                Modifier.weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xFFE3E3E8))
+                    .padding(2.dp),
+            ) {
+                DiscoverKind.entries.forEach { option ->
+                    val sel = option == kind
+                    Box(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(7.dp))
+                            .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
+                            .clickable { onKind(option) }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            option.label,
+                            fontSize = 13.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (sel) Color(0xFF000000) else Color(0xFF6B6B70),
+                        )
                     }
                 }
             }
-            GlassPiece(haze, CircleShape) {
-                IconButton(onClick = onToggleSearch, modifier = Modifier.size(40.dp)) {
+            // 搜索图标（切换内联搜索框）
+            Box(
+                Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggleSearch),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
+                    if (searching) "关闭搜索" else "搜索",
+                    tint = Color(0xFF007AFF),
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            // 筛选（有筛选条件时右上角一个红点）
+            Box(
+                Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onFilter),
+                contentAlignment = Alignment.Center,
+            ) {
+                BadgedBox(badge = {
+                    if (filters > 0) Badge(containerColor = Color(0xFFFF3B30)) { Text(filters.toString()) }
+                }) {
                     Icon(
-                        if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
-                        if (searching) "关闭搜索" else "搜索",
-                        modifier = Modifier.size(20.dp),
+                        Icons.Rounded.Tune, "筛选",
+                        tint = Color(0xFF007AFF),
+                        modifier = Modifier.size(19.dp),
                     )
-                }
-            }
-            GlassPiece(haze, CircleShape) {
-                IconButton(onClick = onFilter, modifier = Modifier.size(40.dp)) {
-                    BadgedBox(badge = { if (filters > 0) Badge { Text(filters.toString()) } }) {
-                        Icon(Icons.Rounded.Tune, "筛选", modifier = Modifier.size(20.dp))
-                    }
                 }
             }
         }
         if (searching) {
-            GlassPiece(haze, Corner.pill, Modifier.fillMaxWidth()) {
-                SearchBarDefaults.InputField(
-                    textFieldState = text,
-                    searchBarState = rememberSearchBarState(),
-                    onSearch = { keyboard?.hide(); onSearch(it) },
-                    placeholder = { Text("搜索 TMDb 片名") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    modifier = Modifier.fillMaxWidth(),
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFFE3E3E8))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Search, "搜索", tint = Color(0xFF8A8A8E), modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(7.dp))
+                Box(Modifier.weight(1f)) {
+                    if (text.text.isEmpty()) {
+                        Text("搜索 TMDb 片名", fontSize = 17.sp, color = Color(0xFF8A8A8E))
+                    }
+                    BasicTextField(
+                        state = text,
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = Color(0xFF000000)),
+                        singleLine = true,
+                        cursorBrush = SolidColor(Color(0xFF007AFF)),
+                    )
+                }
+                Text(
+                    "取消",
+                    fontSize = 15.sp,
+                    color = Color(0xFF007AFF),
+                    modifier = Modifier.clickable { keyboard?.hide(); onToggleSearch() },
                 )
             }
         }

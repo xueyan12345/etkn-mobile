@@ -212,7 +212,7 @@ fun MeScreen() {
                 val mLibSessionKey = (graph.sessions.state.collectAsStateWithLifecycle().value as? SessionState.SignedIn)?.session?.key
                 val mLibSummary = settings.heroMode.label +
                     if (HiddenLibrariesPerAccount.read(context, mLibSessionKey)) " · 已隐藏" else ""
-                Entry(Icons.Rounded.VideoLibrary, "媒体库设置", mLibSummary) {
+                Entry(Icons.Rounded.VideoLibrary, "媒体库", mLibSummary) {
                     nav.to(SettingsRoute(SettingsPage.MediaLibrary.name))
                 }
                 Entry(Icons.Rounded.PlayCircle, "播放", "解码 · ${settings.decoder.label}") { nav.to(SettingsRoute(SettingsPage.Playback.name)) }
