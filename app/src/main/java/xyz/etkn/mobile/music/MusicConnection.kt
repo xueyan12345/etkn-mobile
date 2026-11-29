@@ -2904,27 +2904,6 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     }
 
 
-/**
- * 给「车机歌词第二条通道」用的持有者（2026-11-29，#245）。
- *
- * `MusicService` 建好 `MediaSession` 后把 platform token 和 context 放进来，
- * `MusicConnection.pushLyricsToPlatformSession()` 从这里取。
- *
- * 为什么不在 MusicConnection 里直接拿：MediaSession 归 MusicService 所有，
- * MusicConnection 只有 player。中间隔一层 object 是最小侵入的做法，
- * 不改变任何现有依赖方向。
- */
-object LyricsBridge {
-    @Volatile var platformToken: android.media.session.MediaSession.Token? = null
-    @Volatile var appContext: android.content.Context? = null
-
-    fun install(context: android.content.Context, session: androidx.media3.session.MediaSession) {
-        appContext = context.applicationContext
-        platformToken = runCatching {
-            session.platformToken as? android.media.session.MediaSession.Token
-        }.getOrNull()
-    }
-}
 }
 
 /**
@@ -2957,3 +2936,25 @@ data class MusicMemory(
     val queueArtists: List<String> = emptyList(),
     val queueTags: List<String> = emptyList(),
 )
+
+/**
+ * 给「车机歌词第二条通道」用的持有者（2026-11-29，#245）。
+ *
+ * `MusicService` 建好 `MediaSession` 后把 platform token 和 context 放进来，
+ * `MusicConnection.pushLyricsToPlatformSession()` 从这里取。
+ *
+ * 为什么不在 MusicConnection 里直接拿：MediaSession 归 MusicService 所有，
+ * MusicConnection 只有 player。中间隔一层 object 是最小侵入的做法，
+ * 不改变任何现有依赖方向。
+ */
+object LyricsBridge {
+    @Volatile var platformToken: android.media.session.MediaSession.Token? = null
+    @Volatile var appContext: android.content.Context? = null
+
+    fun install(context: android.content.Context, session: androidx.media3.session.MediaSession) {
+        appContext = context.applicationContext
+        platformToken = runCatching {
+            session.platformToken as? android.media.session.MediaSession.Token
+        }.getOrNull()
+    }
+}
