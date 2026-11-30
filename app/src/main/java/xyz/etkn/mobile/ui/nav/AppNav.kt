@@ -40,6 +40,74 @@ class AppNav(
 
     fun to(route: Any) = controller.navigate(route) { launchSingleTop = true }
 
+    /**
+     * **进详情页前预取头图**（2026-11-30 修「进详情页头图闪一下」）。
+     *
+     * 用户原话：
+     * ```
+     * 「直接点击就直接取图，没有图，就灰色，图有了直接就覆盖就完事了呗」
+     * 「不闪就行」
+     * ```
+     *
+     * ## 闪的根因
+     * 详情页头图请求的是 **1080 宽**那张（bucket 1080）；
+     * 列表卡片请求的是 **480 宽**（bucket 480）。
+     * ```
+     * URL 不同 → Coil 磁盘/内存都命中不了 → 进页面后必须重新下载
+     * → 那 0.3~0.5 秒只能看到灰底 → 用户以为"闪了一下"
+     * ```
+     *
+     * ## 修法：点下去的那一瞬间就开始下载
+     * 用户从列表页看到点击卡片 → 手指抬起 → 导航 → 详情页首帧。
+     * 这中间有 200~400ms，足够发起请求并解析一部分。
+     * 所以在**导航之前**用同一套 URL 规则把图请求进 Coil 缓存，
+     * 等详情页真正要画的时候，内存/磁盘里大概率已经有了 → 首帧就是图，不闪。
+     *
+     * ## 注意
+     * ```
+     * · 只是预取，**不阻塞导航** —— 用户点击依然零延迟跳转
+     * · 失败也不影响任何功能（图到时候照常加载）
+     * · 宽度用 1080，与详情页头图完全一致，才能真正命中
+     * ```
+     */
+    private fun prefetchHero(item: Item) {
+        runCatching {
+            val session = context.graph.sessions.current ?: return
+            val urls = xyz.etkn.mobile.data.api.ImageUrls(session.server, session.userId)
+            /**
+             * 详情页头图的实际算法（见 DetailScreen）：
+             * ```
+             * stableId = artFor.seriesId ?: artFor.id
+             * 优先 Backdrop + tag，其次 Primary + tag
+             * ```
+             * 宽度取 1080（详情页手机端 bucket），保证 URL 完全一致。
+             */
+            val stableId = item.seriesId?.takeIf { it.isNotBlank() } ?: item.id
+            /**
+             * **宽度必须和详情页算出来的完全一致**，否则 URL 不同、缓存命中不了。
+             * 详情页用 `maxWidth.px()`（屏幕宽度像素），再经 `bucket()` 归档。
+             * 这里照同样规则算：屏幕宽 → bucket。
+             */
+            // 详情页的 widthPx 就是屏幕宽度像素；image() 内部会再 bucket 归档，
+            // 这里传屏幕真实宽度即可，两边的最终 URL 因此完全一致。
+            val targetPx = context.resources.displayMetrics.widthPixels
+            val url = item.backdropTags.firstOrNull()?.let { tag ->
+                runCatching { urls.image(stableId, "Backdrop", targetPx, tag) }.getOrNull()
+            } ?: item.imageTags["Primary"]?.let { tag ->
+                runCatching { urls.image(stableId, "Primary", targetPx, tag) }.getOrNull()
+            } ?: return
+            scope.launch {
+                runCatching {
+                    coil3.SingletonImageLoader.get(context).enqueue(
+                        coil3.request.ImageRequest.Builder(context)
+                            .data(url)
+                            .build(),
+                    )
+                }
+            }
+        }
+    }
+
     /** The title an item belongs to: an episode opens its series, anything else itself. */
     fun openTitle(item: Item) {
         val series = item.seriesId
@@ -90,6 +158,7 @@ class AppNav(
          * 详情页首帧直接画出来，网络回来再静默补全。
          */
         DetailSeed.put(watching ?: item)
+        prefetchHero(watching ?: item)
         to(DetailRoute(watching?.id ?: item.id))
     }
 
@@ -102,6 +171,7 @@ class AppNav(
             item.type == "Folder" || item.type == "BoxSet" -> to(LibraryRoute(item.id, item.name, "folder"))
             else -> {
                 DetailSeed.put(item)      // 同上：先播种再导航
+                prefetchHero(item)        // 预取头图：进页面就能直接出图，不闪
                 to(DetailRoute(item.id))
             }
         }
