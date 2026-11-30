@@ -1673,19 +1673,30 @@ private fun MetaLines(
      * ```
      * 只改这一栏内部的分布，行数、字号、文案一律不动。
      */
-    val lineCount = listOfNotNull(
-        ratingLine.takeIf { ratings.isNotEmpty() },
-        dateLine,
-        genreLine.takeIf { item.genres.isNotEmpty() },
-    ).size
     Column(
         Modifier.fillMaxHeight(),
         horizontalAlignment = align,
-        verticalArrangement = if (lineCount >= 3) {
-            Arrangement.SpaceBetween
-        } else {
-            Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
-        },
+        /**
+         * **保留原行距，整组在这块高度里垂直居中**（2026-11-30）。
+         *
+         * 用户原话：
+         * ```
+         * 「超高了，他们仨，他们仨现在离得太远了，一点也不自然」
+         * ```
+         *
+         * ## 为什么不再用 SpaceBetween
+         * 右栏是 4 行（视频 / 容量码率 / 音频 / 字幕），左栏只有 3 行。
+         * 用 `SpaceBetween` 强制铺满右栏高度 → 左边行距被拉成 1.5 倍、
+         * 局部接近 2 倍，看着松散不自然。
+         *
+         * ## 现在
+         * ```
+         * 永远保留原始的 6dp 行距（行与行的疏密跟以前一样）
+         * 整组在右栏那块高度里垂直居中（不贴顶 = 不「偏上」）
+         * ```
+         * 左栏行距、字号、行数一律不动，只是这组文字在竖向的位置。
+         */
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
         ratingLine()
         dateLine()
