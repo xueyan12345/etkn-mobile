@@ -486,8 +486,53 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                      * 单集页的 target 就是这一集自己，压根不需要它。
                      * 但原来无条件请求并 await，等于每次切集白等 234ms。
                      */
+                    /**
+                     * **target 一到就立刻预取那一集的详情**（2026-11-30）。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「那没有播放记录的，直接就放有播放记录的第一集就完了呗。
+                     *   反正最后返回看到详情页的也是第一集」
+                     * ```
+                     *
+                     * ## 原来为什么慢
+                     * 剧集页（没有播放记录）的流程是**两步串行**：
+                     * ```
+                     * ① load(item-19529 剧集)   耗时 782ms
+                     * ② 拿到 target = 第一集 → show(item-19531) → 又 load 一次 472ms
+                     * 合计 1254ms
+                     * ```
+                     * 用户最后看到的就是第一集，中间那次「剧集页」纯属白等。
+                     *
+                     * ## 现在
+                     * `target` 一返回就**立刻并行**发起那一集的详情请求
+                     * （走 Store 模式，会落盘）。
+                     * 等 ① 跑完调 `show()` 时，第二份数据已经在路上甚至已到，
+                     * 相当于把 ② 的 472ms 藏进 ① 的时间里。
+                     *
+                     * 注意：**不改变任何 UI 行为** —— 依然是不闪一帧剧集页、
+                     * 直接进第一集，只是把第二次请求提前并发。
+                     */
                     val target = if (seriesId != null && (item.isSeries || item.isSeason)) {
-                        async { runCatching { api.playbackTarget(seriesId, if (item.isSeason) item.id else null) }.getOrNull() }
+                        async {
+                            runCatching {
+                                api.playbackTarget(seriesId, if (item.isSeason) item.id else null)
+                            }.getOrNull()?.also { t ->
+                                /**
+                                 * 立刻并行预取「即将要显示的那一集」的完整详情。
+                                 * 用 `viewModelScope.launch` 而不是在这个 `async` 里
+                                 * 再开协程 —— 这里只是发起方，结果直接写进 ResponseCache，
+                                 * `show()` 之后的 `load()` 会以 READ_HIT 命中它。
+                                 */
+                                viewModelScope.launch {
+                                    runCatching {
+                                        withContext(graph.cacheUse(ResponseCache.Mode.Store)) {
+                                            api.item(t.id, EtknApi.DETAIL_FIELDS)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     } else null
                     /**
                      * 用户口径（2026-11-27，#21）**次要数据不阻塞首屏**。
