@@ -2599,8 +2599,40 @@ class VideoSession(
         progressJob = scope.launch {
             while (isActive) {
                 delay(10_000)
-                if (started && player?.isPlaying == true) report("Progress")
+                if (started) {
+                    /**
+                     * #378：**本地进度**先记（离线也记），再走服务端上报。
+                     *
+                     * `report()` 开头有 `if (offline) return` —— 下载内容播放时
+                     * 完全不会上报，所以本地进度必须在这儿记，不能塞进 report() 里。
+                     */
+                    saveLocalProgress()
+                    if (player?.isPlaying == true) report("Progress")
+                }
             }
+        }
+    }
+
+    /**
+     * 把当前播放位置写进 [xyz.etkn.mobile.data.downloads.LocalProgress]。
+     *
+     * 只记本地，不碰网络。播放器每 10 秒调用一次；退出/切集时 `stopReporting` 也调一次，
+     * 保证"最后看的位置"不会丢。
+     */
+    private fun saveLocalProgress() {
+        val current = item ?: return
+        val core = player ?: return
+        val pos = runCatching { core.currentPosition }.getOrNull()?.coerceAtLeast(0) ?: return
+        val dur = runCatching { core.duration }.getOrNull()
+            ?.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+        if (pos <= 0L && dur <= 0L) return
+        runCatching {
+            xyz.etkn.mobile.data.downloads.LocalProgress.record(
+                context = graph.context,
+                itemId = current.id,
+                positionMs = pos,
+                durationMs = dur,
+            )
         }
     }
 
@@ -2610,7 +2642,11 @@ class VideoSession(
          * 用户口径（2026-11-26）：只要已经起播过（started），退出/切集就要发一次 Stopped，
          * 把当前进度落到服务端。这样「播了几集后退出」每一集都有各自的记录。
          */
-        if (source != null && !stopped && started) report("Stopped")
+        if (source != null && !stopped && started) {
+            // #378：退出/切集时把最后位置落到本地（离线同样生效）
+            saveLocalProgress()
+            report("Stopped")
+        }
         stopped = true
     }
 

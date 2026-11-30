@@ -23,11 +23,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
 
 /**
  * 设置页「值 + 上下箭头」的触发行 —— 展开选项**内联挂在行下面**，不是弹对话框。
@@ -93,21 +96,41 @@ fun InlineChoiceRow(
             ChevronUpDown(open = open)
         }
 
-        if (open) {
-            /**
-             * 展开层：紧贴触发行下方。
-             *
-             * 只做「左侧缩进 + 白色圆角 + 轻阴影」，不再铺满整宽 ——
-             * 参考视频里它是一个比整行窄一点的浮层，视觉上"从这一行长出来"。
-             */
-            Column(
-                Modifier
-                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-                    .fillMaxWidth()
-                    .shadow(6.dp, RoundedCornerShape(10.dp))
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White),
-            ) {
+        /**
+         * 展开层：**浮在页面上的小窗**（2026-11-29 #379 第三版）。
+         *
+         * 用户第二个参考视频：
+         * ```
+         * 「点击之后人家这个相当于再上层弹出来了个小窗，咱们那个是下拉出来个弹窗，
+         *   并且弹窗太大了，弹窗的大小要根据选项的内容决定高度啥的，
+         *   咱们那个都快铺满屏幕了」
+         * ```
+         *
+         * ## 上一版错在哪
+         * 用 `Column` 塞在行下方 → ① 把下面所有行往下推 ② `fillMaxWidth()`
+         * 撑满整行宽，看起来"快铺满屏幕"。
+         *
+         * ## 现在用 DropdownMenu
+         * ```
+         * · 真正的浮层，不参与父布局测量 → 下面的行完全不动
+         * · 宽度 wrapContent（最长选项撑开）+ min 140dp → 不铺满
+         * · 高度 wrapContent（项数决定）+ max 320dp → 内容多才滚动
+         * · 白色 12dp 圆角 + 阴影，选中项左侧深色 ✓
+         * ```
+         * **为什么不用裸 `Popup`**：今天详情页把 DropdownMenu 换成
+         * `Popup(focusable=true)` 后嵌在 Lazy 列表里，整页冻死点不动。
+         * 设置页这些行同样在 LazyColumn 里，必须用 DropdownMenu。
+         */
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier
+                .widthIn(min = 140.dp)
+                .clip(RoundedCornerShape(12.dp)),
+            containerColor = Color.White,
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 options.forEachIndexed { index, option ->
                     val selected = index == selectedIndex
                     Row(
@@ -117,11 +140,12 @@ fun InlineChoiceRow(
                                 onPick(index)
                                 open = false
                             }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .heightIn(min = 44.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // 选中项：左侧一个深色 ✓（参考视频里就是对勾，不是右侧）
+                        // 选中项：左侧一个深色 ✓
                         Box(Modifier.widthIn(min = 14.dp)) {
                             if (selected) {
                                 Text(
@@ -134,7 +158,7 @@ fun InlineChoiceRow(
                         }
                         Text(
                             option,
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             color = Color(0xFF000000),
                             maxLines = 1,
                         )
