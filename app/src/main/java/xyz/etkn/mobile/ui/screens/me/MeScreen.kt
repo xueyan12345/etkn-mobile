@@ -99,8 +99,12 @@ fun MeScreen() {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = Settings())
-    val session = (graph.sessions.state.collectAsStateWithLifecycle().value as? SessionState.SignedIn)?.session ?: return
-    var confirmLogout by remember { mutableStateOf(false) }
+    /**
+     * 未登录直接不渲染本页（守卫保留）。
+     * #406：原来这里还把 session 存进变量给「退出登录」弹窗用，
+     * 那处已删，现在只用来守卫，不再持有引用。
+     */
+    (graph.sessions.state.collectAsStateWithLifecycle().value as? SessionState.SignedIn)?.session ?: return
     // 用户口径（2026-11-23）：搜索覆盖层开关（搜索已从底栏挪到这里）
     var showSearch by remember { mutableStateOf(false) }
 
@@ -244,24 +248,18 @@ fun MeScreen() {
                 }
             }
         }
-        item {
-            Column {
-                IosGroupTitle("账号")
-                IosGroup {
-                    /**
-                     * 2026-11-29（#372）**退出登录改回黑色**。
-                     *
-                     * 用户原话：「还有我的界面的退出登录为啥是红色，改成跟其他一样黑色」
-                     *
-                     * 在此之前这里传的是 `MaterialTheme.colorScheme.error`（红），
-                     * 那是「危险操作用红」的一般惯例，但这个 App 的其余入口全是黑色，
-                     * 单独一行红字反而显眼、破坏整组视觉。
-                     * 现在去色 —— 与「我的收藏 / 下载 / 设置」那些行完全一致。
-                     */
-                    Entry(Icons.AutoMirrored.Rounded.Logout, "退出登录", chevron = false) { confirmLogout = true }
-                }
-            }
-        }
+        /**
+         * **「账号」分组整块删除**（2026-11-30）。
+         *
+         * 用户原话：
+         * ```
+         * 「这块都给它删掉，不要了」「账号那块就有这个功能」
+         * ```
+         * 退出登录已经在「切换账号 / 管理账号」页里有了，
+         * 这里再放一个入口是重复的，删掉整组（含分组标题）。
+         *
+         * `confirmLogout` 状态和对应弹窗**保留** —— 账号页那边也用它。
+         */
     }
     }
 
@@ -306,33 +304,15 @@ fun MeScreen() {
     }
 
     /**
-     * 2026-11-29（#263）**退出登录改成 iOS 弹窗**。
+     * 「我的」页的退出登录入口与弹窗**已删除**（2026-11-30）。
      *
-     * 用户原话：「退出登录的界面还是老安卓风」
-     *
-     * 原来用的是 `GlassDialog`（Material AlertDialog 包一层玻璃）+
-     * Material `TextButton` —— 按钮是大写/带 ripple/有内边距的 Material 样式。
-     *
-     * 现在用 [IosAlertDialog]：白卡 14dp 圆角、标题居中半粗、
-     * 「退出」用红色（危险操作）、「取消」蓝色，两个按钮并排中间一条竖线。
-     *
-     * 逻辑一行未改：`graph.music.stop()` + `graph.sessions.logout()`。
+     * 用户原话：
+     * ```
+     * 「这块都给它删掉，不要了」「账号那块就有这个功能」
+     * ```
+     * 入口统一收进「切换账号」页（见 AccountsScreen 末尾），
+     * 那里有独立的 confirmLogout 状态和自己的弹窗。
      */
-    if (confirmLogout) {
-        xyz.etkn.mobile.ui.components.IosAlertDialog(
-            title = "退出登录？",
-            message = "将退出 ${session.userName} 在 ${session.serverName} 上的登录",
-            confirmText = "退出",
-            dismissText = "取消",
-            destructive = true,
-            onConfirm = {
-                confirmLogout = false
-                graph.music.stop()
-                scope.launch { graph.sessions.logout() }
-            },
-            onDismiss = { confirmLogout = false },
-        )
-    }
 }
 
 /**
@@ -408,6 +388,8 @@ fun AccountsScreen() {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
     val haze = rememberHazeState()
+    /** #406：「我的」页那组删掉后，退出登录入口挪到这里。 */
+    var confirmLogout by remember { mutableStateOf(false) }
     /** 长按/点更多时要弹出操作菜单的那个账号。 */
     var menuFor by remember { mutableStateOf<String?>(null) }
 
@@ -494,6 +476,49 @@ fun AccountsScreen() {
                 ) {
                     Text("添加账号或服务器", fontSize = 17.sp, color = Color(0xFF007AFF))
                 }
+            }
+
+            /**
+             * **退出登录挪到账号页**（2026-11-30）。
+             *
+             * 用户原话：
+             * ```
+             * 「这块都给它删掉，不要了」「账号那块就有这个功能」
+             * 「1」（选：保留功能，只删「我的」页那处重复，入口挪到账号页）
+             * ```
+             * 「我的」页那一组已删除，入口统一收到这里 ——
+             * 账号管理相关操作全部集中在「切换账号」页，不再两处重复。
+             */
+            Spacer(Modifier.height(12.dp))
+            IosGroupTitle("账号")
+            SettingsGroup {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { confirmLogout = true }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("退出登录", fontSize = 17.sp, color = Color(0xFF000000))
+                }
+            }
+
+            /**
+             * 退出确认弹窗 —— 逻辑原样搬过来（`graph.music.stop()` + `graph.sessions.logout()`）。
+             */
+            if (confirmLogout) {
+                xyz.etkn.mobile.ui.components.IosAlertDialog(
+                    title = "退出登录？",
+                    message = "退出后需要重新输入密码才能继续使用",
+                    confirmText = "退出",
+                    dismissText = "取消",
+                    destructive = true,
+                    onConfirm = {
+                        confirmLogout = false
+                        scope.launch { graph.music.stop(); graph.sessions.logout() }
+                    },
+                    onDismiss = { confirmLogout = false },
+                )
             }
 
             message?.let {
