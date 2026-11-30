@@ -1357,7 +1357,30 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                          */
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.weight(1f)) {
+                        /**
+                         * **左栏撑满 Row 高度，让三行均匀分布**（2026-11-30）。
+                         *
+                         * 用户原话：
+                         * ```
+                         * 「他这三行，我想要他这个三行均匀分布在这个区域高度
+                         *   就跟右侧的3行媒体信息那么高，相当于整体的高度，
+                         *   就是右侧媒体信息三行那么高，然后左边这三行均匀分布，
+                         *   现在这个明显就偏上」
+                         * ```
+                         *
+                         * Row 的高度由**较高的一栏（右栏）**决定。
+                         * 左栏加 `fillMaxHeight()` 就能撑到同样高度，
+                         * 里面的 Column 再用 `SpaceBetween` 把三行摊开 ——
+                         * ```
+                         * 左 3 行 → 首行贴顶、末行贴底、中间均分 ≡ 与右栏三行逐行对齐
+                         * 左 2 行 → 首行贴顶、末行贴底，中间自然均分
+                         * ```
+                         *
+                         * ⚠️ 上一版把这个 `fillMaxHeight()` 加到了海报容器上，
+                         * 导致左栏被拉到整个海报的高度（跑到海报顶部）——
+                         * 这次只加在**这一栏的 Box** 上，作用域就是 Row 内部。
+                         */
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
                             MetaLines(item, techSrc, align, ratingFrom = data.seriesItem)
                         }
                         Spacer(Modifier.width(12.dp))
@@ -1643,7 +1666,19 @@ private fun MetaLines(
         }
     }
 
-    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    /**
+     * 三行**均匀分布**在右栏那块的高度里（2026-11-30 用户口径）。
+     *
+     * `fillMaxHeight()` 接住外层 Box 撑开的高度，
+     * `SpaceBetween` 把首行贴顶、末行贴底、中间均分。
+     * 原来写死 `spacedBy(6.dp)` 时，三行挤在一起只占上半段 ——
+     * 就是用户说的「明显偏上」。
+     */
+    Column(
+        Modifier.fillMaxHeight(),
+        horizontalAlignment = align,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
         ratingLine()
         dateLine()
         genreLine()
