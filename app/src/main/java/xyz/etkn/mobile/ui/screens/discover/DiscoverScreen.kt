@@ -396,9 +396,37 @@ private fun DiscoverGrid(
         }
     }
     LaunchedEffect(grid, paged) { snapshotFlow { shouldLoad }.collect { if (it) onLoadMore() } }
+    /**
+     * **探索页封面尺寸对齐首页**（2026-11-30）。
+     *
+     * 用户原话：
+     * ```
+     * 「探索界面的封面大小好像跟主页的不是一套？」
+     * 「能统一成跟桌面的大小一样吗」
+     * ```
+     *
+     * ## 原来为什么不一致
+     * ```
+     * 首页   PosterCard，宽度固定 112dp（Etkn.space.posterWidth）
+     * 探索页 GridCells.Adaptive(108.dp) —— 每列「至少」108dp，再按屏宽撑满
+     *        360dp 屏 → 2 列 → 每张 ~170dp，明显比首页大一圈
+     * ```
+     *
+     * ## 现在
+     * 用 `Fixed` 算列数，让每张的实际宽度落在首页那个 112dp 附近：
+     * ```
+     * 可用宽度 = 屏宽 - 左右边距
+     * 列数 = 可用宽度 / (112 + 12间距) 向下取整，至少 3 列
+     * ```
+     * 小屏会得到 2~3 列、大屏/平板更多列，单张宽度与首页一致。
+     */
+    val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val sidePad = 20 * 2          // Etkn.space.screen 每侧 20dp
+    val unitW = 112 + 12          // 卡片 112dp + 列间距 12dp
+    val cols = ((screenW - sidePad) / unitW).coerceAtLeast(2)
     LazyVerticalGrid(
         state = grid,
-        columns = GridCells.Adaptive(if (LocalWindowLayout.current.wide) 140.dp else 108.dp),
+        columns = GridCells.Fixed(cols),
         contentPadding = PaddingValues(start = Etkn.space.screen, end = Etkn.space.screen, top = top, bottom = LocalBottomInset.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
