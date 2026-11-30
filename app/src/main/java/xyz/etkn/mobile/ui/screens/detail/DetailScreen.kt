@@ -1667,17 +1667,45 @@ private fun MetaLines(
     }
 
     /**
-     * 三行**均匀分布**在右栏那块的高度里（2026-11-30 用户口径）。
+     * **按实际行数决定分布方式**（2026-11-30 用户口径）。
      *
-     * `fillMaxHeight()` 接住外层 Box 撑开的高度，
-     * `SpaceBetween` 把首行贴顶、末行贴底、中间均分。
-     * 原来写死 `spacedBy(6.dp)` 时，三行挤在一起只占上半段 ——
-     * 就是用户说的「明显偏上」。
+     * 用户原话：
+     * ```
+     * 「他这三行，我想要他这个三行均匀分布在这个区域高度，
+     *   就跟右侧的3行媒体信息那么高……然后左边这三行均匀分布，
+     *   现在这个明显就偏上」
+     * 「不对，两行的时候居中分布，那个整体的高度」
+     * ```
+     *
+     * ## 规则
+     * ```
+     * 3 行（有评分）→ SpaceBetween：首行贴顶、末行贴底、中间均分
+     *                ≡ 与右栏三行逐行对齐
+     * 2 行（无评分）→ Center：这组整体在右栏高度里**垂直居中**
+     *                （不是贴顶贴底 —— 那样两行会被拉得过开、显得散）
+     * ```
+     * 高度仍然由外层 `fillMaxHeight()` 撑满右栏那块，
+     * 所以「整体高度 = 右侧媒体信息三行」这一点不变。
      */
+    val lineCount = listOfNotNull(
+        ratingLine.takeIf { ratings.isNotEmpty() },
+        dateLine,
+        genreLine.takeIf { item.genres.isNotEmpty() },
+    ).size
     Column(
         Modifier.fillMaxHeight(),
         horizontalAlignment = align,
-        verticalArrangement = Arrangement.SpaceBetween,
+        /**
+         * 两行时用 `Center` 会丢掉行距（两者贴在一起），
+         * 所以 `Center` 分支改成 `spacedBy(6.dp)` + `Center` 的组合：
+         * `Arrangement.spacedBy(6.dp, Alignment.CenterVertically)`
+         * —— 既保留 6dp 行距，又让整组垂直居中。
+         */
+        verticalArrangement = if (lineCount >= 3) {
+            Arrangement.SpaceBetween
+        } else {
+            Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        },
     ) {
         ratingLine()
         dateLine()
