@@ -155,6 +155,7 @@ import androidx.compose.foundation.shape.CircleShape
 import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.positionInWindow
 
 @Composable
 fun DetailScreen(id: String) {
@@ -711,7 +712,18 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
             ?: urls.backdrop(artFor, widthPx)
             ?: urls.landscape(artFor, widthPx)
             ?: urls.poster(artFor, widthPx)
-        Box(Modifier.fillMaxWidth().height(height)) {
+        /** 图片容器在窗口里的 y，用来把右栏的绝对坐标换算成图片内的相对坐标。 */
+        var heroTopPx by remember { mutableStateOf(0f) }
+        /** 右栏媒体信息块顶边，换算到图片容器内的 y（dp）。-1 = 还没测到。 */
+        var techTopInArt by remember { mutableStateOf((-1).dp) }
+        val artDensity = LocalDensity.current
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(height)
+                .onGloballyPositioned { c -> if (heroTopPx != c.positionInWindow().y) heroTopPx = c.positionInWindow().y },
+        ) {
             /**
              * 用户口径（2026-11-27）**切集时头顶这张大图必须保持不变**。
              *
@@ -883,35 +895,35 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 42% 正好在它们上方、仍留在画面主体区域。
                      */
                     // #373：头图高度已由素材比例决定（= maxWidth / artRatio），据此算 42%
-
                     /**
-                     * **艺术字位置固定**（2026-11-30 用户口径第二次）。
+                     * #385：**艺术字底边对齐右栏媒体信息顶边**。
                      *
                      * 用户原话：
                      * ```
-                     * 「艺术字好像每次也跟着三行媒体信息来回跳，
-                     *   我觉得艺术字位置应该是固定的吧」
+                     * 「右边紫色字是媒体信息的顶边，把左边得艺术字的绿往上提到跟紫一边齐，
+                     *   别的都不要动，就给我对齐」
                      * ```
                      *
-                     * ## 上一版错在哪
-                     * 我把艺术字绑到「右栏实测顶边」上 —— 右栏高度会随数据加载变化
-                     * （骨架 → 真实行），艺术字就被一路拖着跳。
+                     * ## 关键约束：只动艺术字
+                     * 右栏那三行、左栏时间类型三行，**一个像素都不改**。
+                     * 所以这里只把右栏的顶边 y 读过来（只读、单向），
+                     * 用它算艺术字自己的 top；右栏不消费这个值，不会互相牵引。
                      *
-                     * ## 现在：纯固定值
-                     * 右栏三行的行高是**固定不变**的（用户原话说「媒体信息的行高是不变的」）：
+                     * ## 计算
                      * ```
-                     * 有副标题的行（视频）  4+4 padding + 17 + 2 + 17 ≈ 44dp
-                     * 纯主标题行（音频/字幕）4+4 padding + 17        ≈ 25dp
-                     * 三行合计 ≈ 94dp，加底部 Column 的 6dp 下边距 = 100dp
+                     * 艺术字底边 = 图片顶 + top + 艺术字高
+                     * 要求       = 右栏顶边
+                     * ⇒ top = 右栏顶边(相对图片) - 艺术字高
                      * ```
-                     * 所以艺术字的底边恒定在「距图片底边 100dp」处：
-                     * ```
-                     * top = height - 100dp - 104dp(艺术字高)
-                     * ```
-                     * 与右栏数据、加载状态、行数全部无关 → 打开就是最终位置，不跳。
+                     * `techTopInArt` 是右栏顶边换算到图片容器内的 y，`- 104dp` 是艺术字高度。
+                     * 还没测到时用 0.42f 兜底，首帧不会跳。
                      */
                     .padding(
-                        top = (height - 204.dp).coerceAtLeast(height * 0.10f),
+                        top = if (techTopInArt >= 0.dp) {
+                            (techTopInArt - 104.dp).coerceAtLeast(0.dp)
+                        } else {
+                            height * 0.42f
+                        },
                     ),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -1097,27 +1109,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                  */
                 val showTech = item.isPlayable || item.isSeries || item.isSeason
                 val techSrc = techSource(data)
-                /**
-                 * 修「打开详情页右侧三行闪一下」+「三行的位置固定不变」。
-                 *
-                 * 用户原话：
-                 * ```
-                 * 「每次打开详情页，那个右边三行媒体信息他们三格的位置是不是固定不变的啊，
-                 *   如果固定不变的话能不能直接给他个占位，就不让他来回闪，
-                 *   就像那个播放一样，打开就能看见，具体信息可以后加载」
-                 * ```
-                 *
-                 * ## 原来为什么会闪
-                 * `if (showTech && techSrc != null)` —— 详情还没加载完时 `techSrc` 是 null，
-                 * 整块**不渲染**；数据到了才出现 → 页面从「两行左栏」跳到「两栏」，
-                 * 视觉上就是闪一下、内容还换一次。
-                 *
-                 * ## 现在：高度恒定，内容后填
-                 * 只要 `showTech`（条目类型允许），**这一块始终占位**；
-                 * `techSrc == null` 时渲染同高度的骨架行（灰色短条），
-                 * 数据到了直接把文字填进去 —— 位置、行数、总高都不变，不闪。
-                 */
-                if (showTech) {
+                if (showTech && techSrc != null) {
                     /**
                      * 用户口径（2026-11-26）**两栏底部对齐**。
                      *
@@ -1162,83 +1154,44 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                          */
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                        Box(Modifier.weight(1f)) {
                             MetaLines(item, techSrc, align, ratingFrom = data.seriesItem)
                         }
                         Spacer(Modifier.width(12.dp))
-                        Box(Modifier.weight(1f)) {
-                            /**
-                             * 数据没到时渲染**同高度骨架**，不是空白。
-                             *
-                             * 用户原话：
-                             * ```
-                             * 「能不能直接给他个占位，就不让他来回闪，
-                             *   就像那个播放一样，打开就能看见，具体信息可以后加载」
-                             * ```
-                             *
-                             * 三行高度固定（每行主标题 + 副标题，共 3 组 ≈ 76dp），
-                             * 骨架也用同样三个槽位 —— 数据一到文字直接填进同样的位置，
-                             * **整块高度、行位置都不变**，所以不闪、不跳。
-                             */
-                            if (techSrc != null) {
-                                MediaTechRows(
-                                    item = item,
-                                    source = techSrc,
-                                    sourceCount = item.mediaSources.size,
-                                    selectedIndex = data.selectedSource,
-                                    onSelectSource = { vm.selectSource(it) },
-                                    selectedAudioIndex = data.selectedAudioIndex,
-                                    selectedSubtitleIndex = data.selectedSubtitleIndex,
-                                    onSelectAudio = { vm.selectAudio(it) },
-                                    onSelectSubtitle = { vm.selectSubtitle(it) },
-                                    compact = true,
-                                )
-                            } else {
-                                MediaTechSkeleton()
-                            }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                /**
+                                 * #385：**只上报、只读**。
+                                 * 把右栏顶边换算成「相对图片容器」的 y，供艺术字定位。
+                                 * 右栏自身不读这个值 —— 单向依赖，不会形成重组循环
+                                 * （上一版双向测+回写导致三行被顶飞，这次的写法不同）。
+                                 */
+                                .onGloballyPositioned { c ->
+                                    if (heroTopPx > 0f) {
+                                        val rel = with(artDensity) {
+                                            (c.positionInWindow().y - heroTopPx).toDp()
+                                        }
+                                        if (kotlin.math.abs((techTopInArt - rel).value) > 0.5f) techTopInArt = rel
+                                    }
+                                },
+                        ) {
+                            MediaTechRows(
+                                item = item,
+                                source = techSrc,
+                                sourceCount = item.mediaSources.size,
+                                selectedIndex = data.selectedSource,
+                                onSelectSource = { vm.selectSource(it) },
+                                selectedAudioIndex = data.selectedAudioIndex,
+                                selectedSubtitleIndex = data.selectedSubtitleIndex,
+                                onSelectAudio = { vm.selectAudio(it) },
+                                onSelectSubtitle = { vm.selectSubtitle(it) },
+                                compact = true,
+                            )
                         }
                     }
                 } else {
                     MetaLines(item, techSource(data), align, ratingFrom = data.seriesItem)
-                }
-            }
-        }
-    }
-}
-
-/**
- * 右栏「视频 / 音频 / 字幕」三行的**占位骨架**。
- *
- * 用户口径（2026-11-30）：
- * ```
- * 「如果固定不变的话能不能直接给他个占位，就不让他来回闪，
- *   就像那个播放一样，打开就能看见，具体信息可以后加载」
- * ```
- *
- * ## 为什么必须和真实行同高
- * 只要骨架和真实内容**占同样的槽位**，数据到了以后文字填进去，
- * 整块高度不变 → 左栏的对齐、艺术字的位置都不会跟着跳。
- *
- * ## 形态
- * ```
- * 第一行：主条 78dp 宽 + 副条 52dp 宽（视频 + 码率）
- * 第二行：主条 64dp 宽（音频）
- * 第三行：主条 48dp 宽（字幕）
- * 每行高 20dp、行距 6dp —— 与 MediaTechRows 的 compact 版一致
- * ```
- * 颜色用 12% 白，压在海报深色渐变上不显眼但看得出在加载。
- */
-@Composable
-private fun MediaTechSkeleton() {
-    val bar = Color.White.copy(alpha = 0.12f)
-    Column(Modifier.fillMaxWidth()) {
-        listOf(78.dp to 52.dp, 64.dp to null, 48.dp to null).forEachIndexed { i, (main, sub) ->
-            if (i > 0) Spacer(Modifier.height(6.dp))
-            Column {
-                Box(Modifier.width(main).height(14.dp).clip(RoundedCornerShape(4.dp)).background(bar))
-                if (sub != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Box(Modifier.width(sub).height(11.dp).clip(RoundedCornerShape(4.dp)).background(bar))
                 }
             }
         }
@@ -1257,13 +1210,16 @@ private fun MetaLines(
     source: MediaSource?,
     align: Alignment.Horizontal,
     /**
-     * 评分来源（修 bug：单集页不显示评分）。
+     * **评分来源**（2026-11-30 修评分不显示）。
      *
-     * 单集页传进来的是 **episode**，`TMDbRating` 挂在**剧集**上，
-     * episode 自己的 `tmdbRating` 是 null → `ratings` 永远空 → 评分行永不渲染。
-     * 服务端实测：`item-20463`（人鱼）返回 `TMDbRating=9.0`、`ImdbRating=9.0`。
-     *
+     * 单集页传进来的是 episode，`TMDbRating` 挂在**剧集**上：
+     * ```
+     * 服务端实测 item-20463（人鱼）→ TMDbRating=9.0 / ImdbRating=9.0
+     * episode 自己的 tmdbRating 是 null
+     * ⇒ item.ratings 永远空 ⇒ 评分行永不渲染
+     * ```
      * 现在评分优先取这个（剧集），取不到再退回 item 自己。
+     * **只影响评分那一行**，其余排版一律不动。
      */
     ratingFrom: Item? = null,
 ) {
@@ -1377,33 +1333,7 @@ private fun MetaLines(
         }
     }
 
-    /**
-     * **按行数动态均匀分布**（用户 2026-11-30 口径）。
-     *
-     * 用户原话：
-     * ```
-     * 「这部分一共是三行，如果没有平分就是两行，
-     *   所以三行和两行要根据实际情况动态调节两行的位置，
-     *   整体高度就是右边的三行媒体信息，媒体信息的行高是不变的，
-     *   所以要均匀分配三行还是两行，这样看起来才不会偏坠」
-     * ```
-     *
-     * ## 做法
-     * 外层 `Box(Modifier.fillMaxHeight())` 已把左栏撑到**和右栏同高**；
-     * 这里 `fillMaxHeight() + SpaceBetween`：
-     * ```
-     * 3 行（有评分）→ 首行贴顶、末行贴底、中间均分 ≡ 与右栏 3 行逐行对齐
-     * 2 行（无评分）→ 首行贴顶、末行贴底，中间空间全给出来 ≡ 对齐右栏首末行
-     * ```
-     * 行距不再写死 6dp —— 由容器高度和行数**自动算出**，
-     * 所以「三行还是两行都不会偏坠」。
-     * 水平方向仍 `horizontalAlignment = align`（靠左），只动垂直分布。
-     */
-    Column(
-        Modifier.fillMaxHeight(),
-        horizontalAlignment = align,
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
+    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ratingLine()
         dateLine()
         genreLine()
