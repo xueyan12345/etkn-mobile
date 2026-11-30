@@ -156,6 +156,7 @@ import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.positionInWindow
 
@@ -1675,7 +1676,22 @@ private fun MetaLines(
      * 只改这一栏内部的分布，行数、字号、文案一律不动。
      */
     Column(
-        Modifier.fillMaxHeight(),
+        /**
+         * **在几何居中基础上加 3dp 下移**（2026-11-30）。
+         *
+         * 用户原话：
+         * ```
+         * 「感觉这3行还是整体有点偏上」
+         * ```
+         *
+         * 几何上确实居中了，但右栏四行的**视觉重心偏下**
+         * （首行"4K HDR10 HEVC"字号大最重、末行"无字幕"在最底），
+         * 而左栏末行"剧情·家庭"是灰色小字、视觉很轻 ——
+         * 眼睛把左栏重心判在能看清的那两行上，所以看着偏上。
+         *
+         * 先给 3dp（540dpi 下约 11px），按实际观感再微调。
+         */
+        Modifier.fillMaxHeight().offset(y = 3.dp),
         horizontalAlignment = align,
         /**
          * **保留原行距，整组在这块高度里垂直居中**（2026-11-30）。
