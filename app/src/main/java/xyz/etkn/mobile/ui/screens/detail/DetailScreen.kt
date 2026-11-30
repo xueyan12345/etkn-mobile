@@ -1677,7 +1677,7 @@ private fun MetaLines(
      */
     Column(
         /**
-         * **在几何居中基础上加 3dp 下移**（2026-11-30）。
+         * **在几何居中基础上加 6dp 下移**（2026-11-30）。
          *
          * 用户原话：
          * ```
@@ -1715,9 +1715,44 @@ private fun MetaLines(
          */
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
+        /**
+         * **分级徽章挪到左栏、TMDB 正上方**（2026-11-30）。
+         *
+         * 用户原话：
+         * ```
+         * 「把这个限制集移动到TMDB的上方，正上方」
+         * 「然后距离跟那三行的距离保持一致」
+         * 「左边这三行在居中的时候，不要带上这个限制级进行排列居中，
+         *   相当于这个限制级是在它排列之后，放在上边」
+         * ```
+         *
+         * ## 怎么保证「三行位置一点不动」
+         * 徽章和底部占位**成对等量**加进 Column：
+         * ```
+         * 徽章 20dp
+         *   ↕ 6dp（与下面行距同一个 spacedBy）
+         * TMDB / 日期 / 类型     ← 居中位置保持不变
+         *   ↕ 6dp
+         * 占位 20dp
+         * ```
+         * 上下各多出 (20+6)dp，居中后**互相抵消** —— 三行在屏幕上的位置
+         * 与改动前逐像素一致，只是上方多了个徽章。
+         *
+         * 徽章用固定 20dp 的 Box 钉死高度（labelMedium 12sp/16dp 行高
+         * + 1dp 边框×2 + 上下 padding 各 1dp = 20dp），
+         * 这样底部占位能用同一个常数，抵消才精确。
+         */
+        val rating = item.officialRating?.takeIf { it.isNotBlank() }
+        if (rating != null) {
+            Box(Modifier.height(20.dp)) { RatingBadge(rating) }
+        }
         ratingLine()
         dateLine()
         genreLine()
+        /** 底部等高占位：抵消上方徽章，保证三行居中位置不变。 */
+        if (rating != null) {
+            Spacer(Modifier.height(20.dp))
+        }
     }
 }
 
@@ -3060,33 +3095,6 @@ private fun MediaTechRows(
          * 位置：这一栏是右对齐的，徽章放在最上面一行、靠右（`Alignment.End`），
          * 与下面三行的右边缘对齐。
          */
-        /**
-         * 分级徽章**不占右栏高度**（2026-11-30）。
-         *
-         * 用户原话：
-         * ```
-         * 「现在那个分级制度影响左边的那个排序高度，
-         *   在左边排序高度的时候，直接抠出去分级的那个影响就完事了」
-         * ```
-         *
-         * 徽章是 Column 的第一个子项，会把右栏撑高一截；
-         * 左栏按右栏高度居中 → 被顶上去半格。没分级的影片没这一截，所以只有有限制级的偏上。
-         *
-         * 修法：容器高度压成 0（`height(0.dp)`），内容用
-         * `wrapContentHeight(unbounded = true)` 溢出绘制，视觉位置不变，
-         * 但 Column 不再为它预留高度 → 右栏高度与没分级的影片完全一致。
-         */
-        item.officialRating?.takeIf { it.isNotBlank() }?.let {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(0.dp)
-                    .wrapContentHeight(Alignment.Top, unbounded = true),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                RatingBadge(it)
-            }
-        }
         // ① 视频
         MediaTechRow(
             icon = Icons.Rounded.Movie,
