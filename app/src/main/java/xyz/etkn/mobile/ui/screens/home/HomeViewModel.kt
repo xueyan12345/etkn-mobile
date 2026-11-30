@@ -23,7 +23,6 @@ import xyz.etkn.mobile.launcher.LauncherEntries
 import xyz.etkn.mobile.ui.common.Load
 import xyz.etkn.mobile.ui.common.userMessage
 import kotlin.random.Random
-import xyz.etkn.mobile.data.settings.HeroSnapshot
 
 @Immutable
 data class LatestShelf(val library: Item, val items: List<Item>)
@@ -102,10 +101,19 @@ class HomeViewModel(
              * 于是「切账号 → 先显示缓存的旧图，必须手动刷新才变」。
              * 现在优先读当前账号的 snapshot；没有 snapshot 才退回 fallback。
              */
-            val shown = HeroSnapshot.read(context, sessionKey())
+            /**
+             * **不用本地快照了**（2026-11-30 用户口径：轮播不缓存）。
+             *
+             * 用户原话：
+             * ```
+             * 「轮播图不要缓存本地，每次打开app或者切换账号，都要刷新」
+             * ```
+             * 原来的 `HeroSnapshot.read()` 会按账号读上次那批 id，
+             * 导致「切账号还是旧图 / 重开 app 还是那几张」。
+             * 现在直接按当前缓存数据现抽。
+             */
             val pool = cached.latest.flatMap { it.items }.filter(::hasBackdrop).distinctBy { it.id }
-            val byId = pool.associateBy { it.id }
-            val fromSnapshot = shown?.ids?.mapNotNull { byId[it] }.orEmpty()
+            val fromSnapshot = emptyList<xyz.etkn.mobile.data.model.Item>()
             /**
              * 用户口径（2026-11-26）**首屏这一帧也必须是「第 1 位=继续播放」**。
              *
@@ -134,8 +142,11 @@ class HomeViewModel(
              * 现在：**凑不满 10 个就不出这一帧**，直接等主路径一次 publish 满 10 个。
              * `keepOld` 那段会兜住「上一次已经在显示的 hero」，所以不会出现白闪。
              */
-            val base = if (fromSnapshot.isNotEmpty()) fromSnapshot else fallbackHero(cached)
-            val seedNow = shown?.at ?: 0L
+            val base = fallbackHero(cached)
+            /**
+             * 每次都用当前时间当 seed —— 保证「每次进来都是新的一批」。
+             */
+            val seedNow = System.currentTimeMillis()
             val hero = if (base.isEmpty()) base else pickResumeFirst(cached, base, seedNow)
             val enough = hero.size >= HERO_SIZE
             /**
@@ -350,77 +361,23 @@ class HomeViewModel(
     private suspend fun computeHero(data: HomeData, quiet: Boolean, manualHero: Boolean) {
             val accountKey = sessionKey()
             lastHeroAccountKey = accountKey
-            val shown = HeroSnapshot.read(context, accountKey)
             /**
-             * 用户口径（2026-11-26）**下拉刷新 = 明确要求换一批**。
+             * **去掉快照复用**（2026-11-30 用户口径：轮播不缓存本地）。
              *
-             * 原来 manual（下拉刷新）时也复用快照，只要没过期就直接 return，
-             * 用户体感是「刷新了还是那几张」。
-             * 现在 manual 一律跳过快照、重新抽签并刷新时间戳。
+             * 用户原话：
+             * ```
+             * 「轮播图不要缓存本地，每次打开app或者切换账号，都要刷新」
+             * ```
+             *
+             * 原来这里有一大段：读快照 → 2 小时内沿用 → 只修第 1 位 → 不足才重抽。
+             * 现在整段删除，每次进首页 / 切账号都走下面的完整抽签流程。
              */
-            /**
-             * 用户口径（2026-11-27）**切账号/后台刷新都不要重抽，只有下拉刷新才换一批**。
-             *
-             * 修的 bug（用户实测 h 账号）：
-             * 「切换过来之后马上能看到继续播放里的随机一个，但马上又刷新了一次，
-             *   把这个换掉了，换成新的，而且数量也从 6 个突然变多」
-             *
-             * 根因：这里原来写的是 `if (!quiet && ...)`。
-             * 而 load() 里调 loadHero 传的是 quiet = !manual ——
-             * 切账号后的网络刷新不是 manual，所以 quiet=true → 这个快照分支被跳过
-             * → 直接走下面「重新抽签」→ 全新一批 + 数量可能不同
-             * → 用户看到的就是「先显示对的，然后被刷掉」。
-             *
-             * 现在：只要不是「用户手动下拉刷新」，就一律优先沿用快照。
-             * quiet 的语义回归本源（只是「别显示转圈」），不再影响是否复用快照。
-             */
-            if (!manualHero && shown != null && System.currentTimeMillis() - shown.at < HERO_TTL_MS) {
-                /**
-                 * 未过期：沿用上次那 8 个 id。
-                 * 但要先剔除「已看完 / 已删除」的 —— 用户明确要求轮播只推没看完的。
-                 * 剔除后不足 8 个就当场补新的（不用等到过期）。
-                 */
-                val pool = heroPool(data)
-                val byId = pool.associateBy { it.id }
-                val kept = shown.ids.mapNotNull { byId[it] }.filter { !isFinished(it) }
-                /**
-                 * 用户口径（2026-11-26）**快照里的第 1 位也要是「继续播放」**。
-                 *
-                 * 旧快照（改版前存的 8 个纯随机）没有继续播放位，
-                 * 直接沿用会让用户「改完还是老样子」。所以这里检查：
-                 * 第 1 位必须来自当前 resume 列表，否则视为无效快照 → 重抽。
-                 */
-                val resumeIds = data.resume.map { it.id }.toSet()
-                val firstId: String? = kept.firstOrNull()?.id
-                val firstIsResume = firstId != null && firstId in resumeIds
-                /**
-                 * 用户口径（2026-11-27）**快照够数就沿用，只修第 1 位**。
-                 *
-                 * 之前在「快照数量够、但第 1 位不是继续播放」时整批重抽 ——
-                 * 这会让用户看到「后面 9 个全换成新的」，体感就是「刷新了一次」。
-                 *
-                 * 现在：数量的部分原样保留，只把第 1 位换成继续播放里随机一个
-                 * （且不与后面重复）。这样切账号进来画面稳定，不会整片跳变。
-                 */
-                if (kept.size >= HERO_SIZE - 1) {
-                    val rest = kept.filter { it.id != firstId }.take(HERO_SIZE - 1)
-                    // 用快照时间戳当 seed：同一快照期内第一位固定，不会每次算都变
-                    val withResume = pickResumeFirst(data, rest, shown.at)
-                    if (withResume.size >= HERO_SIZE - 1) {
-                        publishHero(withResume.take(HERO_SIZE))
-                        // 快照内容变了（第1位换了）→ 刷新时间戳，避免下次又算一遍
-                        HeroSnapshot.write(context, accountKey, withResume.map { it.id })
-                        return
-                    }
-                }
-                // 掉的太多（看完了/删了）→ 重抽并刷新时间戳
-            }
             val seed = System.currentTimeMillis()
             /**
-             * 用户口径（2026-11-23）：轮播图 = 把所有媒体库的片子全部汇总 → 整体打乱 → 随机取 8 个。
+             * 轮播图 = 所有媒体库的片子全部汇总 → 整体打乱 → 随机取 7 个（+ 第 1 位继续播放 = 共 8 个）。
              *
              * 明确不要分层抽样（不按库轮流取、不给每个库配额）。就是全量池打乱。
-             * 桶内种子固定（0 点/12 点各一批），12 小时内不变。
+             * 种子用当前时间 —— 每次进首页/切账号都重新抽（用户要求不缓存）。
              */
             val pool = coroutineScope {
                 data.latest.map { shelfData ->
@@ -471,10 +428,10 @@ class HomeViewModel(
                  * pickResumeFirst，**漏了这条主路径**（网络数据回来走的正是这里）。
                  * 于是：首屏正确 → 1 秒后主路径覆盖成纯随机 → 用户看到闪一下变错。
                  *
-                 * 现在三条路径统一：第 1 位=继续播放随机 1 部，后 9 位=全库随机。
+                 * 现在三条路径统一：第 1 位=继续播放随机 1 部，后 7 位=全库随机（不分层）。
                  */
-                    val randomNine = candidates.shuffled(Random(seed)).take(HERO_RANDOM_SIZE)
-                val picked = pickResumeFirst(data, randomNine, seed)
+                    val randomRest = candidates.shuffled(Random(seed)).take(HERO_RANDOM_SIZE)
+                val picked = pickResumeFirst(data, randomRest, seed)
                 /**
                  * 用户口径（2026-11-27，#2 第三版）**凑不满就现场从服务端再补一轮**。
                  *
@@ -521,25 +478,23 @@ class HomeViewModel(
                     merged.take(HERO_SIZE)
                 }
                 publishHero(finalPicked)
-                HeroSnapshot.write(context, accountKey, finalPicked.map { it.id })
                 return
             }
             // 连库列表都还没到（首屏缓存路径）时退回旧的兜底，别让轮播空着
             if (!quiet) {
                 val fallback = fallbackHero(data)
                 if (fallback.isNotEmpty()) {
-                    val randomNine = fallback.shuffled(Random(seed)).take(HERO_RANDOM_SIZE)
-                    val picked = pickResumeFirst(data, randomNine, seed)
+                    val randomRest = fallback.shuffled(Random(seed)).take(HERO_RANDOM_SIZE)
+                    val picked = pickResumeFirst(data, randomRest, seed)
                     /**
                      * 用户口径（2026-11-27，#2 第四版）**兜底分支也不许发半截**。
                      *
                      * 这里是「连库列表都还没到」的极端情况，池子可能只有几个。
                      * 与其先发 3~6 个让用户看到跳变，不如不发 —— 等 loadHero 的
-                     * 主路径（会现场从服务端补拉）一次性给出满 10 个。
+                     * 主路径（会现场从服务端补拉）一次性给出满 8 个。
                      */
                     if (picked.size >= HERO_SIZE) {
                         publishHero(picked)
-                        HeroSnapshot.write(context, accountKey, picked.map { it.id })
                     } else {
                         android.util.Log.i(
                             "ETKN-Hero",
@@ -626,7 +581,7 @@ class HomeViewModel(
     private fun pickResumeFirst(data: HomeData, random: List<Item>, seed: Long): List<Item> {
         val resumePool = data.resume.filter { it.id.isNotBlank() }
         val first = if (resumePool.isNotEmpty()) {
-            // 用同一个 seed 保证 12 小时内稳定（不是每次刷新都换）
+            // seed = 当前时间，每次进首页都是新的一批（用户要求不缓存）
             resumePool[Random(seed + 7).nextInt(resumePool.size)]
         } else {
             null
@@ -678,7 +633,22 @@ class HomeViewModel(
      * 原因：写死 10 时数据常常只凑到 9 个，最后一页就是空白；
      * 8 个更容易凑满，配合「一定凑满才发布」就不会有空页。
      */
-    private const val HERO_SIZE = 7
+    /**
+     * **轮播图总数 = 8**（2026-11-30 用户口径，重做轮播）。
+     *
+     * 用户原话：
+     * ```
+     * 「轮播图一共要八个，其中第一个我要随机把这个账号里面的继续观看里面的所有项目
+     *   拿出来，随机找出来一个放在第一个轮播图，这个第一个位置就固定放这个继续播放，
+     *   剩下的7个不要各个媒体库数量分层抽样显示，直接把库里面所有媒体随机抽出来7个」
+     * ```
+     *
+     * ```
+     * 第 1 位：继续观看里随机 1 部（固定）
+     * 第 2-8 位：全库汇总池随机 7 部（不分层抽样）
+     * ```
+     */
+    private const val HERO_SIZE = 8
 
     /** 后面「全库随机」那把要凑几个（总 7 - 第 1 个继续播放位）。 */
     private const val HERO_RANDOM_SIZE = HERO_SIZE - 1
@@ -698,7 +668,16 @@ class HomeViewModel(
      * 12 小时太长：上午抽的一批，晚上还在用，跟你当天看了什么完全脱节。
      * 2 小时能在「稳定」和「跟得上」之间取平衡。
      */
-    private const val HERO_TTL_MS = 2L * 60L * 60L * 1000L
+    /**
+     * **已删除 `HERO_TTL_MS`**（2026-11-30）。
+     *
+     * 用户原话：
+     * ```
+     * 「轮播图不要缓存本地，每次打开app或者切换账号，都要刷新」
+     * ```
+     * 原来有 2 小时的快照有效期，2 小时内进首页沿用同一批 ——
+     * 现在完全去掉，每次进首页都重新抽签。
+     */
         private val NON_LATEST = setOf("music", "boxsets", "playlists", "livetv", "folders")
     }
 }
