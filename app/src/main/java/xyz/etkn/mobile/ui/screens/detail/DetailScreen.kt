@@ -708,10 +708,77 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
             else urls.backdrop(season, widthPx) ?: urls.poster(season, widthPx)
         }
         val artFor = data.seriesItem ?: item
-        val headerArt = seasonArt
+        /**
+         * **优先用「稳定来源」算头图 URL，不让数据轮次改变它**（修「背景图闪一下」）。
+         *
+         * 用户原话：
+         * ```
+         * 「这个背景图为啥会闪一下啊？本来都已经加载出来了，还要闪一下」
+         * ```
+         *
+         * ## 闪的机制
+         * 详情页两轮数据、两套 item：
+         * ```
+         * 第一轮（种子/列表精简 item）→ 算出 A 图 → 画出来
+         * 第二轮（seriesItem 完整数据）→ 算出 B 图 → Coil 重新请求 → 又闪一次占位
+         * ```
+         * 根因是**同一个画面在两轮里用了不同的 item 去算 URL**。
+         *
+         * ## 修法：优先 stableId
+         * 单集/季页的稳定来源是 `seriesId`（整部剧），剧集/电影页是 `item.id`。
+         * 用它拼 URL，两轮算出来的结果**完全一致** → 不会重新请求。
+         * ```
+         * stableId = item.seriesId ?: item.id
+         * ```
+         * 只有当稳定 id 拼不出图时，才退回原来的多级 try。
+         */
+        val stableId = artFor.seriesId?.takeIf { it.isNotBlank() } ?: artFor.id
+        val rawHeaderArt = seasonArt
+            ?: artFor.backdropTags.firstOrNull()?.let { tag ->
+                runCatching { urls.image(stableId, "Backdrop", widthPx, tag) }.getOrNull()
+            }
+            ?: artFor.imageTags["Primary"]?.let { tag ->
+                runCatching { urls.image(stableId, "Primary", widthPx, tag) }.getOrNull()
+            }
             ?: urls.backdrop(artFor, widthPx)
             ?: urls.landscape(artFor, widthPx)
             ?: urls.poster(artFor, widthPx)
+        /**
+         * **头图 URL 一旦拿到就锁住**（2026-11-30 修「背景图闪一下」）。
+         *
+         * 用户原话：
+         * ```
+         * 「这个背景图为啥会闪一下啊？本来都已经加载出来了，还要闪一下」
+         * ```
+         *
+         * ## 为什么会闪
+         * 详情页分两轮数据：
+         * ```
+         * 第一轮（种子）：只有列表里的精简 item，seriesItem=null、seasons=[]
+         *              → headerArt 落 item 自己的图，可能是另一张或为空
+         *              → 画出来是灰底 + 破图占位
+         * 第二轮（完整）：seriesItem 有值、seasons 有值
+         *              → headerArt 换成剧集那张图
+         *              → Coil 重新请求，中间又闪一次占位
+         * ```
+         * 两次 URL 不同 → 重新加载 → 视觉上「已经加载好了又闪一下」。
+         *
+         * ## 修法
+         * 用 `remember` 记录**第一个非空的 URL**，之后无论数据怎么变都沿用它。
+         * ```
+         * 第一轮拿到啥就显示啥；第二轮不再换 URL → 不重新请求 → 不闪
+         * ```
+         * 切到别的剧时（`item.id` 变了）才重置。
+         */
+        /**
+         * 用 `mutableStateOf` + 副作用锁存：一旦拿到非空 URL 就写死，
+         * 之后数据再怎么变都不换（换剧时 `item.id` 变，remember 重置）。
+         */
+        var lockedArt by remember(item.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(rawHeaderArt, item.id) {
+            if (lockedArt == null && rawHeaderArt != null) lockedArt = rawHeaderArt
+        }
+        val headerArt = lockedArt ?: rawHeaderArt
         /** 图片容器在窗口里的 y，用来把右栏的绝对坐标换算成图片内的相对坐标。 */
         var heroTopPx by remember { mutableStateOf(0f) }
         /** 右栏媒体信息块顶边，换算到图片容器内的 y（dp）。-1 = 还没测到。 */
