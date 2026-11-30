@@ -153,6 +153,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.shape.CircleShape
 import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 
 @Composable
 fun DetailScreen(id: String) {
