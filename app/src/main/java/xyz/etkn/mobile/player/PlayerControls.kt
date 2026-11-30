@@ -617,8 +617,8 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
             Modifier
                 .fillMaxWidth(0.94f)
                 .heightIn(max = 560.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF141414).copy(alpha = 0.96f))
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1C1C1E).copy(alpha = 0.96f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -729,11 +729,19 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
             // ⑦⑧ 演职人员
             if (item.people.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
+                /**
+                 * **分区标题改成 iOS 的分组小标题**（2026-11-30）。
+                 *
+                 * 用户原话：「我又发现了五个界面没有改成ios风格」「都是播放界面」
+                 *
+                 * 原来是 17sp 半粗白字（Material 的 section header），
+                 * iOS 的做法是用 13sp 灰色小字当分组标签 —— 不抢内容。
+                 */
                 Text(
                     "演职人员",
-                    color = Color.White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF8E8E93),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Normal,
                 )
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.heightIn
 
@@ -42,8 +43,7 @@ import androidx.compose.foundation.layout.heightIn
  */
 @Composable
 fun PlayerSidePanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val surface = MaterialTheme.colorScheme.surface
-    val onPanel = MaterialTheme.colorScheme.onSurface
+    val onPanel = Color.White
 
     CompositionLocalProvider(LocalContentColor provides onPanel) {
         Box(Modifier.fillMaxSize()) {
@@ -86,8 +86,8 @@ fun PlayerSidePanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
                         .padding(end = edgeGap)
                         .width(panelWidth)
                         .heightIn(max = maxPanelHeight)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(surface.copy(alpha = 0.92f))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(PanelBg)
                         // 消费面板内部的点击，避免冒泡到下面那层把它关掉
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },

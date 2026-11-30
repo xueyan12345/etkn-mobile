@@ -7,9 +7,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import xyz.etkn.mobile.MainActivity
 import xyz.etkn.mobile.R
 import xyz.etkn.mobile.data.model.Item
@@ -25,19 +22,23 @@ object LauncherEntries {
 
     fun publishResume(context: Context, items: List<Item>, keep: Boolean) {
         val recent = if (keep) items.take(MAX_SHORTCUTS) else emptyList()
-        runCatching {
-            ShortcutManagerCompat.setDynamicShortcuts(
-                context,
-                recent.map { item ->
-                    ShortcutInfoCompat.Builder(context, "resume-${item.id}")
-                        .setShortLabel(label(item).take(24))
-                        .setLongLabel(label(item))
-                        .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_play))
-                        .setIntent(open(context, item.id).setAction(Intent.ACTION_VIEW))
-                        .build()
-                },
-            )
-        }
+        /**
+         * **长按图标的动态快捷方式已关闭**（2026-11-30）。
+         *
+         * 用户原话：
+         * ```
+         * 「在桌面上长按应用图标弹出的画圈这几个，能删掉嘛，不搞任何快捷」
+         * ```
+         *
+         * 原来每次刷新首页都会 `setDynamicShortcuts`，把最近两部在看的剧
+         * （「现在就出发」「蜡笔小新」）推给桌面长按菜单。
+         * 现在完全不推送 —— 长按只剩系统自带的「移除 / 卸载 / 更多功能」。
+         *
+         * 静态的两个入口（搜索 / 下载）在 `res/xml/shortcuts.xml`，
+         * 那份文件和 manifest 里的 meta-data 已一并删除。
+         *
+         * 注意：**继续观看小组件（ResumeWidget）保留** —— 它不属于长按快捷方式。
+         */
         val first = recent.firstOrNull()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             if (first == null) clear()

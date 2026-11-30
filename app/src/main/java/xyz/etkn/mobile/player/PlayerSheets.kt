@@ -24,11 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +73,9 @@ import kotlinx.coroutines.coroutineScope
 import xyz.etkn.mobile.data.model.MediaSource
 import xyz.etkn.mobile.data.model.MediaStream
 import xyz.etkn.mobile.ui.components.EtknLoading
+import androidx.compose.foundation.lazy.itemsIndexed
+import kotlin.math.roundToInt
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 internal fun PlayerSheet(
@@ -150,40 +151,158 @@ internal fun PlayerSheet(
     }
 }
 
+/**
+ * **弹幕面板改成 iOS 风格**（2026-11-30）。
+ *
+ * 用户原话：「我又发现了五个界面没有改成ios风格」「都是播放界面」
+ *
+ * ## 为什么不再复用设置页的 DanmakuControls
+ * 那个是**设置页**用的（白底浅色、iOS 浅色控件）——
+ * 拿到播放器的深色面板里，白底开关和滑块会直接顶在暗色上，颜色对不上。
+ * 所以这里用播放器自己的深色版控件，字段和取值范围跟设置页**完全一致**，
+ * 只是换了色板。两边共用 [DanmakuStyle] 数据结构，改一边的默认值两边都生效。
+ */
 @Composable
 private fun DanmakuSheet(session: VideoSession) {
     val style by session.danmakuStyle.collectAsStateWithLifecycle()
-    Text("弹幕", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+    PanelGroupTitle("弹幕")
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        DanmakuControls(style, session::setDanmakuStyle)
+        PanelSwitchRow("显示弹幕", style.enabled) { session.setDanmakuStyle(style.copy(enabled = it)) }
+        PanelSwitchRow("跟随主题", style.themeColor, showDivider = false) {
+            session.setDanmakuStyle(style.copy(themeColor = it))
+        }
+
+        PanelGroupGap()
+        PanelGroupTitle("样式")
+        PanelSliderRow(
+            label = "行数",
+            value = style.rows.toFloat(),
+            valueText = style.rows.toString(),
+            min = DanmakuStyle.Rows.first.toFloat(),
+            max = DanmakuStyle.Rows.last.toFloat(),
+        ) { session.setDanmakuStyle(style.copy(rows = it.roundToInt().coerceIn(DanmakuStyle.Rows.first, DanmakuStyle.Rows.last))) }
+
+        PanelSliderRow(
+            label = "密度",
+            value = style.density.toFloat(),
+            valueText = "${style.density}%",
+            min = DanmakuStyle.Density.first.toFloat(),
+            max = DanmakuStyle.Density.last.toFloat(),
+        ) { session.setDanmakuStyle(style.copy(density = it.roundToInt().coerceIn(DanmakuStyle.Density.first, DanmakuStyle.Density.last))) }
+
+        PanelSliderRow(
+            label = "字号",
+            value = style.fontSize.toFloat(),
+            valueText = style.fontSize.toString(),
+            min = DanmakuStyle.FontSize.first.toFloat(),
+            max = DanmakuStyle.FontSize.last.toFloat(),
+        ) { session.setDanmakuStyle(style.copy(fontSize = it.roundToInt().coerceIn(DanmakuStyle.FontSize.first, DanmakuStyle.FontSize.last))) }
+
+        PanelSliderRow(
+            label = "不透明度",
+            value = style.opacity.toFloat(),
+            valueText = "${style.opacity}%",
+            min = DanmakuStyle.Opacity.first.toFloat(),
+            max = DanmakuStyle.Opacity.last.toFloat(),
+        ) { session.setDanmakuStyle(style.copy(opacity = it.roundToInt().coerceIn(DanmakuStyle.Opacity.first, DanmakuStyle.Opacity.last))) }
+
+        PanelSliderRow(
+            label = "速度",
+            value = style.speed,
+            valueText = "${(style.speed * 100).roundToInt() / 100f}×",
+            min = DanmakuStyle.Speed.start,
+            max = DanmakuStyle.Speed.endInclusive,
+            showDivider = false,
+        ) { session.setDanmakuStyle(style.copy(speed = it)) }
     }
 }
 
 /** Shift the shown subtitle in 0.1 s / 0.5 s steps; 保存 makes it this version's calibration everywhere. */
+/**
+ * **字幕偏移行改成 iOS 风格**（2026-11-30）。
+ *
+ * 用户原话：「我又发现了五个界面没有改成ios风格」「都是播放界面」
+ *
+ * ## 原来（Material）
+ * ```
+ * 四个 FilledTonalButton 胶囊排一排  ← 最典型的安卓观感
+ * 还原 / 保存 两个 TextButton（大写、带 ripple）
+ * ```
+ * ## 现在（iOS）
+ * ```
+ * 行尾灰色数值（+0.5 秒）
+ * 四个分段步进器：白字、极淡白底、10dp 圆角，等宽铺满
+ * 还原 / 保存：iOS 的蓝色文字按钮，右对齐
+ * ```
+ */
 @Composable
 private fun SubtitleOffsetRow(offset: SubtitleOffset, session: VideoSession) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("字幕偏移", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text(
-                "%+.1f 秒".format(Locale.ROOT, offset.ms / 1000f),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth()) {
+        PanelRow(
+            label = "字幕偏移",
+            showDivider = false,
+            trailing = {
+                Text(
+                    "%+.1f 秒".format(Locale.ROOT, offset.ms / 1000f),
+                    color = if (offset.ms == offset.saved) PanelMuted else PanelAccent,
+                    fontSize = 16.sp,
+                )
+            },
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             listOf(-500, -100, 100, 500).forEach { step ->
-                FilledTonalButton(onClick = { session.shiftSubtitles(step) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp)) {
-                    Text("%+.1f".format(Locale.ROOT, step / 1000f), style = MaterialTheme.typography.labelLarge)
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .background(Color(0x1FFFFFFF), RoundedCornerShape(10.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { session.shiftSubtitles(step) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "%+.1f".format(Locale.ROOT, step / 1000f),
+                        color = PanelText,
+                        fontSize = 15.sp,
+                    )
                 }
             }
         }
         if (offset.ms != offset.saved) {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { session.shiftSubtitles(offset.saved - offset.ms) }) { Text("还原") }
-                TextButton(onClick = session::saveSubtitleOffset) { Text("保存") }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Text(
+                    "还原",
+                    color = PanelAccent,
+                    fontSize = 16.sp,
+                    modifier = Modifier
+                        .clickable { session.shiftSubtitles(offset.saved - offset.ms) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+                Text(
+                    "保存",
+                    color = PanelAccent,
+                    fontSize = 16.sp,
+                    modifier = Modifier
+                        .clickable { session.saveSubtitleOffset() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
             }
         }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp)
+                .height(0.5.dp)
+                .background(PanelHairline),
+        )
     }
 }
 
@@ -236,11 +355,18 @@ private fun CastSheet(ui: VideoUi, session: VideoSession, onDismiss: () -> Unit)
         devices = null
         devices = runCatching { graph.cast.discover() }.getOrDefault(emptyList())
     }
-    Text("投屏", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+    PanelGroupTitle("投屏")
     ui.castingTo?.let { name ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("正在投屏到 $name", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-            TextButton(onClick = { session.stopCast(); onDismiss() }) { Text("停止") }
+            Text("正在投屏到 $name", color = PanelAccent, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Text(
+                "停止",
+                color = PanelAccent,
+                fontSize = 16.sp,
+                modifier = Modifier
+                    .clickable { session.stopCast(); onDismiss() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
         }
     }
     when (val found = devices) {
@@ -253,38 +379,59 @@ private fun CastSheet(ui: VideoUi, session: VideoSession, onDismiss: () -> Unit)
                 session.castTo(found[index])
                 onDismiss()
             }
-            TextButton(onClick = { round++ }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("重新搜索") }
+            Text(
+                "重新搜索",
+                color = PanelAccent,
+                fontSize = 16.sp,
+                modifier = Modifier
+                    .clickable { round++ }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
         }
     }
 }
 
+/**
+ * **选项列表改成 iOS 风格**（2026-11-30）。
+ *
+ * 用户原话：「我又发现了五个界面没有改成ios风格」「都是播放界面」
+ *
+ * ## 原来（Material）
+ * ```
+ * 标题  titleLarge（20sp 大字）
+ * 行    圆角块 + secondaryContainer 选中底 + Material 勾
+ * 列表  外面套 12dp 横向 padding，行是「一堆胶囊块」
+ * ```
+ * ## 现在（iOS 单选列表）
+ * ```
+ * 标题  13sp 灰字，缩进 16dp
+ * 行    通栏、44dp 高、选中行极淡白底 + 右侧蓝色勾
+ * 分隔  左侧留 16dp 的 hairline（iOS 惯例：线不顶到左边）
+ * 间距  行与行贴合，不搞圆角块
+ * ```
+ */
 @Composable
 private fun OptionList(title: String, options: List<Pair<String, Boolean>>, onSelect: (Int) -> Unit) {
-    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+    PanelGroupTitle(title)
     if (options.isEmpty()) {
-        Text("没有可选项", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+        Text(
+            "没有可选项",
+            color = PanelMuted,
+            fontSize = 15.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
         return
     }
-    OptionListBody(options, onSelect)
-}
-
-@Composable
-private fun OptionListBody(options: List<Pair<String, Boolean>>, onSelect: (Int) -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(horizontal = 12.dp), state = rememberLazyListState(options.indexOfFirst { it.second }.coerceAtLeast(0))) {
-        items(options.size) { index ->
-            val (label, selected) = options[index]
-            Row(
-                Modifier.fillMaxWidth().clip(CardShape)
-                    .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .clickable { onSelect(index) }.padding(horizontal = 12.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f),
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                )
-                if (selected) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
+    LazyColumn(
+        state = rememberLazyListState(options.indexOfFirst { it.second }.coerceAtLeast(0)),
+    ) {
+        itemsIndexed(options) { index, (label, selected) ->
+            PanelRow(
+                label = label,
+                selected = selected,
+                showDivider = index != options.lastIndex,
+                onClick = { onSelect(index) },
+            )
         }
     }
 }
@@ -360,7 +507,7 @@ private fun EpisodeSheet(ui: VideoUi, session: VideoSession, onDismiss: () -> Un
             emptyList()
         }
     }
-    Text(current.seasonName ?: "选集", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+    PanelGroupTitle(current.seasonName ?: "选集")
     val list = episodes
     if (list == null) {
         Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { EtknLoading() }
@@ -393,36 +540,79 @@ private fun EpisodeSheet(ui: VideoUi, session: VideoSession, onDismiss: () -> Un
      * 面板本身已经用 `heightIn(max = 画布高 88%)` 给了高度上限，
      * 列表用 fillMaxSize 就会填满这个上限，从而恢复滚动与惯性。
      */
+    /**
+     * **选集列表改成 iOS 风格**（2026-11-30）。
+     *
+     * 用户原话：「我又发现了五个界面没有改成ios风格」「都是播放界面」
+     *
+     * ## 原来（Material）
+     * ```
+     * 每集是一个圆角块（clip(CardShape) + secondaryContainer 选中底）
+     * 块与块之间 6dp 间距，整体像一列卡片
+     * 已观看标记用 primary 色的勾（颜色跟主题走）
+     * ```
+     * ## 现在（iOS 列表）
+     * ```
+     * 通栏行、无圆角块、行间一条左缩进 hairline
+     * 当前集：极淡白底 + 集号与标题变白、右侧蓝色勾
+     * 已观看：右侧灰色小勾（区别于「正在播」的蓝勾）
+     * ```
+     * 缩略图尺寸、行内布局、点击行为一律不动。
+     */
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(list, key = { it.id }) { episode ->
+        itemsIndexed(list, key = { _, e -> e.id }) { index, episode ->
             val selected = episode.id == current.id
-            Row(
-                Modifier.fillMaxWidth().clip(CardShape)
-                    .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .clickable { session.playEpisode(episode); onDismiss() }
-                    .padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Artwork(
-                    urls.primary(episode, 240.dp.px()),
-                    Modifier.width(112.dp).aspectRatio(16f / 9f).clip(Corner.card),
-                    episode.name, placeholder = Icons.Rounded.Movie,
-                )
-                Column(Modifier.weight(1f).padding(start = 12.dp).fillMaxHeight()) {
-                    Text(
-                        listOfNotNull(episode.indexNumber?.let { "$it." }, episode.name).joinToString(" "),
-                        style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (selected) PanelRowSelected else Color.Transparent)
+                        .clickable { session.playEpisode(episode); onDismiss() }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(
+                        urls.primary(episode, 240.dp.px()),
+                        Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)),
+                        episode.name, placeholder = Icons.Rounded.Movie,
                     )
-                    episode.overview?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(
+                            listOfNotNull(episode.indexNumber?.let { "$it." }, episode.name).joinToString(" "),
+                            color = if (selected) PanelText else PanelText.copy(alpha = 0.92f),
+                            fontSize = 15.sp,
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        episode.overview?.takeIf { it.isNotBlank() }?.let {
+                            Text(
+                                it,
+                                fontSize = 12.sp,
+                                color = PanelMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                    }
+                    when {
+                        selected -> Icon(Icons.Rounded.Check, "正在播放", tint = PanelAccent, modifier = Modifier.size(20.dp))
+                        episode.userData.played -> Icon(Icons.Rounded.Check, "已观看", tint = PanelMuted, modifier = Modifier.size(18.dp))
                     }
                 }
-                if (episode.userData.played) Icon(Icons.Rounded.Check, "已观看", tint = MaterialTheme.colorScheme.primary)
+                if (index != list.lastIndex) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp)
+                            .height(0.5.dp)
+                            .background(PanelHairline),
+                    )
+                }
             }
         }
     }
