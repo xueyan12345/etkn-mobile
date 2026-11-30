@@ -1310,38 +1310,6 @@ private fun SkeletonText(
 }
 
 /**
- * 骨架的单行外壳 —— 与 `MediaTechRow` **逐项同构**。
- *
- * ```
- * Row(padding vertical 4dp) {
- *   Icon 16dp（真实图标，最终形态）+ Spacer 10dp
- *   Column(weight 1f) { 内容 }
- * }
- * ```
- * 图标和间距都是最终形态，所以打开时看到的框架，
- * 就是加载完成后那一块的框架，只是文字还没显形。
- */
-@Composable
-private fun MediaTechRowShell(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    content: @Composable () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            icon,
-            null,
-            Modifier.size(16.dp),
-            tint = Color.White.copy(alpha = 0.72f),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) { content() }
-    }
-}
-
-/**
  * 骨架的单行外壳 —— **与 MediaTechRow 完全同构**，只是文字区留空。
  *
  * ```
