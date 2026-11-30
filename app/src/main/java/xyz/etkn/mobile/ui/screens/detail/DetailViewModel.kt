@@ -305,6 +305,36 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
             val collections = if (base.isMovie) {
                 runCatching { api.itemCollections(base.id) }.getOrDefault(emptyList())
             } else emptyList()
+            /**
+             * **读缓存时必须把 target 也读出来**（2026-11-30 修「有缓存还是要等一下」）。
+             *
+             * 用户原话：
+             * ```
+             * 「按理来说有本地缓存的话，打开应该马上就能出来呀」
+             * 「还是不是秒加载呀」
+             * ```
+             *
+             * ## 逐帧实测
+             * 缓存那一帧（f040）确实立刻就画出来了：
+             * ```
+             * ✓ 头图、剧名、TMDB 评分、日期、类型、简介
+             * ✗ 播放按钮（没有）
+             * ✗ 右侧媒体信息（只有图标，没有文字）
+             * ```
+             * 因为这两块依赖 `data.target` 和 `techSource(data)`，
+             * 而 `readCachedPage` 返回的 `DetailData` **从来没有 target** ——
+             * 构造时只传了 item/seasons/seriesItem/similar/collections，
+             * `target` 走默认值 null。于是缓存帧永远缺播放按钮和媒体信息，
+             * 等网络回来才补上 → 看着就是「又要加载一下」。
+             *
+             * ## 修法
+             * 和 `load()` 一样，剧集/季层也去读 `playbackTarget`
+             * （走 Read 模式，命中就是本地文件，几毫秒）。
+             * 这样缓存帧的 `target` 有值 → 播放按钮和媒体信息立刻就在。
+             */
+            val target = if (base.isSeries || base.isSeason) {
+                runCatching { api.playbackTarget(base.id, if (base.isSeason) base.id else null) }.getOrNull()
+            } else null
             DetailData(
                 item = if (full != null) {
                     base.copy(mediaSources = full.mediaSources, chapters = full.chapters.ifEmpty { base.chapters })
@@ -313,6 +343,7 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                 seriesItem = seriesItem,
                 similar = similar,
                 collections = collections,
+                target = target,
             )
         }
     }.getOrNull()
@@ -342,7 +373,15 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
      * 只要 S1 全 played、S2E1/E2 也 played，就会落到 S2E3。
      */
     private suspend fun resolvePlaybackTarget(seriesId: String, seasonId: String?): Item? {
-        val target = runCatching { api.playbackTarget(seriesId, seasonId) }.getOrNull()
+        /**
+         * **走 Store 模式**：这份响应必须落盘，否则读缓存时永远拿不到
+         * （`readCachedPage` 里现在也要读 target）。2026-11-30。
+         */
+        val target = runCatching {
+            withContext(graph.cacheUse(ResponseCache.Mode.Store)) {
+                api.playbackTarget(seriesId, seasonId)
+            }
+        }.getOrNull()
         /** 没看完 → 直接用。 */
         if (target != null && !target.userData.played) return target
 
@@ -351,7 +390,9 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
          * 200 条覆盖绝大多数剧；长剧（1200+ 集）取前 200 也已跨过多个季。
          */
         val page = runCatching {
-            api.episodePage(seriesId, seasonId, start = 0, limit = 200)
+            withContext(graph.cacheUse(ResponseCache.Mode.Store)) {
+                api.episodePage(seriesId, seasonId, start = 0, limit = 200)
+            }
         }.getOrNull()
         val items = page?.items.orEmpty()
         if (items.isEmpty()) return target
