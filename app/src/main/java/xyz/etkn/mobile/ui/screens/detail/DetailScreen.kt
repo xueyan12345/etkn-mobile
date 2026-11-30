@@ -1109,7 +1109,26 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                  */
                 val showTech = item.isPlayable || item.isSeries || item.isSeason
                 val techSrc = techSource(data)
-                if (showTech && techSrc != null) {
+                /**
+                 * **右栏占位，不闪**（2026-11-30 用户选定方案 2）。
+                 *
+                 * 用户原话：
+                 * ```
+                 * 「那个右边三行媒体信息他们三格得位置是不是固定不变的啊，
+                 *   如果固定不变的话能不能直接给他个占位，就不让他来回闪，
+                 *   就像那个播放一样，打开就能看见，具体信息可以后加载」
+                 * ```
+                 *
+                 * ## 原来为什么闪
+                 * `if (showTech && techSrc != null)` —— 详情没加载完时 `techSrc` 是 null，
+                 * **整块不渲染**；数据到了才出现，页面高度突变 → 视觉上闪一下、下面内容往下跳。
+                 *
+                 * ## 现在
+                 * 只要 `showTech` 成立，这块**始终占位**；`techSrc == null` 时
+                 * 渲染同槽位的骨架行，数据到了文字直接填进去 ——
+                 * 高度、行位置全都不变。
+                 */
+                if (showTech) {
                     /**
                      * 用户口径（2026-11-26）**两栏底部对齐**。
                      *
@@ -1176,7 +1195,13 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                                     }
                                 },
                         ) {
-                            MediaTechRows(
+                            /**
+                             * 数据未到时渲染同高骨架（2026-11-30）。
+                             * 三个槽位与真实行一致：视频（主+副）/ 音频 / 字幕。
+                             */
+                            if (techSrc == null) {
+                                MediaTechSkeleton()
+                            } else MediaTechRows(
                                 item = item,
                                 source = techSrc,
                                 sourceCount = item.mediaSources.size,
@@ -1192,6 +1217,37 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                     }
                 } else {
                     MetaLines(item, techSource(data), align, ratingFrom = data.seriesItem)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 右栏「视频 / 音频 / 字幕」的**占位骨架**（2026-11-30）。
+ *
+ * 用途见 `if (showTech)` 处注释：让这块**始终占位**，数据到了直接填字，不闪不跳。
+ *
+ * 槽位与真实行严格对齐：
+ * ```
+ * 第一行：主条 78dp + 副条 52dp（视频主标题 + 码率）
+ * 第二行：主条 64dp（音频）
+ * 第三行：主条 48dp（字幕）
+ * 主条 14dp 高、副条 11dp 高、行距 6dp
+ * ```
+ * 颜色 12% 白 —— 压在深色渐变上不刺眼，但看得出在加载。
+ */
+@Composable
+private fun MediaTechSkeleton() {
+    val bar = Color.White.copy(alpha = 0.12f)
+    Column(Modifier.fillMaxWidth()) {
+        listOf(78.dp to 52.dp, 64.dp to null, 48.dp to null).forEachIndexed { i, (main, sub) ->
+            if (i > 0) Spacer(Modifier.height(6.dp))
+            Column {
+                Box(Modifier.width(main).height(14.dp).clip(RoundedCornerShape(4.dp)).background(bar))
+                if (sub != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.width(sub).height(11.dp).clip(RoundedCornerShape(4.dp)).background(bar))
                 }
             }
         }
