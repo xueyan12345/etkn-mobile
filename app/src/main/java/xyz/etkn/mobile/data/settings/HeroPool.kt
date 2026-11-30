@@ -109,6 +109,7 @@ object HeroPool {
                 else -> null
             }
             var start = 0
+            var failed = false
             try {
                 while (true) {
                     val page = api.libraryItems(
@@ -122,8 +123,20 @@ object HeroPool {
                     start += page.items.size
                 }
             } catch (_: Exception) {
-                /* 单个库失败不影响整体 */
+                failed = true
             }
+            /**
+             * **某个库请求失败就不能整批覆盖池子**（2026-11-30）。
+             *
+             * 用户提醒：
+             * ```
+             * 「万一以后影片删掉了，对应的那个池子影片也要删掉，要不这摇出来也放不了」
+             * ```
+             * 反向同理：如果这次某个库没拉到（网络抖动），
+             * 那批条目会被误判成「已删除」而从池子里清掉。
+             * 所以只要有一个库失败，就放弃本次重建，保留旧池子。
+             */
+            if (failed) return 0
         }
 
         if (collected.isEmpty()) return 0
