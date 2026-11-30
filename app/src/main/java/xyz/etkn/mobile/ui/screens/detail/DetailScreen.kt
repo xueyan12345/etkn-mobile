@@ -154,6 +154,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.shape.CircleShape
 import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.platform.LocalDensity
 
 @Composable
 fun DetailScreen(id: String) {
@@ -710,7 +711,18 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
             ?: urls.backdrop(artFor, widthPx)
             ?: urls.landscape(artFor, widthPx)
             ?: urls.poster(artFor, widthPx)
-        Box(Modifier.fillMaxWidth().height(height)) {
+        /** 图片容器在窗口里的 y，用来把右栏的绝对坐标换算成图片内的相对坐标。 */
+        var heroTopPx by remember { mutableStateOf(0f) }
+        /** 右栏媒体信息块顶边，换算到图片容器内的 y（dp）。-1 = 还没测到。 */
+        var techTopInArt by remember { mutableStateOf((-1).dp) }
+        val artDensity = LocalDensity.current
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(height)
+                .onGloballyPositioned { c -> if (heroTopPx != c.positionInWindow().y) heroTopPx = c.positionInWindow().y },
+        ) {
             /**
              * 用户口径（2026-11-27）**切集时头顶这张大图必须保持不变**。
              *
@@ -882,7 +894,36 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 42% 正好在它们上方、仍留在画面主体区域。
                      */
                     // #373：头图高度已由素材比例决定（= maxWidth / artRatio），据此算 42%
-                    .padding(top = height * 0.42f),
+                    /**
+                     * #385：**艺术字底边对齐右栏媒体信息顶边**。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「右边紫色字是媒体信息的顶边，把左边得艺术字的绿往上提到跟紫一边齐，
+                     *   别的都不要动，就给我对齐」
+                     * ```
+                     *
+                     * ## 关键约束：只动艺术字
+                     * 右栏那三行、左栏时间类型三行，**一个像素都不改**。
+                     * 所以这里只把右栏的顶边 y 读过来（只读、单向），
+                     * 用它算艺术字自己的 top；右栏不消费这个值，不会互相牵引。
+                     *
+                     * ## 计算
+                     * ```
+                     * 艺术字底边 = 图片顶 + top + 艺术字高
+                     * 要求       = 右栏顶边
+                     * ⇒ top = 右栏顶边(相对图片) - 艺术字高
+                     * ```
+                     * `techTopInArt` 是右栏顶边换算到图片容器内的 y，`- 104dp` 是艺术字高度。
+                     * 还没测到时用 0.42f 兜底，首帧不会跳。
+                     */
+                    .padding(
+                        top = if (techTopInArt >= 0.dp) {
+                            (techTopInArt - 104.dp).coerceAtLeast(0.dp)
+                        } else {
+                            height * 0.42f
+                        },
+                    ),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (heroLogo != null) {
@@ -1116,7 +1157,24 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                             MetaLines(item, techSrc, align)
                         }
                         Spacer(Modifier.width(12.dp))
-                        Box(Modifier.weight(1f)) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                /**
+                                 * #385：**只上报、只读**。
+                                 * 把右栏顶边换算成「相对图片容器」的 y，供艺术字定位。
+                                 * 右栏自身不读这个值 —— 单向依赖，不会形成重组循环
+                                 * （上一版双向测+回写导致三行被顶飞，这次的写法不同）。
+                                 */
+                                .onGloballyPositioned { c ->
+                                    if (heroTopPx > 0f) {
+                                        val rel = with(artDensity) {
+                                            (c.positionInWindow().y - heroTopPx).toDp()
+                                        }
+                                        if (kotlin.math.abs((techTopInArt - rel).value) > 0.5f) techTopInArt = rel
+                                    }
+                                },
+                        ) {
                             MediaTechRows(
                                 item = item,
                                 source = techSrc,
