@@ -76,6 +76,8 @@ import xyz.etkn.mobile.ui.components.EtknLoading
 import androidx.compose.foundation.lazy.itemsIndexed
 import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.RoundedCornerShape
+import xyz.etkn.mobile.data.settings.DanmakuStyle
+import androidx.compose.foundation.interaction.MutableInteractionSource
 
 @Composable
 internal fun PlayerSheet(
@@ -180,7 +182,8 @@ private fun DanmakuSheet(session: VideoSession) {
             valueText = style.rows.toString(),
             min = DanmakuStyle.Rows.first.toFloat(),
             max = DanmakuStyle.Rows.last.toFloat(),
-        ) { session.setDanmakuStyle(style.copy(rows = it.roundToInt().coerceIn(DanmakuStyle.Rows.first, DanmakuStyle.Rows.last))) }
+            onChange = { session.setDanmakuStyle(style.copy(rows = it.roundToInt().coerceIn(DanmakuStyle.Rows.first, DanmakuStyle.Rows.last))) },
+        )
 
         PanelSliderRow(
             label = "密度",
@@ -188,7 +191,8 @@ private fun DanmakuSheet(session: VideoSession) {
             valueText = "${style.density}%",
             min = DanmakuStyle.Density.first.toFloat(),
             max = DanmakuStyle.Density.last.toFloat(),
-        ) { session.setDanmakuStyle(style.copy(density = it.roundToInt().coerceIn(DanmakuStyle.Density.first, DanmakuStyle.Density.last))) }
+            onChange = { session.setDanmakuStyle(style.copy(density = it.roundToInt().coerceIn(DanmakuStyle.Density.first, DanmakuStyle.Density.last))) },
+        )
 
         PanelSliderRow(
             label = "字号",
@@ -196,7 +200,8 @@ private fun DanmakuSheet(session: VideoSession) {
             valueText = style.fontSize.toString(),
             min = DanmakuStyle.FontSize.first.toFloat(),
             max = DanmakuStyle.FontSize.last.toFloat(),
-        ) { session.setDanmakuStyle(style.copy(fontSize = it.roundToInt().coerceIn(DanmakuStyle.FontSize.first, DanmakuStyle.FontSize.last))) }
+            onChange = { session.setDanmakuStyle(style.copy(fontSize = it.roundToInt().coerceIn(DanmakuStyle.FontSize.first, DanmakuStyle.FontSize.last))) },
+        )
 
         PanelSliderRow(
             label = "不透明度",
@@ -204,7 +209,8 @@ private fun DanmakuSheet(session: VideoSession) {
             valueText = "${style.opacity}%",
             min = DanmakuStyle.Opacity.first.toFloat(),
             max = DanmakuStyle.Opacity.last.toFloat(),
-        ) { session.setDanmakuStyle(style.copy(opacity = it.roundToInt().coerceIn(DanmakuStyle.Opacity.first, DanmakuStyle.Opacity.last))) }
+            onChange = { session.setDanmakuStyle(style.copy(opacity = it.roundToInt().coerceIn(DanmakuStyle.Opacity.first, DanmakuStyle.Opacity.last))) },
+        )
 
         PanelSliderRow(
             label = "速度",
@@ -213,7 +219,8 @@ private fun DanmakuSheet(session: VideoSession) {
             min = DanmakuStyle.Speed.start,
             max = DanmakuStyle.Speed.endInclusive,
             showDivider = false,
-        ) { session.setDanmakuStyle(style.copy(speed = it)) }
+            onChange = { session.setDanmakuStyle(style.copy(speed = it)) },
+        )
     }
 }
 
@@ -375,7 +382,7 @@ private fun CastSheet(ui: VideoUi, session: VideoSession, onDismiss: () -> Unit)
             if (found.isEmpty()) {
                 Text("没有找到投屏设备", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
-            OptionListBody(found.map { it.name to (it.name == ui.castingTo) }) { index ->
+            OptionList("可用设备", found.map { it.name to (it.name == ui.castingTo) }) { index ->
                 session.castTo(found[index])
                 onDismiss()
             }
