@@ -813,7 +813,28 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
         }
     }
     IosDivider()
-    NumberRow("音乐缓存", settings.musicCacheMb, "MB", listOf(512, 1024, 2048, 4096, 8192, 16384, 20480)) {
+    /**
+     * #380：**音乐缓存单位改成 GB**。
+     *
+     * 用户原话：
+     * ```
+     * 「音乐缓存的单位给他转换成G」
+     * ```
+     *
+     * 408 / 1024 / 2048 MB 这种四位数在 iOS 设置页里显得拥挤，
+     * 换成 `2 GB` 这种读法与其他存储类设置项一致。
+     *
+     * 存储仍按 MB 落库（`settings.musicCacheMb` / `MusicCache.setLimit(mb)`），
+     * 只在**显示和选项**上换算成 GB —— 避免动到缓存引擎的内存配额单位。
+     * `512MB` 不是整 GB，故用 GbChoice 把 MB 与显示文本解耦。
+     */
+    NumberRow(
+        label = "音乐缓存",
+        value = settings.musicCacheMb,
+        unit = "MB",
+        options = listOf(512, 1024, 2048, 4096, 8192, 16384, 20480),
+        display = ::mbAsGb,
+    ) {
         /** 同时写进 MusicCache 的内存配额，播放器下次创建就用新值（#39）。 */
         xyz.etkn.mobile.music.MusicCache.setLimit(it)
         scope.launch { graph.settings.setMusicCacheMb(it) }
@@ -851,7 +872,18 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
 
 /** 数值型设置行：标签 + 当前值（点了弹选择）。 */
 @Composable
-private fun NumberRow(label: String, value: Int, unit: String, options: List<Int>, onPick: (Int) -> Unit) {
+private fun NumberRow(
+    label: String,
+    value: Int,
+    unit: String,
+    options: List<Int>,
+    /**
+     * #380：**可选的值格式化**。默认 `"$value $unit"`；
+     * 音乐缓存传 `mbAsGb` 显示成 `2 GB`（存储仍是 MB）。
+     */
+    display: ((Int) -> String)? = null,
+    onPick: (Int) -> Unit,
+) {
     /**
      * 2026-11-29（#375）**数值设置改成内联展开**（原来是屏幕中央对话框）。
      *
@@ -870,14 +902,19 @@ private fun NumberRow(label: String, value: Int, unit: String, options: List<Int
      * ```
      * 组件见 [InlineChoiceRow]。
      */
+    val fmt: (Int) -> String = display ?: { "$it $unit" }
     InlineChoiceRow(
         label = label,
-        value = "$value $unit",
-        options = options.map { "$it $unit" },
-        selectedIndex = options.indexOfFirst { it == value },
+        value = fmt(value),
+        options = options.map(fmt),
+        selectedIndex = options.indexOf(value).takeIf { it >= 0 } ?: options.indexOfFirst { it == value },
         onPick = { idx -> options.getOrNull(idx)?.let { onPick(it) } },
     )
 }
+
+/** #380：MB → `2 GB` / `512 MB`（能整除 1024 才用 GB）。 */
+private fun mbAsGb(mb: Int): String =
+    if (mb >= 1024 && mb % 1024 == 0) "${mb / 1024} GB" else "$mb MB"
 
 private fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024 * 1024 -> "%.1f GB".format(bytes / 1024.0 / 1024 / 1024)
