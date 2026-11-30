@@ -305,61 +305,6 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
             val collections = if (base.isMovie) {
                 runCatching { api.itemCollections(base.id) }.getOrDefault(emptyList())
             } else emptyList()
-            /**
-             * **读缓存时必须把 target 也读出来**（2026-11-30 修「有缓存还是要等一下」）。
-             *
-             * 用户原话：
-             * ```
-             * 「按理来说有本地缓存的话，打开应该马上就能出来呀」
-             * 「还是不是秒加载呀」
-             * ```
-             *
-             * ## 逐帧实测
-             * 缓存那一帧（f040）确实立刻就画出来了：
-             * ```
-             * ✓ 头图、剧名、TMDB 评分、日期、类型、简介
-             * ✗ 播放按钮（没有）
-             * ✗ 右侧媒体信息（只有图标，没有文字）
-             * ```
-             * 因为这两块依赖 `data.target` 和 `techSource(data)`，
-             * 而 `readCachedPage` 返回的 `DetailData` **从来没有 target** ——
-             * 构造时只传了 item/seasons/seriesItem/similar/collections，
-             * `target` 走默认值 null。于是缓存帧永远缺播放按钮和媒体信息，
-             * 等网络回来才补上 → 看着就是「又要加载一下」。
-             *
-             * ## 修法
-             * 和 `load()` 一样，剧集/季层也去读 `playbackTarget`
-             * （走 Read 模式，命中就是本地文件，几毫秒）。
-             * 这样缓存帧的 `target` 有值 → 播放按钮和媒体信息立刻就在。
-             */
-            /**
-             * **缓存里没有 target 时，退回一次网络并顺手落盘**（2026-11-30）。
-             *
-             * 用户逐帧实测：进详情页第 3–5 帧没有剧集标题、简介显示的是全剧简介，
-             * 第 6 帧才变成「S1E1 - 九潭湖惊现命案」+ 本集简介 ——
-             * 就是「剧集页 → 等到 target → 才切成本集」这一步在跳。
-             *
-             * 原因链：
-             * ```
-             * ① 旧版本 playbackTarget 从不走 Store → 磁盘上从来没有这份文件
-             * ② 这里在 Mode.Read 下读它 → 必然 MISS → 抛异常 → target=null
-             * ③ target 为空 → 标题不显示、简介回退成全剧简介
-             * ④ 网络回来才有 target → 第 6 帧才跳成本集
-             * ```
-             *
-             * 修法：先试读缓存；读不到就**跳出 Read 模式**真实请求一次，
-             * 并走 Store 落盘。这样这一次稍慢，但从此以后每次都命中。
-             */
-            val target = if (base.isSeries || base.isSeason) {
-                val seasonArg = if (base.isSeason) base.id else null
-                runCatching { api.playbackTarget(base.id, seasonArg) }.getOrNull()
-                    ?: runCatching {
-                        // 跳出 Read 上下文，真实请求并落盘
-                        withContext(graph.cacheUse(ResponseCache.Mode.Store)) {
-                            api.playbackTarget(base.id, seasonArg)
-                        }
-                    }.getOrNull()
-            } else null
             DetailData(
                 item = if (full != null) {
                     base.copy(mediaSources = full.mediaSources, chapters = full.chapters.ifEmpty { base.chapters })
@@ -368,65 +313,9 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                 seriesItem = seriesItem,
                 similar = similar,
                 collections = collections,
-                target = target,
             )
         }
     }.getOrNull()
-
-    /**
-     * **决定点进剧集时该显示哪一集**（2026-11-30）。
-     *
-     * 规则（用户口径）：
-     * ```
-     * ① PlaybackTarget 指向的集没看完        → 用它
-     * ② 那一集已看完 → 按 S/E 顺序找第一个没看的 → 用它（跨季自动接上）
-     * ③ 全看完                            → 退回 PlaybackTarget
-     * ④ PlaybackTarget 为空                 → 拉分集找第一个没看的
-     * ```
-     *
-     * 「没看完」判定：
-     * ```
-     * !played            → 没看完（可能是 pos=0 从没点过，也可能是 pos>0 看到一半）
-     * played && pos>0    → 已标记看完但还有进度残留 → 视为看完
-     * ```
-     * 之所以不只看 `pos>0`：用户可能手动「标记已播放」，
-     * 这时 played=true 但 pos=0，属于看完了。
-     *
-     * 排序用 `(ParentIndexNumber, IndexNumber)` —— 跨季时上一季 E 全都
-     * 小于下一季，所以「上一季全看完 → 自动进下一季第 1 集」是自然结果。
-     * 这与用户举的「S1 看完、S2E3 是当前该看的」一致：
-     * 只要 S1 全 played、S2E1/E2 也 played，就会落到 S2E3。
-     */
-    private suspend fun resolvePlaybackTarget(seriesId: String, seasonId: String?): Item? {
-        /**
-         * **走 Store 模式**：这份响应必须落盘，否则读缓存时永远拿不到
-         * （`readCachedPage` 里现在也要读 target）。2026-11-30。
-         */
-        val target = runCatching {
-            withContext(graph.cacheUse(ResponseCache.Mode.Store)) {
-                api.playbackTarget(seriesId, seasonId)
-            }
-        }.getOrNull()
-        /** 没看完 → 直接用。 */
-        if (target != null && !target.userData.played) return target
-
-        /**
-         * 已看完 / 为空 → 拉一批分集找第一个没看的。
-         * 200 条覆盖绝大多数剧；长剧（1200+ 集）取前 200 也已跨过多个季。
-         */
-        val page = runCatching {
-            withContext(graph.cacheUse(ResponseCache.Mode.Store)) {
-                api.episodePage(seriesId, seasonId, start = 0, limit = 200)
-            }
-        }.getOrNull()
-        val items = page?.items.orEmpty()
-        if (items.isEmpty()) return target
-
-        val ordered = items.sortedWith(
-            compareBy({ it.parentIndexNumber ?: 0 }, { it.indexNumber ?: 0 }),
-        )
-        return ordered.firstOrNull { !it.userData.played } ?: target
-    }
 
     fun load() {
         /**
@@ -627,36 +516,7 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                     val target = if (seriesId != null && (item.isSeries || item.isSeason)) {
                         async {
                             runCatching {
-                                /**
-                                 * **服务端的 PlaybackTarget 不一定是"该看的集"**（2026-11-30）。
-                                 *
-                                 * 用户原话：
-                                 * ```
-                                 * 「比如这个剧其实是播放过的，并且有播放记录，但是继续观看的里面没有，
-                                 *   因为给他移除继续观看了，但是实际上这剧已经播放过，并且还没播放完，
-                                 *   待播放的是剧集中间的某集，但是这种情况的点击它就会直接返回到第一集」
-                                 * 「如果前一季都播完事了，现在已经播到第二季的第3集，
-                                 *   那么如果观看记录里头没有，也应该跳到第二季的第3集」
-                                 * ```
-                                 *
-                                 * ## 实测
-                                 * 《极限挑战》item-2751：S1E1–E11 全部 `played=true`，
-                                 * 继续观看里没有它 → `PlaybackTarget` 返回 **S1E1**（已看完的那集）
-                                 * → 点进去就回到第一集。
-                                 * 正确的目标应该是 **S1E12**（第一个 `played=false` 的集）。
-                                 *
-                                 * ## 修法
-                                 * `PlaybackTarget` 的结果只在「那一集确实没看完」时采用：
-                                 * ```
-                                 * ① target 没看完(pos>0 且 !played，或 !played 且 pos=0 但它是第一集)
-                                 *    → 直接用
-                                 * ② target 已看完 → 拉分集列表，按 S/E 顺序找第一个 !played 的集
-                                 * ③ 找不到（全看完） → 退回 target
-                                 * ```
-                                 * 分集列表按 `ParentIndexNumber, IndexNumber` 排序，
-                                 * 自然支持「上一季全看完 → 跳下一季第 N 集」。
-                                 */
-                                resolvePlaybackTarget(seriesId, if (item.isSeason) item.id else null)
+                                api.playbackTarget(seriesId, if (item.isSeason) item.id else null)
                             }.getOrNull()?.also { t ->
                                 /**
                                  * 立刻并行预取「即将要显示的那一集」的完整详情。

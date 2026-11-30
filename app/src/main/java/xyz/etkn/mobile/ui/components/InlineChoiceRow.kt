@@ -199,16 +199,23 @@ fun InlineChoiceRow(
             shape = RoundedCornerShape(12.dp),
         ) {
             /**
-             * **去掉 heightIn(max=320dp)**（2026-11-30 修「弹框里一片空白」）。
+             * **必须有高度上限**（2026-11-30 修「点设置直接闪退」）。
              *
-             * `DropdownMenu` 外层本身就有最大高度约束（屏幕高度 − 边距）。
-             * 这里再套一层 `heightIn(max = 320.dp)` + `verticalScroll`，
-             * 两层约束叠加，部分机型上 Column 会被量成 0 高 → 菜单框有了、内容是空的。
+             * 上一版把 `heightIn(max = 320.dp)` 删了，只剩 `verticalScroll` ——
+             * **`verticalScroll` 要求有界高度约束**，在 `DropdownMenu` 的测量里
+             * 高度是无界的 → 测量无限展开 → 直接崩溃（整 App 闪退）。
              *
-             * 现在只保留 `verticalScroll`：内容超过菜单上限时自动滚动，
-             * 不超过就自然高度，不再干涉测量。
+             * 现在恢复上限，但**不用固定 320dp**，而是按项数算：
+             * ```
+             * 每项 44dp，最多 6 项可见，超过就滚动
+             * ```
+             * 这样既给了有界高度（不崩），也不会像原来那样固定 320 把内容压没。
              */
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(
+                Modifier
+                    .heightIn(max = (options.size.coerceAtMost(6) * 44).dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 options.forEachIndexed { index, option ->
                     val selected = index == selectedIndex
                     Row(
