@@ -2628,7 +2628,7 @@ class VideoSession(
         if (pos <= 0L && dur <= 0L) return
         runCatching {
             xyz.etkn.mobile.data.downloads.LocalProgress.record(
-                context = graph.context,
+                context = graph.app,
                 itemId = current.id,
                 positionMs = pos,
                 durationMs = dur,
