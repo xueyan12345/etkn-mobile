@@ -299,7 +299,18 @@ class HomeViewModel(
         val viewsJob = async { api.views() }
         // Shelves come from the libraries themselves, including those inside a group.
         val librariesJob = async { api.libraries() }
-        val resumeJob = async { runCatching { api.resume(20) }.getOrDefault(emptyList()) }
+        /**
+             * **继续观看拉全量，不再写死 20 条**（2026-11-30）。
+             *
+             * 用户原话：
+             * ```
+             * 「我感觉好像是你这个应用有问题，它最多就能显示20个好像继续观看」
+             * ```
+             * 判断正确 —— 这里原本硬编码 `resume(20)`，
+             * 而服务端实际有 27 条，用户只能看到前 20 条。
+             * 现在拉全量（limit 给一个大值，服务端有多少给多少）。
+             */
+            val resumeJob = async { runCatching { api.resume(RESUME_LIMIT_ALL) }.getOrDefault(emptyList()) }
         val countsJob = async { runCatching { api.libraryCounts() }.getOrNull() }
         val views = viewsJob.await()
         val libraries = librariesJob.await()
@@ -332,7 +343,7 @@ class HomeViewModel(
 
     private fun refreshResume() {
         viewModelScope.launch {
-            val resume = runCatching { api.resume(20) }.getOrNull() ?: return@launch
+            val resume = runCatching { api.resume(RESUME_LIMIT_ALL) }.getOrNull() ?: return@launch
             lastLoad = System.currentTimeMillis()
             _state.update { current -> if (current is Load.Ready) Load.Ready(current.value.copy(resume = resume)) else current }
         }
@@ -652,6 +663,14 @@ class HomeViewModel(
 
     /** 后面「全库随机」那把要凑几个（总 7 - 第 1 个继续播放位）。 */
     private const val HERO_RANDOM_SIZE = HERO_SIZE - 1
+
+    /**
+     * 「继续观看」拉多少条 —— 取一个足够大的值等于「不限制」。
+     *
+     * 服务端支持 Limit 参数，但不会返回超过实际的条数，
+     * 所以给 500 的效果就是「有多少给多少」（实测 27 条全回来了）。
+     */
+    private const val RESUME_LIMIT_ALL = 500
         /**
      * 用户口径（2026-11-27）**每库多取一些，保证一定能凑满 HERO_SIZE**。
      *
