@@ -630,6 +630,7 @@ private fun AccountRow(
     }
 }
 
+@Composable
 private fun SearchEntry(modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
         modifier
