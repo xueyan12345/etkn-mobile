@@ -50,8 +50,32 @@ class ApiClient(
         raw: RequestBody? = null,
     ): JsonObject {
         val mode = if (method == "GET") currentCoroutineContext()[ResponseCache.Use]?.mode else null
+        /**
+         * **缓存诊断日志**（2026-11-30，排查「无播放记录的剧详情页缓存不生效」）。
+         *
+         * 用户原话：
+         * ```
+         * 「电影详情页面缓存没问题，电视剧有播放记录的也没问题，
+         *   唯一就是没有播放记录的，每次进详情界面，都要重新加载数据」
+         * ```
+         *
+         * 加这条日志是为了拿到实证：某个请求到底是
+         * ```
+         * READ_HIT   读到了盘上的缓存
+         * READ_MISS  该读盘但盘上没有（第一次进来 / 之前没写成功）
+         * STORE      请求成功并已落盘
+         * ```
+         * 日志走 `Log.i("ETKN-Cache", ...)`，Diagnostics 按 PID 全量抓，
+         * 导出日志就能看到完整链路，不用再靠猜。
+         *
+         * **只记录路径前缀，不含 token/参数**（合规要求：不记凭证）。
+         */
+        val cacheTag = "ETKN-Cache"
+        val shortPath = path.substringBefore('?').takeLast(60)
         if (mode == ResponseCache.Mode.Read) {
-            val text = cache.read(credentials, path) ?: throw EtknException.Network(IOException("not cached"))
+            val text = cache.read(credentials, path)
+            android.util.Log.i(cacheTag, if (text == null) "READ_MISS $shortPath" else "READ_HIT  $shortPath")
+            if (text == null) throw EtknException.Network(IOException("not cached"))
             return decode(text, 200, path)
         }
         val builder = Request.Builder()
@@ -71,7 +95,12 @@ class ApiClient(
         }
         val call = http.newCall(builder.build())
         return call.await { response ->
-            parse(response, path) { text -> if (mode == ResponseCache.Mode.Store) cache.write(credentials, path, text) }
+            parse(response, path) { text ->
+                if (mode == ResponseCache.Mode.Store) {
+                    cache.write(credentials, path, text)
+                    android.util.Log.i("ETKN-Cache", "STORE     ${path.substringBefore('?').takeLast(60)}")
+                }
+            }
         }
     }
 
