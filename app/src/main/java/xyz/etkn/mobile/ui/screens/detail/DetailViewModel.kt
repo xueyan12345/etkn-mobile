@@ -317,6 +317,51 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
         }
     }.getOrNull()
 
+    /**
+     * **决定点进剧集时该显示哪一集**（2026-11-30）。
+     *
+     * 规则（用户口径）：
+     * ```
+     * ① PlaybackTarget 指向的集没看完        → 用它
+     * ② 那一集已看完 → 按 S/E 顺序找第一个没看的 → 用它（跨季自动接上）
+     * ③ 全看完                            → 退回 PlaybackTarget
+     * ④ PlaybackTarget 为空                 → 拉分集找第一个没看的
+     * ```
+     *
+     * 「没看完」判定：
+     * ```
+     * !played            → 没看完（可能是 pos=0 从没点过，也可能是 pos>0 看到一半）
+     * played && pos>0    → 已标记看完但还有进度残留 → 视为看完
+     * ```
+     * 之所以不只看 `pos>0`：用户可能手动「标记已播放」，
+     * 这时 played=true 但 pos=0，属于看完了。
+     *
+     * 排序用 `(ParentIndexNumber, IndexNumber)` —— 跨季时上一季 E 全都
+     * 小于下一季，所以「上一季全看完 → 自动进下一季第 1 集」是自然结果。
+     * 这与用户举的「S1 看完、S2E3 是当前该看的」一致：
+     * 只要 S1 全 played、S2E1/E2 也 played，就会落到 S2E3。
+     */
+    private suspend fun resolvePlaybackTarget(seriesId: String, seasonId: String?): Item? {
+        val target = runCatching { api.playbackTarget(seriesId, seasonId) }.getOrNull()
+        /** 没看完 → 直接用。 */
+        if (target != null && !target.userData.played) return target
+
+        /**
+         * 已看完 / 为空 → 拉一批分集找第一个没看的。
+         * 200 条覆盖绝大多数剧；长剧（1200+ 集）取前 200 也已跨过多个季。
+         */
+        val page = runCatching {
+            api.episodePage(seriesId, seasonId, start = 0, limit = 200)
+        }.getOrNull()
+        val items = page?.items.orEmpty()
+        if (items.isEmpty()) return target
+
+        val ordered = items.sortedWith(
+            compareBy({ it.parentIndexNumber ?: 0 }, { it.indexNumber ?: 0 }),
+        )
+        return ordered.firstOrNull { !it.userData.played } ?: target
+    }
+
     fun load() {
         /**
          * 用户口径（2026-11-28，#155）**有种子就别进 Loading**。
@@ -516,7 +561,36 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                     val target = if (seriesId != null && (item.isSeries || item.isSeason)) {
                         async {
                             runCatching {
-                                api.playbackTarget(seriesId, if (item.isSeason) item.id else null)
+                                /**
+                                 * **服务端的 PlaybackTarget 不一定是"该看的集"**（2026-11-30）。
+                                 *
+                                 * 用户原话：
+                                 * ```
+                                 * 「比如这个剧其实是播放过的，并且有播放记录，但是继续观看的里面没有，
+                                 *   因为给他移除继续观看了，但是实际上这剧已经播放过，并且还没播放完，
+                                 *   待播放的是剧集中间的某集，但是这种情况的点击它就会直接返回到第一集」
+                                 * 「如果前一季都播完事了，现在已经播到第二季的第3集，
+                                 *   那么如果观看记录里头没有，也应该跳到第二季的第3集」
+                                 * ```
+                                 *
+                                 * ## 实测
+                                 * 《极限挑战》item-2751：S1E1–E11 全部 `played=true`，
+                                 * 继续观看里没有它 → `PlaybackTarget` 返回 **S1E1**（已看完的那集）
+                                 * → 点进去就回到第一集。
+                                 * 正确的目标应该是 **S1E12**（第一个 `played=false` 的集）。
+                                 *
+                                 * ## 修法
+                                 * `PlaybackTarget` 的结果只在「那一集确实没看完」时采用：
+                                 * ```
+                                 * ① target 没看完(pos>0 且 !played，或 !played 且 pos=0 但它是第一集)
+                                 *    → 直接用
+                                 * ② target 已看完 → 拉分集列表，按 S/E 顺序找第一个 !played 的集
+                                 * ③ 找不到（全看完） → 退回 target
+                                 * ```
+                                 * 分集列表按 `ParentIndexNumber, IndexNumber` 排序，
+                                 * 自然支持「上一季全看完 → 跳下一季第 N 集」。
+                                 */
+                                resolvePlaybackTarget(seriesId, if (item.isSeason) item.id else null)
                             }.getOrNull()?.also { t ->
                                 /**
                                  * 立刻并行预取「即将要显示的那一集」的完整详情。
