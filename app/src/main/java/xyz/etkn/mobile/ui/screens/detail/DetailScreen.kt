@@ -1240,53 +1240,104 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
 @Composable
 private fun MediaTechSkeleton() {
     /**
-     * **固定的框架 + 只留空的文字位**（2026-11-30 用户最终口径）。
+     * **固定框架 + 用透明文字撑出精确高度**（2026-11-30 最终修正）。
      *
      * 用户原话：
      * ```
-     * 「他有3个小图标一个是影视，一个是声音，一个是字幕，前面那3个小图标，
-     *   还有分隔这三行中间的两个灰色的小横线，我的意思是，
-     *   能不能把这些先固定在整个界面上，就类似于下边的那个长条播放按钮一样，
-     *   有个占位，直接把这些都占位到这顶上，因为每次打开别的详情变化的
-     *   不就是上面填充的那3行文字和数字吗，这样每次打开的时候，
-     *   直接就能看到那几个小图标和这个两行横线，加载的时候，
-     *   只需要把这几个文字和数字往填充显示就可以了，
-     *   这样不就避免了每次打开它都整个这一块都闪了一下吗有割裂感」
+     * 「那格图标的占位位置貌似和最后加载的位置不一样」
+     * 「艺术字每次打开即显示，但是最后加载完毕都会往上跳一下，估计是同一个问题」
      * ```
      *
-     * ## 核心思路
-     * 会变的是**文字**，不会变的是：
+     * ## 为什么前两版都失败
      * ```
-     * ✓ 三个图标（影片 / 音量 / 字幕）
-     * ✓ 两条灰色分隔线
-     * ✓ 三行的位置与高度
+     * v1 灰条 14dp/11dp  → 比真实文字矮，块长高
+     * v2 留空 17dp/36dp  → 仍是我手估的数字，Compose 的 13sp 实际行高
+     *                      约 18-19dp（默认 lineHeight ≈ 1.4×字号），又矮了
      * ```
-     * 所以骨架里**图标和分隔线照常渲染**（就是最终形态），
-     * 只有文字那块留空 —— 数据到了只往空格里填字，
-     * 视觉上像"同一个界面在填内容"，没有任何整块出现/消失。
+     * 手算字号→像素这条路永远差几 dp，**只要差 1dp，块高就变，艺术字就跳**。
      *
-     * ## 为什么不留灰条
-     * 灰条是"额外多出来一个东西"，加载完再消失，本身就是一次视觉突变。
-     * 留空则不产生任何新元素，是最安静的过渡。
+     * ## 现在：让 Compose 自己算
+     * 骨架里放**和真实行一模一样的 Text**，只是颜色设成 `Transparent`：
+     * ```
+     * Text("占位", fontSize = 13.sp, ...)  ← 布局参与计算、占据真实宽度和行高
+     * Text(..., color = Color.Transparent) ← 但肉眼看不见
+     * ```
+     * 字体、字号、行高、副标题的 padding(top=2dp) 全部照抄，
+     * 所以**行高与真实内容逐像素一致**，数据到了只是文字从透明变白，
+     * 高度不变 → 艺术字不动、图标不动、分隔线不动。
      */
-    val muted = Color.White.copy(alpha = 0.72f)
     Column(Modifier.fillMaxWidth()) {
-        // ① 视频行：图标固定，文字留空（占位高度与真实行一致）
+        // ① 视频行：主标题 + 副标题（两行都真实排版，透明）
         MediaTechRowShell(icon = Icons.Rounded.Movie) {
-            // 主标题 13sp（行高约 17dp）+ 2dp + 副标题 13sp（约 17dp）= 36dp
-            // 与真实行"有副标题"时的内容高一致
-            Spacer(Modifier.height(36.dp))
+            SkeletonText("视频信息占位")
+            Spacer(Modifier.height(2.dp))
+            SkeletonText("码率占位", weight = FontWeight.Normal)
         }
         Divider(color = Color.White.copy(alpha = 0.10f))
         // ② 音频行
         MediaTechRowShell(icon = Icons.Rounded.VolumeUp) {
-            Spacer(Modifier.height(17.dp))
+            SkeletonText("音频信息占位")
         }
         Divider(color = Color.White.copy(alpha = 0.10f))
         // ③ 字幕行
         MediaTechRowShell(icon = Icons.Rounded.Subtitles) {
-            Spacer(Modifier.height(17.dp))
+            SkeletonText("字幕信息占位")
         }
+    }
+}
+
+/**
+ * 一条**不可见但参与排版**的占位文字。
+ *
+ * 参数与 `MediaTechRow` 里的主/副标题完全一致：
+ * `13sp / SemiBold / maxLines 1`，只是 `color = Transparent`。
+ * 这样它的行高、宽度约束与真实文字一模一样 —— 数据到达时
+ * 文字由透明变白，**行高不变**，整块高度因此恒定。
+ */
+@Composable
+private fun SkeletonText(
+    text: String,
+    /** 主标题 SemiBold、副标题 Normal —— 与真实行严格一致（字重影响行高）。 */
+    weight: FontWeight = FontWeight.SemiBold,
+) {
+    Text(
+        text,
+        fontSize = 13.sp,
+        fontWeight = weight,
+        color = Color.Transparent,
+        maxLines = 1,
+    )
+}
+
+/**
+ * 骨架的单行外壳 —— 与 `MediaTechRow` **逐项同构**。
+ *
+ * ```
+ * Row(padding vertical 4dp) {
+ *   Icon 16dp（真实图标，最终形态）+ Spacer 10dp
+ *   Column(weight 1f) { 内容 }
+ * }
+ * ```
+ * 图标和间距都是最终形态，所以打开时看到的框架，
+ * 就是加载完成后那一块的框架，只是文字还没显形。
+ */
+@Composable
+private fun MediaTechRowShell(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            null,
+            Modifier.size(16.dp),
+            tint = Color.White.copy(alpha = 0.72f),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) { content() }
     }
 }
 
