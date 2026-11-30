@@ -155,7 +155,6 @@ import androidx.compose.foundation.shape.CircleShape
 import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.positionInWindow
 
 @Composable
 fun DetailScreen(id: String) {
@@ -712,18 +711,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
             ?: urls.backdrop(artFor, widthPx)
             ?: urls.landscape(artFor, widthPx)
             ?: urls.poster(artFor, widthPx)
-        /** 图片容器在窗口里的 y，用来把右栏的绝对坐标换算成图片内的相对坐标。 */
-        var heroTopPx by remember { mutableStateOf(0f) }
-        /** 右栏媒体信息块顶边，换算到图片容器内的 y（dp）。-1 = 还没测到。 */
-        var techTopInArt by remember { mutableStateOf((-1).dp) }
-        val artDensity = LocalDensity.current
-
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(height)
-                .onGloballyPositioned { c -> if (heroTopPx != c.positionInWindow().y) heroTopPx = c.positionInWindow().y },
-        ) {
+        Box(Modifier.fillMaxWidth().height(height)) {
             /**
              * 用户口径（2026-11-27）**切集时头顶这张大图必须保持不变**。
              *
@@ -895,35 +883,35 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 42% 正好在它们上方、仍留在画面主体区域。
                      */
                     // #373：头图高度已由素材比例决定（= maxWidth / artRatio），据此算 42%
+
                     /**
-                     * #385：**艺术字底边对齐右栏媒体信息顶边**。
+                     * **艺术字位置固定**（2026-11-30 用户口径第二次）。
                      *
                      * 用户原话：
                      * ```
-                     * 「右边紫色字是媒体信息的顶边，把左边得艺术字的绿往上提到跟紫一边齐，
-                     *   别的都不要动，就给我对齐」
+                     * 「艺术字好像每次也跟着三行媒体信息来回跳，
+                     *   我觉得艺术字位置应该是固定的吧」
                      * ```
                      *
-                     * ## 关键约束：只动艺术字
-                     * 右栏那三行、左栏时间类型三行，**一个像素都不改**。
-                     * 所以这里只把右栏的顶边 y 读过来（只读、单向），
-                     * 用它算艺术字自己的 top；右栏不消费这个值，不会互相牵引。
+                     * ## 上一版错在哪
+                     * 我把艺术字绑到「右栏实测顶边」上 —— 右栏高度会随数据加载变化
+                     * （骨架 → 真实行），艺术字就被一路拖着跳。
                      *
-                     * ## 计算
+                     * ## 现在：纯固定值
+                     * 右栏三行的行高是**固定不变**的（用户原话说「媒体信息的行高是不变的」）：
                      * ```
-                     * 艺术字底边 = 图片顶 + top + 艺术字高
-                     * 要求       = 右栏顶边
-                     * ⇒ top = 右栏顶边(相对图片) - 艺术字高
+                     * 有副标题的行（视频）  4+4 padding + 17 + 2 + 17 ≈ 44dp
+                     * 纯主标题行（音频/字幕）4+4 padding + 17        ≈ 25dp
+                     * 三行合计 ≈ 94dp，加底部 Column 的 6dp 下边距 = 100dp
                      * ```
-                     * `techTopInArt` 是右栏顶边换算到图片容器内的 y，`- 104dp` 是艺术字高度。
-                     * 还没测到时用 0.42f 兜底，首帧不会跳。
+                     * 所以艺术字的底边恒定在「距图片底边 100dp」处：
+                     * ```
+                     * top = height - 100dp - 104dp(艺术字高)
+                     * ```
+                     * 与右栏数据、加载状态、行数全部无关 → 打开就是最终位置，不跳。
                      */
                     .padding(
-                        top = if (techTopInArt >= 0.dp) {
-                            (techTopInArt - 104.dp).coerceAtLeast(0.dp)
-                        } else {
-                            height * 0.42f
-                        },
+                        top = (height - 204.dp).coerceAtLeast(height * 0.10f),
                     ),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -1178,24 +1166,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                             MetaLines(item, techSrc, align, ratingFrom = data.seriesItem)
                         }
                         Spacer(Modifier.width(12.dp))
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                /**
-                                 * #385：**只上报、只读**。
-                                 * 把右栏顶边换算成「相对图片容器」的 y，供艺术字定位。
-                                 * 右栏自身不读这个值 —— 单向依赖，不会形成重组循环
-                                 * （上一版双向测+回写导致三行被顶飞，这次的写法不同）。
-                                 */
-                                .onGloballyPositioned { c ->
-                                    if (heroTopPx > 0f) {
-                                        val rel = with(artDensity) {
-                                            (c.positionInWindow().y - heroTopPx).toDp()
-                                        }
-                                        if (kotlin.math.abs((techTopInArt - rel).value) > 0.5f) techTopInArt = rel
-                                    }
-                                },
-                        ) {
+                        Box(Modifier.weight(1f)) {
                             /**
                              * 数据没到时渲染**同高度骨架**，不是空白。
                              *
