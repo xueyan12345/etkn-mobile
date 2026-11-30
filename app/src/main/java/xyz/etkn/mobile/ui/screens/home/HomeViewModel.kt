@@ -594,33 +594,41 @@ class HomeViewModel(
      *
      * 例外：当前 hero 为空（刚启动/刚切账号）时，整批都是新的，直接用它。
      */
+    /**
+     * **直接替换整批，不再「保留前缀」**（2026-11-30 用户口径）。
+     *
+     * 用户原话：
+     * ```
+     * 「貌似还是有本地缓存不刷新」
+     * 「轮播图除了第一个位置刷新了继续观看之外，其他的没咋刷新」
+     * ```
+     * 判断正确 —— 缓存确实是这一层做的，跟 HeroSnapshot 无关。
+     *
+     * ## 原来的问题
+     * 这里有一段「保序合并」：
+     * ```
+     * ① 新结果里也有、而且已经在显示的 → 保持它们原来的顺序放前面
+     * ② 只有新结果里才有的 → 追加到后面
+     * ③ 截到 HERO_SIZE
+     * ```
+     * 目的是「别让用户看到已经显示的卡片被替换」（早期为了消白闪加的保护）。
+     * 但现在抽签每次都重算，大多数条目两边都有 →
+     * `keptOrder` 几乎占满 8 个位置 → **画面等于完全没变**。
+     * 只有第 1 位（继续观看）必然换，所以看起来「只有第一个刷新了」。
+     *
+     * ## 现在
+     * 用户明确要求「每次打开都刷新、不缓存」，
+     * 所以这里**直接用新算出来的一批整体替换**。
+     * ```
+     * 白闪由 showCached 的 keepOld 兜底（数据还没到时保留上一帧），
+     * 不靠 publishHero 保序。
+     * ```
+     */
     private fun publishHero(items: List<Item>) {
+        if (items.isEmpty()) return
         _state.update { current ->
             if (current !is Load.Ready) return@update current
-            val shown = current.value.hero
-            val merged = if (shown.isEmpty()) {
-                items
-            } else {
-                /**
-                 * 保留前缀：shown 已有的（按 id 匹配上就保留原来的对象），
-                 * 不足的位置才从 items 里取新的。
-                 */
-                /**
-                 * 顺序规则：
-                 *  ① 先放 already-shown 里「新结果里也有」的那些（保持它们原来的先后顺序）
-                 *  ② 再追加新结果里剩下的（这些就是「后面还没填的那几页」）
-                 *  ③ 截到 HERO_SIZE
-                 *
-                 * 这样前几页的 id / 顺序完全不变（用户看不到被替换），
-                 * 只在尾部逐渐长出新的。
-                 */
-                val newById = items.associateBy { it.id }
-                val keptOrder = shown.mapNotNull { newById[it.id] ?: null }
-                val keptIds = keptOrder.map { it.id }.toHashSet()
-                val appended = items.filter { it.id !in keptIds }
-                (keptOrder + appended).take(HERO_SIZE)
-            }
-            Load.Ready(current.value.copy(hero = merged))
+            Load.Ready(current.value.copy(hero = items.take(HERO_SIZE)))
         }
     }
 
