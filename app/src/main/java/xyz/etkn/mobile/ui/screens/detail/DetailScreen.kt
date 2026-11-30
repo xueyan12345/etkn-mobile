@@ -1454,6 +1454,7 @@ private fun MediaTechSkeleton() {
      * 所以**行高与真实内容逐像素一致**，数据到了只是文字从透明变白，
      * 高度不变 → 艺术字不动、图标不动、分隔线不动。
      */
+    Box(Modifier.fillMaxWidth()) {
     Column(Modifier.fillMaxWidth()) {
         // ① 视频行：主标题 + 副标题（两行都真实排版，透明）
         MediaTechRowShell(icon = Icons.Rounded.Movie) {
@@ -3043,11 +3044,6 @@ private fun MediaTechRows(
          * 位置：这一栏是右对齐的，徽章放在最上面一行、靠右（`Alignment.End`），
          * 与下面三行的右边缘对齐。
          */
-        item.officialRating?.takeIf { it.isNotBlank() }?.let {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                RatingBadge(it)
-            }
-        }
         // ① 视频
         MediaTechRow(
             icon = Icons.Rounded.Movie,
@@ -3184,6 +3180,36 @@ private fun MediaTechRows(
                 }
             }
         }
+
+        /**
+         * 分级徽章（M18 等）**不占右栏高度**（2026-11-30）。
+         *
+         * 用户原话：
+         * ```
+         * 「我感觉好像是受到了那个限制级的影响，我发现有限制级的影片都偏上」
+         * ```
+         * 判断完全正确。
+         *
+         * ## 根因
+         * 徽章原来是这个 Column 的**第一个子项**：
+         * ```
+         * 有分级 → Column 高 = 徽章高 + 三行高
+         * 没分级 → Column 高 = 三行高
+         * ```
+         * 左栏是 `fillMaxHeight + 居中`（按右栏高度算中心）——
+         * 有分级时右栏多出一截，左栏就被顶上去半格。
+         *
+         * ## 现在
+         * 徽章改成 `Box` 的**覆盖层**（`matchParentSize` + `TopEnd`），
+         * 它不参与高度计算，Box 高度仍只由 Column 的三行决定。
+         * 有分级 / 没分级，右栏高度一致 → 左栏居中位置也一致。
+         */
+        item.officialRating?.takeIf { it.isNotBlank() }?.let {
+            Box(Modifier.matchParentSize()) {
+                Box(Modifier.align(Alignment.TopEnd)) { RatingBadge(it) }
+            }
+        }
+    }
     }
 }
 
