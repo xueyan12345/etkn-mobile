@@ -449,15 +449,30 @@ private fun DiscoverGrid(
      * 宽屏按同一套公式算，一行能放几张就放几张（140dp 一列）。
      */
     val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val sidePad = 20 * 2          // Etkn.space.screen 每侧 20dp
-    val gap = 12                  // Etkn.space.item 列间距
-    val cols = if (screenW >= 600) {
-        // 平板：按 140dp 一列铺满
-        ((screenW - sidePad + gap) / (140 + gap)).coerceAtLeast(3)
-    } else {
-        // 手机：固定 3 列（用户明确要求一行 3 个）
-        3
-    }
+    /**
+     * **手机 3 列 / 平板 5 列**（2026-11-30 用户口径）。
+     *
+     * 用户原话：
+     * ```
+     * 「现在手机是探索界面显示3个，但是平板怎么办呀，
+     *   我现在OPPO的平板是宽屏版，显示4个，我想让它显示5个能做到吗，
+     *   还不影响手机版」
+     * ```
+     *
+     * ## 判定依据
+     * 用 **`screenWidthDp >= 600`** 区分手机和平板 —— 这和 `WindowLayout` 的
+     * 判定标准一致（手机横屏的 `smallestScreenWidthDp` 仍在 360-420，
+     * 平板恒 ≥ 600），所以手机横过来也不会被误判成平板。
+     *
+     * ## 列数
+     * ```
+     * 手机   → 固定 3 列（每张约 112dp，与主页卡片同大）
+     * 平板   → 固定 5 列（卡片由屏宽均分，自动适应各种平板尺寸）
+     * ```
+     * 平板 5 列时单张会变窄（例如 1200dp 宽：约 (1200-40-48)/5 ≈ 222dp），
+     * 这是用户明确要的密度，不影响手机端。
+     */
+    val cols = if (screenW >= 600) 5 else 3
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Fixed(cols),
