@@ -420,10 +420,44 @@ private fun DiscoverGrid(
      * ```
      * 小屏会得到 2~3 列、大屏/平板更多列，单张宽度与首页一致。
      */
+    /**
+     * **手机一行 3 张，卡片大小对齐主页**（2026-11-30）。
+     *
+     * 用户原话：
+     * ```
+     * 「探索的界面要跟主页长得一样」
+     * 「主页的大小的话，它是左右可以滑动的，探索界面不行，
+     *   现在我的探索界面一行只显示两个，手机版，你让它一行显示3个」
+     * ```
+     *
+     * ## 为什么是 3 列
+     * 主页卡片固定 **112dp**、间距 **12dp**、左右边距各 **20dp**（横向可滑）。
+     * 探索页是网格，只能放整数张，没法做 2.68 张：
+     * ```
+     * 400dp 屏（0.9 倍率）：
+     *   2 列 → 每张 172dp（比主页大一圈，就是现在的问题）
+     *   3 列 → 每张 112dp（和主页一模一样）✅
+     * ```
+     *
+     * ## 倍率跟随
+     * 卡片宽度由网格均分得出（dp），而「封面缩放倍率」是覆盖 densityDpi 实现的
+     * （见 `UiScale`）—— 整个 App 一起缩放。
+     * 所以倍率调到 0.8 或 1.2 时，3 列仍是 3 列，卡片随之等比变化，
+     * 与主页表现一致，不需要额外读设置。
+     *
+     * ## 平板
+     * 宽屏按同一套公式算，一行能放几张就放几张（140dp 一列）。
+     */
     val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val sidePad = 20 * 2          // Etkn.space.screen 每侧 20dp
-    val unitW = 112 + 12          // 卡片 112dp + 列间距 12dp
-    val cols = ((screenW - sidePad) / unitW).coerceAtLeast(2)
+    val gap = 12                  // Etkn.space.item 列间距
+    val cols = if (screenW >= 600) {
+        // 平板：按 140dp 一列铺满
+        ((screenW - sidePad + gap) / (140 + gap)).coerceAtLeast(3)
+    } else {
+        // 手机：固定 3 列（用户明确要求一行 3 个）
+        3
+    }
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Fixed(cols),

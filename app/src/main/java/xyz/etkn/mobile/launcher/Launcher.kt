@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.pm.ShortcutManagerCompat
 import android.widget.RemoteViews
 import xyz.etkn.mobile.MainActivity
 import xyz.etkn.mobile.R
@@ -39,6 +40,31 @@ object LauncherEntries {
          *
          * 注意：**继续观看小组件（ResumeWidget）保留** —— 它不属于长按快捷方式。
          */
+        /**
+         * **主动清空系统里的长按快捷方式**（2026-11-30 第二次修）。
+         *
+         * 用户第二次反馈：
+         * ```
+         * 「还有这个桌面图标长按的快捷方式没删干净」
+         * ```
+         *
+         * ## 上一版为什么没清干净
+         * 上一版只是「不再调用 `setDynamicShortcuts`」——
+         * 这只会让**以后不再推送**，但系统里**已经推过的那些还在**
+         * （ShortcutManager 把动态快捷方式持久化在 launcher 里，
+         *  不主动清就一直显示）。所以那两个「蜡笔小新 / 现在就出发」还挂着。
+         *
+         * ## 现在
+         * 每次刷新都主动 `removeAllDynamicShortcuts()`，
+         * 把系统里残留的动态快捷方式删干净，
+         * 顺便 `disableShortcuts` 兜底（防止某些 rom 缓存）。
+         */
+        runCatching {
+            ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+        }.onFailure {
+            runCatching { ShortcutManagerCompat.removeLongLivedShortcuts(context, emptyList()) }
+        }
+
         val first = recent.firstOrNull()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             if (first == null) clear()

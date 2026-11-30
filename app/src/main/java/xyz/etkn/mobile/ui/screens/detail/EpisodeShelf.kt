@@ -64,6 +64,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.CheckCircle
 
 /** Episodes per range chip. */
 private const val RANGE = 20
@@ -513,15 +514,42 @@ internal fun EpisodeCard(
                 episode.name,
                 placeholder = Icons.Rounded.Movie,
             )
+            /**
+             * **已观看标记改成跟主页海报那套一致**（2026-11-30）。
+             *
+             * 用户原话：
+             * ```
+             * 「这个剧集详情页的已播放的那个右上角小对号，看不清，
+             *   之前那个你在主页的设计，那个对号一播放就感觉挺好，把它移植到这里边」
+             * 「把剧集详情页的所有分集右上角的那个小对号，现在的已播放小对号是
+             *   蓝色外框、中间是空白的对号，把它改成华语列表右上角的那个蓝色对号，
+             *   跟那个统一」
+             * ```
+             *
+             * ## 原来（看不清）
+             * ```
+             * 18dp 圆 + MaterialTheme.colorScheme.primary 底 + 白色 12dp 小勾
+             * → 底色跟着主题走，海报本身偏暗时整个标记融进画面
+             * ```
+             * ## 现在（照抄主页 PosterBadges）
+             * ```
+             * 24dp CheckCircle 图标
+             * 88% 不透明白圆底 → 在任何海报上都能把标记「托」出来
+             * #007AFF 蓝色实心勾 → 对比度 4.0+（原来目测不到 2）
+             * ```
+             * 与 `Cards.kt` 的 `PosterBadges` 逐字一致，两处从此统一。
+             */
             if (episode.userData.played) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(4.dp)
-                        .size(18.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Check, "已观看", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                }
+                Icon(
+                    Icons.Rounded.CheckCircle,
+                    "已观看",
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(24.dp)
+                        .background(Color.White.copy(alpha = 0.88f), CircleShape),
+                    tint = Color(0xFF007AFF),
+                )
             }
             if (progress > 0f && progress < 1f) {
                 LinearProgressIndicator(
