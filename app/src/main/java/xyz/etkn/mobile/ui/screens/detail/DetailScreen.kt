@@ -1689,10 +1689,10 @@ private fun MetaLines(
          * 而左栏末行"剧情·家庭"是灰色小字、视觉很轻 ——
          * 眼睛把左栏重心判在能看清的那两行上，所以看着偏上。
          *
-         * 逐步加：3dp → 6dp → 12dp
-         * （用户：「还是偏上」「再向下移3个DP」「这个画圈的部分整体往下移动6dp」）。
+         * 逐步加：3 → 6 → 12 → 24dp
+         * （用户：「还是偏上」「再向下移3个DP」「整体往下移动6dp」「再往下移动12」）。
          */
-        Modifier.fillMaxHeight().offset(y = 12.dp),
+        Modifier.fillMaxHeight().offset(y = 24.dp),
         horizontalAlignment = align,
         /**
          * **保留原行距，整组在这块高度里垂直居中**（2026-11-30）。
