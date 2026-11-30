@@ -1105,10 +1105,10 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 但艺术字图本身通常带透明留白和投影，视觉上会比包围盒更高，
                      * 硬对齐就会显得压住右边。
                      *
-                     * 现在多留 18dp 呼吸位：`107 + 18 = 125dp`（8dp 后用户再要 +10dp）。
+                     * 现在多留 18dp 呼吸位：`107 + 38 = 145dp`（8 → +10 → +20dp）。
                      * 只抬一点点 —— 不改变"在媒体信息上方"的关系，只是不贴着。
                      */
-                    .padding(bottom = 125.dp),
+                    .padding(bottom = 145.dp),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (heroLogo != null) {
