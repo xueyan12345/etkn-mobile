@@ -23,6 +23,7 @@ import xyz.etkn.mobile.launcher.LauncherEntries
 import xyz.etkn.mobile.ui.common.Load
 import xyz.etkn.mobile.ui.common.userMessage
 import kotlin.random.Random
+import xyz.etkn.mobile.data.api.LibraryQuery
 
 @Immutable
 data class LatestShelf(val library: Item, val items: List<Item>)
@@ -390,18 +391,60 @@ class HomeViewModel(
              * 明确不要分层抽样（不按库轮流取、不给每个库配额）。就是全量池打乱。
              * 种子用当前时间 —— 每次进首页/切账号都重新抽（用户要求不缓存）。
              */
+            /**
+             * **改成「全库所有影片」**（2026-11-30 用户口径）。
+             *
+             * 用户原话：
+             * ```
+             * 「轮播图除了第一个位置刷新了继续观看之外，其他的没咋刷新，
+             *   应该不是从这个账号的全库所有影片随机抽出来7个」
+             * ```
+             * 判断完全正确。
+             *
+             * ## 原来的问题
+             * 这里调的是 `api.latest(库, 类型, 60)` —— `/Items/Latest` 是
+             * **「按入库时间倒序，取最新 60 条」**，不是全库。
+             * ```
+             * 实测 h 账号：全库 1018 条，Latest 只能捞到每库最新 60 条（最多 240 条）
+             * → 剩下 700+ 部永远进不了池子
+             * → 每次打乱都在这批"最新片"里滚，看起来就像"没刷新"
+             * ```
+             *
+             * ## 现在
+             * 每个库用 `libraryItems()` 翻页拉**全量**（Recursive=true），
+             * 再合并成一个池子。库多时并发拉，每库内部顺序翻页。
+             *
+             * 代价：h 账号 4 个库共 1018 条，约 3 次翻页请求 × 4 库并发 = 一下就回来。
+             */
             val pool = coroutineScope {
-                data.latest.map { shelfData ->
-                    async {
-                        val types = when (shelfData.library.collectionType) {
-                            "movies" -> "Movie"
-                            "tvshows" -> "Series"
-                            else -> null
+                data.libraries
+                    .filter { it.collectionType !in NON_LATEST }
+                    .map { lib ->
+                        async {
+                            runCatching {
+                                val types = when (lib.collectionType) {
+                                    "movies" -> "Movie"
+                                    "tvshows" -> "Series"
+                                    else -> null
+                                }
+                                /* 全库翻页：每页 500 条，直到拿完 */
+                                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+                                var start = 0
+                                while (true) {
+                                    val page = api.libraryItems(
+                                        LibraryQuery(parentId = lib.id, includeTypes = types),
+                                        start = start,
+                                        limit = HERO_POOL_PAGE,
+                                    )
+                                    if (page.items.isEmpty()) break
+                                    all += page.items
+                                    if (all.size >= page.total || page.items.size < HERO_POOL_PAGE) break
+                                    start += page.items.size
+                                }
+                                all
+                            }.getOrDefault(emptyList())
                         }
-                        runCatching { api.latest(shelfData.library.id, types, HERO_POOL_PER_LIBRARY) }
-                            .getOrDefault(emptyList())
-                    }
-                }.awaitAll().flatten()
+                    }.awaitAll().flatten()
             }
             /**
              * 用户口径（2026-11-27）**凑不满 10 个时放宽 backdrop 要求**。
@@ -679,6 +722,13 @@ class HomeViewModel(
      * 提到 60：多取一点只是一次列表请求，代价很小，但能保证凑满。
      */
     private const val HERO_POOL_PER_LIBRARY = 60
+
+    /**
+     * 轮播取池时每页拉多少条（翻页用）。
+     *
+     * 服务端单页上限实测 500 可用；h 账号全库 1018 条 → 约 3 次翻页。
+     */
+    private const val HERO_POOL_PAGE = 500
         /** 轮播图「多久换一批」：满 12 小时（按上次生成时间算，不跟日历走）。 */
         /**
      * 用户口径（2026-11-26）**快照有效期 12 小时 → 2 小时**。
