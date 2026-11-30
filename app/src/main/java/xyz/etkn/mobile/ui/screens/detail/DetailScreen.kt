@@ -154,6 +154,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.shape.CircleShape
 import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.positionInWindow
 
@@ -1324,7 +1325,27 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 中间的空白被吸收到上方，视觉上两栏是一个整体。
                      */
                     Row(
-                        Modifier.fillMaxWidth(),
+                        /**
+                         * **高度锁成子项自然高度**（2026-11-30）。
+                         *
+                         * 用户原话：
+                         * ```
+                         * 「都跟你说了，别地不要动，就动我画圈的那个一小部分」
+                         * 「就我画圈的这部分动，别的地方你怎么都给变了呢」
+                         * ```
+                         *
+                         * ## v1.70 为什么把别处也带歪了
+                         * 那版直接在左栏 Box 加 `fillMaxHeight()` ——
+                         * 在 `Row` 里它拿到的是**父容器给的最大高度**（整块头部区域），
+                         * 左栏被拉长 → Row 变高 → 底部锚定的整块上移，剧名被顶走。
+                         *
+                         * ## 现在
+                         * `height(IntrinsicSize.Min)` 把 Row 高度**钉死在子项的自然高度**上
+                         * （= 右栏几行的实际高度，也就是你截图里那块的高度，没变）。
+                         * 左栏再 `fillMaxHeight()` 撑满这个高度 → 只有左栏内部的分布变化，
+                         * Row 高度不变 → 上下内容一律不动。
+                         */
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                         /**
                          * 用户口径（2026-11-28，#173）**左栏比右栏矮时，空白对半分**。
                          *
@@ -1357,7 +1378,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                          */
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.weight(1f)) {
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
                             MetaLines(item, techSrc, align, ratingFrom = data.seriesItem)
                         }
                         Spacer(Modifier.width(12.dp))
@@ -1643,7 +1664,29 @@ private fun MetaLines(
         }
     }
 
-    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    /**
+     * 左栏三行**在右栏那块的高度里均匀分布**（2026-11-30 用户口径）。
+     *
+     * ```
+     * 3 行（有评分）→ SpaceBetween：首行贴顶、末行贴底、中间均分
+     * 2 行（无评分）→ spacedBy(6.dp) + 居中：整组垂直居中，保留原行距
+     * ```
+     * 只改这一栏内部的分布，行数、字号、文案一律不动。
+     */
+    val lineCount = listOfNotNull(
+        ratingLine.takeIf { ratings.isNotEmpty() },
+        dateLine,
+        genreLine.takeIf { item.genres.isNotEmpty() },
+    ).size
+    Column(
+        Modifier.fillMaxHeight(),
+        horizontalAlignment = align,
+        verticalArrangement = if (lineCount >= 3) {
+            Arrangement.SpaceBetween
+        } else {
+            Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        },
+    ) {
         ratingLine()
         dateLine()
         genreLine()
