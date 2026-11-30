@@ -90,6 +90,7 @@ import xyz.etkn.mobile.data.session.SavedAccount
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.ui.text.font.FontWeight
 
 @Composable
