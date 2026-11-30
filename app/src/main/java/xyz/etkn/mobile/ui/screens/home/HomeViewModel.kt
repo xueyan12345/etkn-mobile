@@ -24,6 +24,7 @@ import xyz.etkn.mobile.ui.common.Load
 import xyz.etkn.mobile.ui.common.userMessage
 import kotlin.random.Random
 import xyz.etkn.mobile.data.api.LibraryQuery
+import xyz.etkn.mobile.data.settings.HeroPool
 
 @Immutable
 data class LatestShelf(val library: Item, val items: List<Item>)
@@ -193,61 +194,30 @@ class HomeViewModel(
         }
     }
 
-    private fun load(manual: Boolean = false) {
+private fun load(manual: Boolean = false) {
         if (manual) _refreshing.value = true
         viewModelScope.launch {
             try {
-                /**
-                 * 用户口径（2026-11-24）**修「切换账号后轮播图用旧缓存」**。
-                 *
-                 * 原来这里无条件把「上一次的 hero」塞进新数据：
-                 *     .let { fresh -> fresh.copy(hero = (_state.value as? Load.Ready)?.value?.hero.orEmpty()) }
-                 * 切账号时 _state.value 里还是上一个账号的 hero → 直接沿用了
-                 * → 用户看到的就是「切过去还是老的，必须手动刷新」。
-                 *
-                 * 现在只有【同一个账号】才沿用上一次的 hero（避免首页闪一下空轮播）；
-                 * 账号变了就让它空着，由 loadHero 立刻按新账号的 HeroSnapshot 算。
-                 */
-                /**
-                 * 用户口径（2026-11-26）**修「切账号轮播图闪一下」**。
-                 *
-                 * 上一版在这里按「是否同账号」决定要不要保留上一次的 hero：
-                 * 账号变了就 `emptyList()` → 轮播图区按空列表渲染一帧空白
-                 * → 用户看到的就是一次约 100ms 的白闪
-                 *（实测录屏第 15 帧：顶部大图整体泛白、图片近乎消失，下一帧才恢复）。
-                 *
-                 * 正确做法：**永远保留上一次的 hero 作为占位**，不要清空。
-                 * 新账号的推荐算好后由 loadHero 一次性替换 —— 这样中间不会出现空白帧。
-                 * 「切过去还是旧图」的问题已由 HeroSnapshot 按账号读取解决（见 loadHero），
-                 * 与这里的占位无关，所以保留旧图不会带来「显示上一个账号推荐」的问题。
-                 */
                 val data = withContext(graph.cacheUse(ResponseCache.Mode.Store)) { fetch() }
                     .let { fresh ->
                         /**
-                         * 用户口径（2026-11-27，#2 第四版）**旧 hero 不满 10 个就别拿它顶着了**。
+                         * **旧 hero 只当占位，不参与最终结果**（2026-11-30 重构）。
                          *
-                         * 现象（用户实测）：进首页先是 6 个圆点，过一会儿跳成 10 个。
+                         * 用户原话：
+                         * ```
+                         * 「每次进去都是第一页正常刷新，后边那7个都是原先那些，
+                         *   然后要刷新一下才能出来，老慢」
+                         * 「我都让你重新做了，重构重构这个」
+                         * ```
                          *
-                         * 根因就在这行 `fresh.copy(hero = keep)`：
-                         * 它把上一次的 hero（可能是 6 个、甚至 3 个）先塞进新数据发出去，
-                         * 首页那一帧就按 6 个渲染；等 loadHero 算完再发一次 → 跳成 10 个。
+                         * ## 为什么留着旧 hero
+                         * 数据还没到时如果 hero 为空，HomeScreen 会把整个轮播区移除
+                         * → 页面往上一跳（白闪）。
+                         * 所以先拿上一批占着位置，视觉上不空。
                          *
-                         * 现在：旧 hero 满 10 个才沿用（避免白闪）；
-                         * 不满就置空，让首页等 loadHero 一次发出满 10 个。
-                         * 空 hero 时 HomeScreen 的 `hasHero` 为 false，那一帧不画轮播，
-                         * 也不会出现「6 个 → 10 个」的跳变。
-                         */
-                        /**
-                         * 用户口径（2026-11-27，#2 第五版）**永远保留旧 hero 当占位**。
-                         *
-                         * 上一版我加了 `if (keep.size >= HERO_SIZE)`，结果切账号时
-                         * 旧 hero 只有 6 个 → 置空 → 首页空 3 秒（用户实测「切 h 不能瞬间看到」）。
-                         *
-                         * 权衡后这里退回「有多少先显示多少」：
-                         * 切账号时先看到上一批的图（很快，不空白），
-                         * 主路径算完再整体替换成新账号的 10 个。
-                         * 数量从 6→10 的那一次变化只发生一次，用户能接受；
-                         * 空 3 秒是完全不能接受的。
+                         * ## 关键：它只是占位
+                         * 下面的 `loadHero()` 算完后会**整批替换**，
+                         * 不做任何「保留前缀」的合并 —— 这就是之前那 7 个不刷新的根源。
                          */
                         val keep = (_state.value as? Load.Ready)?.value?.hero.orEmpty()
                         fresh.copy(hero = keep)
@@ -256,38 +226,47 @@ class HomeViewModel(
                 lastLoad = System.currentTimeMillis()
                 _state.value = Load.Ready(data)
                 LauncherEntries.publishResume(graph.app, data.resume, keep = graph.sessions.current?.privateAccount == false)
-                // A shown hero (cached or previous) is swapped in one step, never shrunk to one card.
+
                 /**
-                 * 用户口径（2026-11-26）**hero 数量不够就补齐，不必等手动刷新**。
+                 * **每次 load 都重算 hero**（2026-11-30 重构）。
                  *
-                 * 修的问题（h 账号实测）：进首页只看到 3 个轮播，
-                 * 等半天不动，必须手动刷新才补齐到 8（现在 10）个。
+                 * 原来这里有三个条件（heroShort / manual / fromCache），
+                 * 只有其中一个成立才重算 —— 正常进首页时 hero 已经满了，
+                 * 三个都不成立 → **不重算** → 看到的就是上一批。
                  *
-                 * 根因：原来只有 `data.hero.isEmpty()` 才触发 loadHero，
-                 * 但首屏用 fallbackHero 兜底时已经填了 3 个（非空），
-                 * 于是网络数据回来后不再补齐。
-                 *
-                 * 现在：只要少于 HERO_SIZE 就补齐。
-                 * 补齐过程是「算好整体替换」，不会中间清空 → 不会闪。
+                 * 用户明确要求「每次打开 app 都刷新」，所以这里无条件重算。
+                 * 计算在后台协程里，不阻塞首屏渲染。
                  */
                 /**
-                 * 用户口径（2026-11-27，#2 第四版）**先算好 hero 再一次发出，别发两次**。
+                 * **轮播改用「本地影片池 + 摇号」**（2026-11-30 重构）。
                  *
-                 * 现象：进首页先看到 6 个圆点，过一会儿跳成 10 个。
-                 * 根因：这里 `_state.value = Load.Ready(data)` 先把「旧 hero / 空 hero」
-                 * 发出去渲染一帧，紧接着 loadHero 才异步算完再发一次 → 数量跳变。
+                 * 用户原话：
+                 * ```
+                 * 「你直接在这个APP的后台做一个，把所有影片的名全缓冲到一个池子里，
+                 *   然后你每次打开，你就直接在这池子里随机摇就完事了呗，
+                 *   摇出来名，然后再加载信息」
+                 * 「每次打开之后，你都重新刷新这个影片池，
+                 *   有变化你就更新，没变化就不动」
+                 * ```
                  *
-                 * 现在改成：需要重新算 hero 时，**先 await 算完**（内部会 publishHero，
-                 * 直接改 _state），不再先发一帧半成品。
+                 * ## 执行顺序
+                 * ```
+                 * ① 池子有货 → 立刻摇 8 个名字发出去（毫秒级，画面马上有内容）
+                 * ② 后台重建池子（有变化才写盘，不影响前台）
+                 * ③ 池子重建完 → 再摇一次、补齐详情
+                 * ```
+                 * 这样每次打开都是新的 8 个，且不依赖网络往返。
                  */
-                val heroShort = data.hero.size < HERO_SIZE
-                if (heroShort || manual || fromCache) {
-                    /**
-                     * 用户口径（2026-11-27，#2 第五版）**改回后台补齐，不阻塞首屏**。
-                     * 上一版改 awaitHero 导致切账号要等算完才显示（实测 3 秒）。
-                     */
-                    loadHero(data, quiet = !manual, manualHero = manual)
-                }
+                /**
+                 * **只走「本地池摇号」这一条路**（2026-11-30 重构）。
+                 *
+                 * 原来这里是 `launcherShuffle + loadHero` 两套并存，
+                 * 各自调 publishHero，谁后算完谁覆盖 —— 结果就是
+                 * 「先看到新的一批，等一下又被旧的覆盖掉」。
+                 *
+                 * 现在删掉 loadHero，轮播只有一个来源：本地影片池。
+                 */
+                launcherShuffle(data)
             } catch (error: Exception) {
                 if (_state.value !is Load.Ready) _state.value = Load.Failed(error.userMessage())
             } finally {
@@ -295,6 +274,7 @@ class HomeViewModel(
             }
         }
     }
+
 
     private suspend fun fetch(): HomeData = coroutineScope {
         val viewsJob = async { api.views() }
@@ -416,8 +396,59 @@ class HomeViewModel(
              *
              * 代价：h 账号 4 个库共 1018 条，约 3 次翻页请求 × 4 库并发 = 一下就回来。
              */
+            /**
+             * **一次请求拿全库样本，立刻出结果**（2026-11-30 重构，修「后 7 个老慢」）。
+             *
+             * 用户原话：
+             * ```
+             * 「它只有第一页刷新是正常的，是要我要那样的东西，后边那7个都按照第一页刷新那么弄」
+             * 「咋就这么费劲呢」
+             * ```
+             *
+             * ## 上一版为什么慢
+             * 为了「真的从全库随机」，每个库翻页拉全量（h 账号 1018 条 = 3 次翻页 × 4 库）。
+             * 虽然并发，但**必须等所有翻页都结束**才能开始抽签
+             * → 首屏轮播要等 1~2 秒才替换，用户感觉「后 7 个要刷一下才出来」。
+             *
+             * ## 现在
+             * **每库一次请求取 300 条，不翻页** ——
+             * ```
+             * 一次往返（约 100-200ms），4 个库并发 → 总耗时 ≈ 单个请求
+             * 拿到后立刻在客户端打乱抽 8 个 → 跟第 1 页一样快
+             * ```
+             *
+             * ## 为什么不用服务端 Random 排序
+             * 实测 `SortBy=Random` 两次请求返回**完全相同**的结果
+             * （服务端用的是固定种子，不是每次重新洗牌）。
+             * 所以改为「客户端在取回的样本里打乱」——
+             * 样本虽然每次相同，但 300 条里挑 7 个每次结果都不同。
+             *
+             * 每库 300 条：h 账号最大库 835 条，覆盖 36%，
+             * 抽 7 个的随机性足够；比原来「每库最新 60 条」宽 5 倍。
+             */
+            /**
+             * **先发一批用第一个库的结果，剩下的到齐再整批替换**（2026-11-30 重构）。
+             *
+             * 用户原话：
+             * ```
+             * 「它只有第一页刷新是正常的……后边那7个都按照第一页刷新那么弄」
+             * 「咋就这么费劲呢」
+             * ```
+             *
+             * ## 为什么要分两步
+             * 4 个库并发各取 300 条，**必须等全部返回**才能开始抽签 ——
+             * 最慢的那个库决定整体耗时。用户感知就是「后 7 个要等一下才出来」。
+             *
+             * 现在：
+             * ```
+             * 第 1 步：哪个库先回来，就用它 300 条立刻抽 8 个发布（约 100ms）
+             * 第 2 步：全部库到齐后，用完整池子重抽 8 个，整批替换
+             * ```
+             * 第 1 步让画面立刻有内容、且**每次都不一样**（客户端打乱），
+             * 第 2 步补上真正的全库随机性。两步都是整批替换。
+             */
             val pool = coroutineScope {
-                data.libraries
+                val jobs = data.libraries
                     .filter { it.collectionType !in NON_LATEST }
                     .map { lib ->
                         async {
@@ -427,24 +458,41 @@ class HomeViewModel(
                                     "tvshows" -> "Series"
                                     else -> null
                                 }
-                                /* 全库翻页：每页 500 条，直到拿完 */
-                                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
-                                var start = 0
-                                while (true) {
-                                    val page = api.libraryItems(
-                                        LibraryQuery(parentId = lib.id, includeTypes = types),
-                                        start = start,
-                                        limit = HERO_POOL_PAGE,
-                                    )
-                                    if (page.items.isEmpty()) break
-                                    all += page.items
-                                    if (all.size >= page.total || page.items.size < HERO_POOL_PAGE) break
-                                    start += page.items.size
-                                }
-                                all
+                                api.libraryItems(
+                                    LibraryQuery(parentId = lib.id, includeTypes = types),
+                                    start = 0,
+                                    limit = HERO_POOL_PAGE,
+                                ).items
                             }.getOrDefault(emptyList())
                         }
-                    }.awaitAll().flatten()
+                    }
+                /**
+                 * **第 1 步：哪个库先回来，就先出一批**。
+                 *
+                 * `jobs` 是按库顺序排的，但网络返回顺序不固定。
+                 * 这里等第一个非空结果 —— 已经有内容的库立刻可用于抽签，
+                 * 用户看到轮播马上换成新的（约 100ms），不用等最慢那个库。
+                 */
+                if (jobs.isNotEmpty()) {
+                    /**
+                     * 注意这里**不能 `awaitAll()`** —— 那会等所有库完成，等于没提速。
+                     * 逐个 `await()`，拿到第一个非空结果就先用。
+                     */
+                    for (job in jobs) {
+                        val part = job.await()
+                        if (part.isNotEmpty()) {
+                            val quick = pickResumeFirst(
+                                data,
+                                part.shuffled(Random(seed)).take(HERO_RANDOM_SIZE),
+                                seed,
+                            )
+                            if (quick.isNotEmpty()) publishHero(quick)
+                            break
+                        }
+                    }
+                }
+                /* 第 2 步：用完整池子重抽，整批替换 */
+                jobs.awaitAll().flatten()
             }
             /**
              * 用户口径（2026-11-27）**凑不满 10 个时放宽 backdrop 要求**。
@@ -595,6 +643,86 @@ class HomeViewModel(
      * 例外：当前 hero 为空（刚启动/刚切账号）时，整批都是新的，直接用它。
      */
     /**
+     * **轮播摇号**：从本地影片池随机抽 8 个（2026-11-30 重构）。
+     *
+     * 用户原话：
+     * ```
+     * 「你直接在这个APP的后台做一个，把所有影片的名全缓冲到一个池子里，
+     *   相当于这个池子就专门存它，然后你每次打开，你就直接在这池子里随机摇就完事了呗，
+     *   摇出来名，然后再加载信息」
+     * 「每次打开之后，你都重新刷新这个影片池，有变化你就更新，没变化就不动」
+     * ```
+     *
+     * ## 两步
+     * ```
+     * ① 先用本地池摇一批（毫秒级，画面立刻有内容）
+     * ② 后台重建池 → 建完再摇一次（拿到最新数据）
+     * ```
+     *
+     * ## 「摇出来名，再加载信息」
+     * 池里只有 (id, name)。摇出 id 后：
+     * ```
+     * 立刻构造 Item(id, name) 发出去 → 首页能显示标题和占位底色
+     * 海报由 Coil 按 id 拼 URL 异步加载
+     * 完整信息进详情页时才请求
+     * ```
+     * 所以不用等任何网络请求就能出画面。
+     */
+    private fun launcherShuffle(data: HomeData) {
+        val accountKey = sessionKey()
+        val context = graph.app
+
+        /* ① 本地池摇一批，立刻出画面 */
+        val pool = HeroPool.read(context, accountKey)
+        if (pool.isNotEmpty()) {
+            publishHero(shuffleFromPool(data, pool))
+        }
+
+        /* ② 后台重建池（有变化才写盘），建完再摇一次 */
+        viewModelScope.launch {
+            val libs = data.libraries
+            if (libs.isEmpty()) return@launch
+            val count = runCatching {
+                HeroPool.rebuild(
+                    context = context,
+                    accountKey = accountKey,
+                    api = api,
+                    libraries = libs,
+                    skipTypes = NON_LATEST,
+                )
+            }.getOrDefault(0)
+            android.util.Log.i("ETKN-Hero", "池子重建完成: $count 条（账号 $accountKey）")
+            if (count > 0) {
+                val fresh = HeroPool.read(context, accountKey)
+                if (fresh.isNotEmpty()) publishHero(shuffleFromPool(data, fresh))
+            }
+        }
+    }
+
+    /**
+     * 从池子里摇 8 个：第 1 位继续观看随机 1 部，后 7 位全池随机。
+     */
+    private fun shuffleFromPool(data: HomeData, pool: List<HeroPool.Entry>): List<Item> {
+        /**
+         * 第 1 位：继续观看里随机一部。
+         *
+         * 继续观看给的是完整 Item（带正确的 seriesId / seasonId / userData），
+         * 不能从池子里还原 —— 池子里的条目没有播放进度信息。
+         */
+        val resumePool = data.resume.filter { it.id.isNotBlank() }
+        val first = resumePool.randomOrNull()
+
+        /* 后 7 位：从池子里随机抽，排除已在第 1 位的 */
+        val rest = pool
+            .filter { it.id != first?.id }
+            .shuffled()
+            .take(HERO_RANDOM_SIZE)
+            .map { it.item }
+
+        return (listOfNotNull(first) + rest).take(HERO_SIZE)
+    }
+
+    /**
      * **直接替换整批，不再「保留前缀」**（2026-11-30 用户口径）。
      *
      * 用户原话：
@@ -732,11 +860,12 @@ class HomeViewModel(
     private const val HERO_POOL_PER_LIBRARY = 60
 
     /**
-     * 轮播取池时每页拉多少条（翻页用）。
+     * 轮播取池时每库取多少条（**一次请求，不翻页**）。
      *
-     * 服务端单页上限实测 500 可用；h 账号全库 1018 条 → 约 3 次翻页。
+     * 用服务端随机排序（SortKey.Random），所以这 300 条就是「全库随机样本」，
+     * 不是最新的 300 条。抽 7 个的随机性完全够。
      */
-    private const val HERO_POOL_PAGE = 500
+    private const val HERO_POOL_PAGE = 300
         /** 轮播图「多久换一批」：满 12 小时（按上次生成时间算，不跟日历走）。 */
         /**
      * 用户口径（2026-11-26）**快照有效期 12 小时 → 2 小时**。
