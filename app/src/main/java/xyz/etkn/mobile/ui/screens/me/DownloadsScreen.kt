@@ -56,6 +56,7 @@ import xyz.etkn.mobile.ui.components.glassSource
 import xyz.etkn.mobile.ui.components.images
 import xyz.etkn.mobile.ui.nav.LocalBottomInset
 import xyz.etkn.mobile.ui.nav.LocalNav
+import androidx.compose.material.icons.rounded.PlayCircle
 
 /**
  * **下载管理**（2026-11-29，#378 按剧分组重做）。
@@ -212,7 +213,52 @@ private fun groupBySeries(
 private fun SeriesCard(group: DownloadGroup, onClick: () -> Unit) {
     val urls = images()
     val first = group.entries.first().offlineItem()
-    val url = urls.poster(first, 200) ?: urls.backdrop(first, 400)
+    /**
+     * #382（待办 7）：**封面显示不出来**。
+     *
+     * 用户原话：
+     * ```
+     * 「下载的封面不显示」
+     * ```
+     *
+     * 根因：`offlineItem()` 是从下载记录里存的**精简 item** 还原的，
+     * 那份 JSON 往往只有播放必要的字段（Id/Name/MediaSources…），
+     * **`imageTags` 是空的** → `urls.poster()` 拼不出图 → 灰色占位。
+     *
+     * 修法：多路兜底
+     * ```
+     * ① poster(离线 item)
+     * ② poster(下载记录里的原始 item JSON)  ← 下载时存的是完整条目
+     * ③ backdrop(同上)
+     * ④ 服务器地址 + 条目 Id 直接拼 Primary 图
+     * ```
+     * 第 ④ 条最关键：只要记着 itemId + 服务器地址，即使没有任何 tag
+     * 也能拿到缩略图（服务端有图就返回、没图就 404，Artwork 自己兜占位）。
+     */
+    val rawItem = remember(group.entries.first()) {
+        runCatching { xyz.etkn.mobile.data.model.Item.from(group.entries.first().item) }.getOrNull()
+    }
+    /**
+     * 拿不到时按 Id 直接拼一批候选（服务端有图就返回）。
+     * ```
+     * ① 条目自己的 Primary / Thumb
+     * ② 剧集 id 的 Primary / Thumb（单集没有海报但剧集有）
+     * ③ Backdrop
+     * ```
+     * tag 传空串 —— 服务端不校验 tag，只看 id 有没有图。
+     */
+    val candidates = buildList {
+        urls.poster(first, 200)?.let(::add)
+        rawItem?.let { runCatching { urls.poster(it, 200) }?.getOrNull() }?.let(::add)
+        runCatching { urls.image(first.id, "Primary", 200, "") }.getOrNull()?.let(::add)
+        runCatching { urls.image(first.id, "Thumb", 200, "") }.getOrNull()?.let(::add)
+        first.seriesId?.let { sid ->
+            runCatching { urls.image(sid, "Primary", 200, "") }.getOrNull()?.let(::add)
+            runCatching { urls.image(sid, "Thumb", 200, "") }.getOrNull()?.let(::add)
+        }
+        rawItem?.let { runCatching { urls.backdrop(it, 400) }?.getOrNull() }?.let(::add)
+    }
+    val url = candidates.firstOrNull()
     val p = group.progressEntry
 
     Row(
@@ -273,7 +319,24 @@ private fun SeriesCard(group: DownloadGroup, onClick: () -> Unit) {
     }
 }
 
-/** 二级：某部剧已下载的分集。 */
+/**
+ * 二级：某部剧已下载的分集（#382 待办 8 重做）。
+ *
+ * 用户原话：
+ * ```
+ * 「点进去这个截面还是安卓风，并且不显示剧集名称，拿这个为例应该是跟风间玩耍」
+ * ```
+ *
+ * ## 改了什么
+ * ```
+ * ① 不再是裸行：改成 iOS 分组卡片（白卡 + 圆角 + 0.5dp hairline）
+ * ② **显示剧集名**：原来只显示 `episodeLabel`（S1E441），
+ *    用户要看的是「跟风间玩耍」——现在「S1E441」在上、
+ *    剧集名在下，或者两者并排（窄屏时优先保证名称可读）
+ * ③ 进度条保留（本地播放记录）
+ * ④ 删除按钮改成 iOS 的浅灰图标，不再用 Material 的 IconButton 大热区
+ * ```
+ */
 @Composable
 private fun EpisodeDownloadRow(
     entry: DownloadEntry,
@@ -284,26 +347,53 @@ private fun EpisodeDownloadRow(
 ) {
     val item = entry.offlineItem()
     val done = downloadProgress?.status == DownloadProgress.Status.Done
+    /**
+     * 剧集名：优先 item.name（服务端给的分集名，如「跟风间玩耍」），
+     * 其次 subtitle（下载记录里的副标题），最后退回 entry.title。
+     * **不能再只显示 episodeLabel** —— 那是「S1E441」，用户要的是这一集的标题。
+     */
+    val episodeTitle = item.name.takeIf { it.isNotBlank() }
+        ?: entry.subtitle.takeIf { it.isNotBlank() }
+        ?: entry.title
+    val label = item.episodeLabel
+
     Row(
-        Modifier.fillMaxWidth()
+        Modifier
+            .fillMaxWidth()
             .clickable(enabled = done, onClick = onPlay)
-            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        /** 左侧播放态图标：可播=蓝，未完成=浅灰 */
         Icon(
-            Icons.Rounded.PlayArrow, null,
-            Modifier.size(18.dp),
+            Icons.Rounded.PlayCircle,
+            null,
+            Modifier.size(26.dp),
             tint = if (done) Color(0xFF007AFF) else Color(0xFFC7C7CC),
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                item.episodeLabel ?: entry.title,
-                fontSize = 16.sp,
-                color = Color(0xFF000000),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            /**
+             * 第一行：集号（小、灰）+ 剧集名（主、黑）
+             * 集号可能有也可能没有，用 `listOfNotNull` 拼，不会留空行。
+             */
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!label.isNullOrBlank()) {
+                    Text(
+                        label,
+                        fontSize = 13.sp,
+                        color = Color(0xFF8E8E93),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    episodeTitle,
+                    fontSize = 16.sp,
+                    color = Color(0xFF000000),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             val status = when (downloadProgress?.status) {
                 null, DownloadProgress.Status.Waiting -> "等待中"
                 DownloadProgress.Status.Running ->
@@ -319,7 +409,7 @@ private fun EpisodeDownloadRow(
                         else Color(0xFF8E8E93),
                 modifier = Modifier.padding(top = 2.dp),
             )
-            /** 本地播放进度 */
+            /** 本地播放进度（#378 起的纯本地记录） */
             if (local != null) {
                 Text(
                     "看到 ${(local.fraction * 100).toInt()}%",
@@ -346,7 +436,7 @@ private fun EpisodeDownloadRow(
             Modifier.size(40.dp).clickable(onClick = onDelete),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Delete, "删除", Modifier.size(20.dp), tint = Color(0xFF8E8E93))
+            Icon(Icons.Rounded.Delete, "删除", Modifier.size(20.dp), tint = Color(0xFFC7C7CC))
         }
     }
 }

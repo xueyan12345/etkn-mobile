@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /**
  * 设置页「值 + 上下箭头」的触发行 —— 展开选项**内联挂在行下面**，不是弹对话框。
@@ -71,8 +73,17 @@ fun InlineChoiceRow(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
+    /** #382：行宽 / 菜单宽，用来把小窗**右对齐到行尾**（点在右边就从右边弹）。 */
+    var rowWidthPx by remember { mutableStateOf(0f) }
+    var menuWidthPx by remember { mutableStateOf(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val menuOffsetX = with(density) { (rowWidthPx - menuWidthPx).coerceAtLeast(0f).toDp() }
 
-    Column(modifier.fillMaxWidth()) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { c -> if (rowWidthPx != c.size.width.toFloat()) rowWidthPx = c.size.width.toFloat() },
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -121,11 +132,34 @@ fun InlineChoiceRow(
          * `Popup(focusable=true)` 后嵌在 Lazy 列表里，整页冻死点不动。
          * 设置页这些行同样在 LazyColumn 里，必须用 DropdownMenu。
          */
+        /**
+         * #382（待办 3）：**小窗必须从右边弹**。
+         *
+         * 用户原话：
+         * ```
+         * 「设置的小窗都跟你说了方向靠反了，不得点哪在哪弹出小窗吗，弹对面区是啥意思？」
+         * 「我在右边的位置点不应该在右边的那个点的位置弹出吗，咋敢左边去了」
+         * ```
+         *
+         * `DropdownMenu` 默认把菜单**左边缘对齐触发行左边缘**，
+         * 所以点右侧的「1200 秒」时，小窗从屏幕左边冒出来 —— 方向是反的。
+         *
+         * 系统不给「右对齐」参数，用 `offset` 把菜单整体右移：
+         * ```
+         * 位移 = 行宽 - 菜单宽
+         * ```
+         * 菜单宽用 `onGloballyPositioned` 实测（宽度由内容决定，不能预设）。
+         * 这样小窗右边缘贴行右边缘 = 「点在右边、从右边弹」。
+         */
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
             modifier = Modifier
                 .widthIn(min = 140.dp)
+                .offset(x = menuOffsetX)
+                .onGloballyPositioned { c ->
+                    if (menuWidthPx != c.size.width.toFloat()) menuWidthPx = c.size.width.toFloat()
+                }
                 .clip(RoundedCornerShape(12.dp)),
             containerColor = Color.White,
             shape = RoundedCornerShape(12.dp),

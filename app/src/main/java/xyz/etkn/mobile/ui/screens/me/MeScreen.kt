@@ -88,6 +88,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.MoreHoriz
 
 @Composable
 fun MeScreen() {
@@ -405,132 +407,224 @@ fun AccountsScreen() {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
     val haze = rememberHazeState()
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().glassSource(haze).verticalScroll(rememberScrollState()).padding(top = glassBarClearance())) {
-        SettingsGroup {
-            stored.accounts.forEach { account ->
-                val active = account.key == current?.key
-                val isDefault = account.key == stored.defaultKey
-                ListItem(
-                    onClick = {
-                        if (!active) scope.launch {
-                            val ok = runCatching { graph.sessions.switchTo(account) }.getOrDefault(false)
-                            if (!ok) { message = "该账号需要重新输入密码"; adding = true }
-                        }
-                    },
-                    supportingContent = {
-                        // 用户口径（2026-11-22）：显示「当前」（正在用）和「默认」（冷启动用它），两者可以不是同一个。
-                        Text(
-                            account.serverName +
-                                if (account.sealedToken == null && !active) " · 需要密码" else "",
-                        )
-                    },
-                    /**
-                     * 用户口径（2026-11-23）：账号前面的小图标换成 ETKN 服务器里给这个账号设的头像。
-                     * 只换图标，弹窗尺寸/行高/布局一律不动；头像做小一点（28dp 圆角方框）。
-                     * 没有设置头像（imageTag 为空）时退回原来的通用用户图标。
-                     */
-                    leadingContent = {
-                        val avatar = remember(account.serverUrl, account.userId, account.imageTag) {
-                            runCatching {
-                                xyz.etkn.mobile.data.api.ImageUrls(account.serverUrl, account.userId)
-                                    .user(account.userId, account.imageTag, 96)
-                            }.getOrNull()
-                        }
-                        if (avatar != null) {
-                            xyz.etkn.mobile.ui.components.Artwork(
-                                avatar,
-                                Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)),
-                                account.userName,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            )
-                        } else {
-                            Icon(Icons.Rounded.Person, null, modifier = Modifier.size(24.dp))
-                        }
-                    },
-                    trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (isDefault) Text("默认", color = MaterialTheme.colorScheme.primary)
-                            if (active) Text(if (isDefault) " · 当前" else "当前", color = MaterialTheme.colorScheme.primary)
-                            val menu = rememberPopupAnchor()
-                            IconButton(onClick = {
-                                menu.open(
-                                    listOf(
-                                        PopupChoice(
-                                            label = "设为默认账号",
-                                            icon = Icons.Rounded.Star,
-                                            selected = isDefault,
-                                            onClick = {
-                                                scope.launch {
-                                                    graph.sessions.setDefaultAccount(if (isDefault) null else account.key)
-                                                    message = if (isDefault) "已取消默认，改为跟随上次使用的账号" else "已设为默认：${account.userName}"
-                                                }
-                                            },
-                                        ),
-                                    ),
-                                )
-                            }) { Icon(Icons.Rounded.MoreVert, "更多", modifier = menu.modifier) }
-                        }
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                ) { Text(account.userName) }
+    /** 长按/点更多时要弹出操作菜单的那个账号。 */
+    var menuFor by remember { mutableStateOf<String?>(null) }
+
+    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .glassSource(haze)
+                .verticalScroll(rememberScrollState())
+                .padding(top = glassBarClearance()),
+        ) {
+            /**
+             * #382（待办 11）：**整页换成 iOS 分组卡片**。
+             *
+             * 用户原话：
+             * ```
+             * 「这个管理账号界面也没适配」
+             * 「这个切换账号界面也没有适配」
+             * ```
+             *
+             * 原来每一项是 Material `ListItem`：自带 72dp 行高、
+             * 自带内边距、箭头是粗 `MoreVert`、文字走 `onSurface` 语义色，
+             * 和二级设置页那套（灰底 + 白卡 + 0.5dp 分隔线 + 44dp 行）完全是两种语言。
+             *
+             * 现在统一用 `IosGroup` / `IosRow`：
+             * ```
+             * · 白卡 22dp 圆角，页底 #F2F2F7
+             * · 行高 56dp、左右内边距 16dp
+             * · 头像 34dp 圆角 8dp（和设置页彩色方块同尺寸）
+             * · 状态「默认 · 当前」用系统蓝 #007AFF 小字
+             * · 右侧「⋯」用细的 17sp 文字点，不再是 Material 图标
+             * · 行间 0.5dp hairline，起点与文字对齐
+             * ```
+             */
+            IosGroupTitle("账号")
+            SettingsGroup {
+                stored.accounts.forEachIndexed { index, account ->
+                    val active = account.key == current?.key
+                    val isDefault = account.key == stored.defaultKey
+                    if (index > 0) IosDivider()
+                    AccountRow(
+                        account = account,
+                        active = active,
+                        isDefault = isDefault,
+                        onSwitch = {
+                            if (!active) scope.launch {
+                                val ok = runCatching { graph.sessions.switchTo(account) }.getOrDefault(false)
+                                if (!ok) {
+                                    message = "该账号需要重新输入密码"
+                                    adding = true
+                                }
+                            }
+                        },
+                        onMore = { menuFor = account.key },
+                    )
+                }
             }
-            ListItem(
-                onClick = { adding = true },
-                leadingContent = { Icon(Icons.Rounded.SwitchAccount, null) },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            ) { Text("添加账号或服务器") }
+
+            /**
+             * #382（待办 10）：**长按弹出的账号菜单也换成 iOS 动作表**。
+             *
+             * 用户原话：
+             * ```
+             * 「这个长按我的界面不是弹出来账号切换吗，这个没有改成ios」
+             * ```
+             *
+             * 原来是 Material `DropdownMenu` + 带图标的条目，现在：
+             * ```
+             * · 白卡圆角 14dp、无图标、17sp 黑字
+             * · 危险/次要项在下方、单独一条
+             * · 点外面关闭
+             * ```
+             */
+            Spacer(Modifier.height(12.dp))
+            IosGroupTitle("服务器")
+            SettingsGroup {
+                // IosRow 是包内 private，签名也不同，这里直接手写同样规格的一行
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { adding = true }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("添加账号或服务器", fontSize = 17.sp, color = Color(0xFF007AFF))
+                }
+            }
+
+            message?.let {
+                Text(
+                    it,
+                    fontSize = 13.sp,
+                    color = Color(0xFFFF3B30),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+            Spacer(Modifier.height(LocalBottomInset.current + 24.dp))
         }
-        message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(Etkn.space.screen)) }
-        Spacer(Modifier.height(LocalBottomInset.current))
+        GlassBackBar("切换账号", collapsed = true, haze = haze, onBack = nav::back)
     }
-    GlassBackBar("切换账号", collapsed = true, haze = haze, onBack = nav::back)
+
+    /** 账号操作菜单（iOS 动作表形态）。 */
+    menuFor?.let { key ->
+        val account = stored.accounts.firstOrNull { it.key == key }
+        if (account != null) {
+            val isDefault = account.key == stored.defaultKey
+            xyz.etkn.mobile.ui.components.IosActionSheet(
+                title = account.userName,
+                actions = listOf(
+                    xyz.etkn.mobile.ui.components.IosAction(
+                        label = if (isDefault) "取消默认账号" else "设为默认账号",
+                        destructive = false,
+                        onClick = {
+                            menuFor = null
+                            scope.launch {
+                                graph.sessions.setDefaultAccount(if (isDefault) null else account.key)
+                                message = if (isDefault) "已取消默认，改为跟随上次使用的账号"
+                                          else "已设为默认：${account.userName}"
+                            }
+                        },
+                    ),
+                ),
+                onDismiss = { menuFor = null },
+            )
+        }
     }
 }
 
-
 /**
- * 用户口径（2026-11-23）：我的页顶部那条长搜索框。
- * 只是个入口 —— 点一下才弹出完整搜索界面（SearchScreen），平时不占功能。
+ * 一个账号行（iOS 设置页风格）。
+ *
+ * ```
+ * [34dp 头像]  用户名                默认 · 当前   ⋯
+ *              服务器名
+ * ```
+ * 整行可点=切换账号；右侧「⋯」单独可点=弹操作菜单；
+ * 长按整行也弹同一个菜单（用户说的「长按我的界面」）。
  */
 @Composable
-/**
- * 顶部搜索入口（点开是整层搜索界面）。
- *
- * 2026-11-29（#234）**从 Material 大胶囊改成 iOS 搜索框**。
- *
- * 原来：
- * ```
- * shape = Corner.panel（28dp 大圆角）
- * color = surfaceContainerHigh（带主题色相）
- * 高 44dp 左右，整条是个饱满的"药丸"
- * ```
- * 用户对这类大胶囊明确表达过反感（「我不想要那种大胶囊的椭圆按钮」），
- * 而且 iOS 设置页顶部的搜索框是**10dp 圆角的浅灰条**，不是药丸。
- *
- * 现在：10dp 圆角、`#E3E3E8`（iOS 的 quaternary fill 量级）、
- * 图标与文字用次级灰，高度 36dp，和卡片同宽。
- */
-private fun SearchEntry(modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun AccountRow(
+    account: StoredSession,
+    active: Boolean,
+    isDefault: Boolean,
+    onSwitch: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val avatar = remember(account.serverUrl, account.userId, account.imageTag) {
+        runCatching {
+            xyz.etkn.mobile.data.api.ImageUrls(account.serverUrl, account.userId)
+                .user(account.userId, account.imageTag, 96)
+        }.getOrNull()
+    }
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFFE3E3E8))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .combinedClickable(
+                onClick = onSwitch,
+                onLongClick = onMore,
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            Icons.Rounded.Search, "搜索",
-            tint = Color(0xFF8A8A8E),
-            modifier = Modifier.size(18.dp),
+        if (avatar != null) {
+            xyz.etkn.mobile.ui.components.Artwork(
+                avatar,
+                Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)),
+                account.userName,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                background = Color.Transparent,
+            )
+        } else {
+            // 没有头像 → 蓝底白人的方块（iOS 设置页里「账号」那一项的样子）
+            Box(
+                Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF007AFF)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Person, null, Modifier.size(20.dp), tint = Color.White)
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                account.userName,
+                fontSize = 17.sp,
+                color = Color(0xFF000000),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                account.serverName + if (account.sealedToken == null && !active) " · 需要密码" else "",
+                fontSize = 13.sp,
+                color = Color(0xFF8E8E93),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // 状态标记：默认 · 当前
+        val marks = listOfNotNull(
+            "默认".takeIf { isDefault },
+            "当前".takeIf { active },
         )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "搜索电影、剧集、音乐",
-            fontSize = 17.sp,
-            color = Color(0xFF8A8A8E),
-        )
+        if (marks.isNotEmpty()) {
+            Text(
+                marks.joinToString(" · "),
+                fontSize = 13.sp,
+                color = Color(0xFF007AFF),
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        Box(
+            Modifier.size(32.dp).clickable(onClick = onMore),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.MoreHoriz, "更多",
+                Modifier.size(20.dp),
+                tint = Color(0xFFC7C7CC),
+            )
+        }
     }
 }

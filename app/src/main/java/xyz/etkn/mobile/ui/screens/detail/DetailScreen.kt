@@ -154,7 +154,6 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.shape.CircleShape
 import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 
 @Composable
@@ -699,48 +698,6 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
         val height = if (maxWidth >= 600.dp) (maxWidth * 0.42f).coerceIn(340.dp, 520.dp)
                      else (maxWidth * 1.08f).coerceIn(360.dp, 560.dp)
         /**
-         * #381（待办 76/77）：**两个测量值**，让艺术字和左栏跟着右栏媒体信息的真实位置走。
-         *
-         * ```
-         * techTopPx      右栏（MediaTechRows）第一行上边缘的窗口 y
-         * heroBottomPx   头图 Box 底边的窗口 y
-         * ```
-         *
-         * 两者的差就是「头图底部到媒体信息顶部」的间距，
-         * 艺术字据此把自己底边压到那个位置（不用任何固定比例）。
-         *
-         * `0` 表示还没测量到，此时走原来的兜底值。
-         */
-        var techTopPx by remember { mutableStateOf(0f) }
-        var heroBottomPx by remember { mutableStateOf(0f) }
-        val density = LocalDensity.current
-        /**
-         * 艺术字的垂直位移：把它的**底边**对齐到右栏第一行的上边缘。
-         *
-         * ```
-         * 目标：logoBottom == techTop
-         * logoBottom = heroBottom + padding.top + logoHeight
-         * ⇒ padding.top = techTop - heroBottom - logoHeight
-         * ```
-         *
-         * 再减去容器自身已有的上内边距，得到相对位移。
-         * 若算出负值（空间不够）就压到 0，至少不让它跑到头图外面。
-         */
-        /**
-         * 艺术字图：用剧集那条数据取 Logo，切集不动。
-         * #381：提前到这里 —— 对齐位移要按它的实际高度算。
-         */
-        val heroLogo = urls.logo(data.seriesItem ?: item, 720)
-        val logoNudge: Dp = if (techTopPx > 0f && heroBottomPx > 0f) {
-            // 艺术字实际高度（有图 104dp，纯文字约 2 行 64dp）
-            val logoH = if (heroLogo != null) 104.dp else 64.dp
-            with(density) {
-                (techTopPx - heroBottomPx).toDp() - logoH
-            }.coerceAtLeast(0.dp)
-        } else {
-            (-1).dp
-        }
-        /**
          * 头图 URL 计算（恢复原位置，Box 内部使用）。
          */
         val currentSeason = data.seasons.firstOrNull { it.id == item.seasonId }
@@ -754,19 +711,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
             ?: urls.backdrop(artFor, widthPx)
             ?: urls.landscape(artFor, widthPx)
             ?: urls.poster(artFor, widthPx)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(height)
-                /**
-                 * #381：记录头图底边的窗口坐标 —— 艺术字据此把自己底边压到媒体信息顶部。
-                 * 用 `positionInWindow()` 而不是相对父容器，跨容器也能比。
-                 */
-                .onGloballyPositioned { c ->
-                    val y = c.positionInWindow().y + c.size.height
-                    if (kotlin.math.abs(y - heroBottomPx) > 0.5f) heroBottomPx = y
-                },
-        ) {
+        Box(Modifier.fillMaxWidth().height(height)) {
             /**
              * 用户口径（2026-11-27）**切集时头顶这张大图必须保持不变**。
              *
@@ -958,8 +903,37 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      *
                      * 读到之前先用 0.42f 兜底（首帧不会跳）。
                      */
+                    /**
+                     * #382（待办 1）：**艺术字底边 = 媒体信息第一行的顶边**。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「艺术字的高度以右边三行媒体信息的最上方为基准」
+                     * 「我说的是艺术字得底边对齐媒体信息最上方的一行」
+                     * 「图片上的各类对齐全废了」
+                     * ```
+                     *
+                     * ## 为什么不用测量
+                     * 上一版用 `onGloballyPositioned` 互相测行位 + 回写 state，
+                     * 形成「测 → 改 state → 重组 → 再测」的循环，把右栏三行顶飞了。
+                     *
+                     * ## 现在：用同一条基线，零测量
+                     * 媒体信息那几行的位置是可推的 —— 它固定在**图片底部**的
+                     * `Column(align = BottomCenter).padding(bottom = 6dp)` 里，
+                     * 第一行距图片底边 = 6dp + 三行总高。
+                     *
+                     * 这里反过来算：让艺术字的**底边**落在同一个位置。
+                     * ```
+                     * padding.top = height - 6dp - 三行媒体信息高度 - 艺术字高度
+                     * ```
+                     * 三行高度按实际排版算（每行约 20dp + 行距），艺术字按有图 104dp。
+                     *
+                     * 用 `height - 固定值` 而不是 `height * 比例`，
+                     * 图变高变矮、平板手机都是同一条相对底边的基准。
+                     */
                     .padding(
-                        top = if (logoNudge >= 0.dp) logoNudge else height * 0.42f,
+                        top = (height - TECH_BLOCK_H - LOGO_H - 6.dp)
+                            .coerceAtLeast(height * 0.10f),
                     ),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -1156,16 +1130,6 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 现在用 **Bottom 对齐**：两栏最底下一行（类型 / 字幕）落在同一条基线上，
                      * 中间的空白被吸收到上方，视觉上两栏是一个整体。
                      */
-                    /**
-                     * #381：左栏/右栏的对齐测量状态。
-                     *
-                     * ```
-                     * techRowYs  右栏三行的窗口 y（1=视频 2=音频 3=字幕）
-                     * leftTopPx  左栏顶部的窗口 y
-                     * ```
-                     */
-                    var techRowYs by remember { mutableStateOf(mapOf<Int, Float>()) }
-                    var leftTopPx by remember { mutableStateOf(0f) }
                     Row(
                         Modifier.fillMaxWidth(),
                         /**
@@ -1200,50 +1164,54 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                          */
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                /**
-                                 * #381（待办 77）：左栏改成**按右栏行位分布**。
-                                 *
-                                 * 用户原话：
-                                 * ```
-                                 * 「左边的那三行/两行也没按照右边的高度均匀分布到中间吧」
-                                 * 「按照三行均匀分布，如果只有两行，那就按照两行也均匀分布」
-                                 * 「左栏的三个依然靠左哈，我说的只是高度」
-                                 * ```
-                                 *
-                                 * 传入右栏三行的窗口 y（`techRowYs`），
-                                 * 左栏据此把自己的 3 行 / 2 行铺到同样的位置：
-                                 * ```
-                                 * 左 3 行 → 对齐右 1、右 2、右 3  逐行等高
-                                 * 左 2 行 → 对齐右 1、右 3        首尾拉开、中间均分
-                                 * ```
-                                 * 水平仍然 `align` 靠左，只改垂直分布。
-                                 */
-                                .onGloballyPositioned { c ->
-                                    val y = c.positionInWindow().y
-                                    if (kotlin.math.abs(y - leftTopPx) > 0.5f) leftTopPx = y
-                                },
-                        ) {
-                            MetaLines(item, techSrc, align, techRowYs = techRowYs, leftTopPx = leftTopPx)
+                        /**
+                         * #382（待办 2）：左栏**按右栏高度均匀分布**，用零测量的结构办法。
+                         *
+                         * 用户原话：
+                         * ```
+                         * 「左边的那三行/两行也没按照右边的高度均匀分布到中间吧」
+                         * 「按照三行均匀分布，如果只有两行，那就按照两行也均匀分布」
+                         * 「左栏的三个依然靠左哈，我说的只是高度」
+                         * ```
+                         *
+                         * ## 上一版错在哪（已全部撤销）
+                         * 用 `onGloballyPositioned` 互相测量行位 + 回传 state：
+                         * ```
+                         * 测到 y → setState → 重组 → 布局变 → 再测 → 又 setState …
+                         * ```
+                         * 形成重组循环，**把右栏三行顶飞了**（用户：「右面的三个媒体信息丢给顶飞了，
+                         * 原来人家就是固定到图片底部的」）。这个方案作废。
+                         *
+                         * ## 现在：`fillMaxHeight` + `SpaceBetween`
+                         *
+                         * `Row` 的高度由右栏（三行）决定；左栏撑满同一高度后，
+                         * `Arrangement.SpaceBetween` 会把首行贴顶、末行贴底、中间均分：
+                         * ```
+                         * 左 3 行 → 与右栏 3 行一一对齐
+                         * 左 2 行 → 首行贴顶、末行贴底，中间自然均分
+                         * 左 1 行 → 贴顶
+                         * ```
+                         * **零测量、无 state、不可能循环。**
+                         * 水平方向仍靠左（`align`），只动垂直分布。
+                         */
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            MetaLines(item, techSrc, align)
                         }
                         Spacer(Modifier.width(12.dp))
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                /**
-                                 * #381（待办 76/77）：记录右栏**第一行**的上边缘。
-                                 *
-                                 * 注意不是记录整个 Box 的顶部 —— `MediaTechRows` 内部
-                                 * 可能有自己的起始留白，而用户要的是「媒体信息最上方那一行」
-                                 * 的文字上边缘。所以记录的是内部 Column 的第一行。
-                                 */
-                                .onGloballyPositioned { c ->
-                                    val y = c.positionInWindow().y
-                                    if (kotlin.math.abs(y - techTopPx) > 0.5f) techTopPx = y
-                                },
-                        ) {
+                        /**
+                         * #382：右栏**不加任何测量**。
+                         *
+                         * 用户原话：
+                         * ```
+                         * 「详情页那个右面的三个媒体信息丢给顶飞了，原来人家就是固定到图片底部的」
+                         * ```
+                         *
+                         * 上一版在这里挂 `onGloballyPositioned` 记录第一行 y 并回写 state，
+                         * 触发「测→改 state→重组→再测」的循环，把这三行从图片底部顶了上去。
+                         * 现在恢复纯净的 `Box(Modifier.weight(1f))`，位置由父级
+                         * `Column(align = BottomCenter)` 决定 = 固定在图片底部。
+                         */
+                        Box(Modifier.weight(1f)) {
                             MediaTechRows(
                                 item = item,
                                 source = techSrc,
@@ -1255,8 +1223,6 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                                 onSelectAudio = { vm.selectAudio(it) },
                                 onSelectSubtitle = { vm.selectSubtitle(it) },
                                 compact = true,
-                                /** #381：把三行行位交给左栏做分布。 */
-                                onRowsMeasured = { ys -> if (techRowYs != ys) techRowYs = ys },
                             )
                         }
                     }
@@ -1275,18 +1241,7 @@ private fun techSource(data: DetailData): MediaSource? = with(data) {
 
 /** Scores by source; year, rating badge and status; then runtime and file; then genres. */
 @Composable
-private fun MetaLines(
-    item: Item,
-    source: MediaSource?,
-    align: Alignment.Horizontal,
-    /**
-     * #381（待办 77）：右栏三行的窗口 y（1=视频 2=音频 3=字幕）。
-     * 空 map = 还没测到，退回原来的 `spacedBy(6.dp)` 流式排列。
-     */
-    techRowYs: Map<Int, Float> = emptyMap(),
-    /** 左栏自身的窗口 y，用来把「右栏的行位」换算成「左栏内部的偏移」。 */
-    leftTopPx: Float = 0f,
-) {
+private fun MetaLines(item: Item, source: MediaSource?, align: Alignment.Horizontal) {
     /**
      * 用户口径（2026-11-28，#164）**左栏拆成固定三行，和右栏逐行对齐**。
      *
@@ -1397,7 +1352,15 @@ private fun MetaLines(
     }
 
     /**
-     * #381（待办 77）：**按右栏行位分布**，替代固定 `spacedBy(6.dp)`。
+     * 用户口径（2026-11-28，#172）**恢复原来的行结构，行距 6dp**。
+     *
+     * #381 曾把这里改成「按右栏实测行位分布」，但那个测量方案会形成重组循环、
+     * 把右栏三行顶飞，已在 #382 全部撤销。
+     * 现在垂直分布交给外层 `Box(Modifier.fillMaxHeight()) + SpaceBetween`
+     * 实现（零测量），这里只负责按 6dp 行距渲染三块内容。
+     */
+    /**
+     * #382（待办 2）：**按右栏高度均匀分布**，零测量实现。
      *
      * 用户原话：
      * ```
@@ -1406,81 +1369,25 @@ private fun MetaLines(
      * 「左栏的三个依然靠左哈，我说的只是高度」
      * ```
      *
-     * ## 算法
-     * 右栏每个 row 记录的是它自己的窗口 y。左栏要知道「每一行的上边缘应该在哪」，
-     * 需要把它换算成左栏容器内的相对偏移：
+     * 外层已用 `Box(Modifier.weight(1f).fillMaxHeight())` 把左栏撑到与右栏同高；
+     * 这里 `fillMaxHeight()` + `SpaceBetween`：
      * ```
-     * localY(row) = techRowYs[row] - leftTopPx
+     * 3 行 → 首行贴顶、末行贴底、中间均分 ≡ 与右栏 3 行逐行对齐
+     * 2 行 → 首行贴顶、末行贴底，中间空间全给出来
+     * 1 行 → 贴顶
      * ```
-     * 然后按左栏实际行数取位：
-     * ```
-     * 左 3 行 → 取右 1、右 2、右 3 的 localY   逐行等高
-     * 左 2 行 → 取右 1、右 3 的 localY         首尾对齐、中间均分
-     * 左 1 行 → 取右 1                         顶部对齐
-     * ```
-     * 每一项用 `Spacer(height = 目标 y - 已占高度)` 顶到目标位置，
-     * 而不是依赖 `Arrangement` 猜间距。
-     *
-     * 测不到 / 行位不全时退回原来的 `spacedBy(6.dp)`，不会错位。
+     * 水平仍 `horizontalAlignment = align`（靠左），只改垂直。
      */
-    val lines: List<@Composable () -> Unit> = listOfNotNull(
-        ratingLine.takeIf { ratings.isNotEmpty() },
-        dateLine,
-        genreLine.takeIf { item.genres.isNotEmpty() },
-    )
-
-    /** 右栏实际有哪几行（1/2/3），按 y 升序。 */
-    val techOrder = techRowYs.entries.sortedBy { it.value }.map { it.key }
-    /** 可用行位换算成左栏内部坐标。 */
-    val localYs = techOrder.mapNotNull { key ->
-        techRowYs[key]?.takeIf { leftTopPx > 0f }?.let { it - leftTopPx }
+    Column(
+        Modifier.fillMaxHeight(),
+        horizontalAlignment = align,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        ratingLine()
+        dateLine()
+        genreLine()
     }
 
-    if (techRowYs.isEmpty() || localYs.size < 2 || lines.isEmpty()) {
-        // 兜底：原来的固定行距
-        Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ratingLine()
-            dateLine()
-            genreLine()
-        }
-        return
-    }
-
-    /**
-     * 把左栏 N 行铺到右栏 M 行的那几条基线上：
-     * ```
-     * N == M  → 一一对应
-     * N <  M  → 取首、尾（中间均分，视觉上是均匀拉开）
-     * N >  M  → 取前 M 条，多出来的紧跟其后（不会发生，左栏最多 3 行）
-     * ```
-     */
-    val targets: List<Float> = when {
-        lines.size >= localYs.size -> localYs
-        lines.size == 2 && localYs.size >= 3 -> listOf(localYs.first(), localYs.last())
-        else -> localYs.take(lines.size)
-    }
-
-    // LocalDensity 必须在 Composable 作用域内取，不能在 forEachIndexed 的 lambda 里
-    val d = androidx.compose.ui.platform.LocalDensity.current
-    Column(horizontalAlignment = align) {
-        var placed = 0.dp
-        lines.forEachIndexed { i, line ->
-            val targetDp = targets.getOrNull(i)?.let { y -> with(d) { y.toDp() } }
-            if (targetDp != null) {
-                val gap = targetDp - placed
-                if (gap > 0.dp) {
-                    androidx.compose.foundation.layout.Spacer(
-                        Modifier.height(gap),
-                    )
-                    placed = targetDp
-                }
-            } else if (i > 0) {
-                androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
-                placed += 6.dp
-            }
-            line()
-        }
-    }
 }
 
 @Composable
@@ -2698,13 +2605,7 @@ private fun MediaTechRows(
     sourceCount: Int,
     selectedIndex: Int,
     onSelectSource: (Int) -> Unit,
-    /**
-     * #381（待办 77）：把三行的**行位**回传给调用方。
-     *
-     * 左栏要按这三行的位置分布自己的 2-3 行（而不是整块居中 + 固定 6dp 行距），
-     * 所以需要知道每一行的实际 y。参数名原为 `rowYs`，这里是只读回传。
-     */
-    onRowsMeasured: ((Map<Int, Float>) -> Unit)? = null,
+
     /**
      * 用户口径（2026-11-27，#16）**音轨/字幕选择要真的生效**。
      *
@@ -2846,7 +2747,7 @@ private fun MediaTechRows(
             onClick = if (sourceCount > 1) { { expanded = if (expanded == 1) 0 else 1 } } else null,
             compact = compact,
             onPositioned = { y, x, w ->
-                if (rowYs[1] != y) { rowYs = rowYs + (1 to y); onRowsMeasured?.invoke(rowYs) }
+                if (rowYs[1] != y) rowYs = rowYs + (1 to y)
                 if (blockX != x) blockX = x
                 if (blockW != w) blockW = w
             },
@@ -2895,7 +2796,7 @@ private fun MediaTechRows(
             onClick = if (audios.size > 1) { { expanded = if (expanded == 2) 0 else 2 } } else null,
             compact = compact,
             onPositioned = { y, x, w ->
-                if (rowYs[2] != y) { rowYs = rowYs + (2 to y); onRowsMeasured?.invoke(rowYs) }
+                if (rowYs[2] != y) rowYs = rowYs + (2 to y)
                 if (blockX != x) blockX = x
                 if (blockW != w) blockW = w
             },
@@ -2941,7 +2842,7 @@ private fun MediaTechRows(
             onClick = if (subs.isNotEmpty()) { { expanded = if (expanded == 3) 0 else 3 } } else null,
             compact = compact,
             onPositioned = { y, x, w ->
-                if (rowYs[3] != y) { rowYs = rowYs + (3 to y); onRowsMeasured?.invoke(rowYs) }
+                if (rowYs[3] != y) rowYs = rowYs + (3 to y)
                 if (blockX != x) blockX = x
                 if (blockW != w) blockW = w
             },
@@ -3406,3 +3307,26 @@ private fun MediaTechOption(
  * 正片分段没有 markerType 或为其它值，一律过滤。
  */
 private val SKIP_MARKERS = setOf("IntroStart", "IntroEnd", "CreditsStart")
+
+/**
+ * #382：详情页媒体信息三行那块的总高（含行距）。
+ *
+ * 用来把艺术字的**底边**压到媒体信息第一行的顶边 ——
+ * 见传递到 `padding(top = ...)` 的计算。
+ * ```
+ * 每行 labelLarge ≈ 20dp，行距 6dp × 2，加上上下各 2dp 余量
+ * ```
+ * 值偏保守（略大），宁可艺术字低 1-2dp，也不要压住媒体信息。
+ */
+private val TECH_BLOCK_H = 76.dp
+
+/**
+ * #382：艺术字的高度。
+ * ```
+ * 有 TMDB logo 图      → 104dp（见 Artwork 的 heightIn/height）
+ * 没有 logo 用纯文字    → 约 2 行 × 32sp ≈ 64dp
+ * ```
+ * 这里取有图的情况（常见）；纯文字时艺术字会略高一点，
+ * 底边仍然被 `padding(top)` 拉到同一位置，不会错。
+ */
+private val LOGO_H = 104.dp

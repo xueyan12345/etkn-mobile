@@ -865,7 +865,22 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("清空音乐缓存", fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
-        Text(formatBytes(musicUsage), fontSize = 17.sp, color = Color(0xFF8E8E93))
+        /**
+     * #382（待办 6）：**这里的占用也统一成 G**。
+     *
+     * 用户原话：
+     * ```
+     * 「还有清空音乐缓存那个也没转换」
+     * ```
+     *
+     * `formatBytes` 在 <1GB 时会给「418 MB」，与其他设置项的 G 单位不一致。
+     * 音乐缓存整块都用 GB 读法（0.4 GB），保留一位小数。
+     */
+    Text(
+        "%.1f GB".format(musicUsage / 1024.0 / 1024 / 1024),
+        fontSize = 17.sp,
+        color = Color(0xFF8E8E93),
+    )
     }
     }  // end part == Music
 }
@@ -912,9 +927,27 @@ private fun NumberRow(
     )
 }
 
-/** #380：MB → `2 GB` / `512 MB`（能整除 1024 才用 GB）。 */
-private fun mbAsGb(mb: Int): String =
-    if (mb >= 1024 && mb % 1024 == 0) "${mb / 1024} GB" else "$mb MB"
+/**
+ * #382（待办 5）：MB → **一律 G**。
+ *
+ * 用户原话：
+ * ```
+ * 「音乐缓存那个521m咋没改成g的单位」
+ * ```
+ *
+ * 上一版只在能整除 1024 时才用 GB，512MB 被留成 MB —— 用户要的是**全部成 G**：
+ * ```
+ * 512   → 0.5 GB
+ * 1024  → 1 GB
+ * 2048  → 2 GB
+ * 20480 → 20 GB
+ * ```
+ * 非整数结果保留一位小数，且去掉多余的 `.0`。
+ */
+private fun mbAsGb(mb: Int): String {
+    val gb = mb / 1024.0
+    return if (gb % 1.0 == 0.0) "${gb.toInt()} GB" else "%.1f GB".format(gb)
+}
 
 private fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024 * 1024 -> "%.1f GB".format(bytes / 1024.0 / 1024 / 1024)
