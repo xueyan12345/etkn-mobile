@@ -257,7 +257,7 @@ fun MeScreen() {
                     nav.to(SettingsRoute(SettingsPage.MediaLibrary.name))
                 }
                 Entry(Icons.Rounded.PlayCircle, "播放设置") { nav.to(SettingsRoute(SettingsPage.Playback.name)) }
-                Entry(Icons.Rounded.Forum, "弹幕设置") { nav.to(SettingsRoute(SettingsPage.Danmaku.name)) }
+                Entry(Icons.Rounded.ChatBubble, "弹幕设置") { nav.to(SettingsRoute(SettingsPage.Danmaku.name)) }
                 /**
                  * 2026-11-29（#236/#238）**「检查更新」+「播放器日志」收进「关于」**。
                  *
