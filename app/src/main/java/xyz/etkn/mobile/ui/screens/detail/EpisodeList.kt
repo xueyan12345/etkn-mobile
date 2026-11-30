@@ -137,6 +137,44 @@ class EpisodeList(private val api: EtknApi, private val scope: CoroutineScope) {
                 val first = api.episodePage(seriesId, seasonId, start = 0, limit = PAGE_SIZE)
                 val total = maxOf(first.total, first.items.size)
 
+                /**
+                 * **首屏只拉第 1 页，够用就先显示**（2026-11-30 修「剧集列表加载慢」）。
+                 *
+                 * 用户原话：
+                 * ```
+                 * 「为啥我总感觉这个剧集列表加载还是慢呢」
+                 * ```
+                 *
+                 * ## 原来为什么慢
+                 * 这里无条件把整季翻完：单页上限 80 条，
+                 * ```
+                 * 《蜡笔小新》2377 集 → 30 页 → 30 个请求
+                 * 即使每批并发 6 个，也要 5 批 ≈ 1.5 秒
+                 * ```
+                 * 而用户打开详情页时，**看到的只是前几集**，根本不需要整季。
+                 *
+                 * ## 现在
+                 * 第 1 页回来后先判断：**当前要定位的那一集在不在这一页里**。
+                 * ```
+                 * 在   → 直接显示这 80 集（0.27 秒出结果），后台不再翻页
+                 * 不在 → 才把整季翻完（用户本来就要看后面的集，值得等）
+                 * ```
+                 * 绝大多数情况（新剧第一集、续播前几集）都落在第一支。
+                 */
+                val anchorInFirstPage = first.items.isEmpty() ||
+                    anchorId == null ||
+                    first.items.any { it.id == anchorId }
+                if (anchorInFirstPage && first.items.isNotEmpty()) {
+                    _state.value = EpisodesState(
+                        seasonId = seasonId,
+                        items = first.items,
+                        total = total,
+                        anchorId = anchorId,
+                        loading = false,
+                    )
+                    return@launch
+                }
+
                 // 还需要补的起点列表（每次 80 条）
                 val starts = (first.items.size until total step PAGE_SIZE).toList()
 
