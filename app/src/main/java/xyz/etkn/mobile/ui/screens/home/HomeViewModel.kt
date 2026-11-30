@@ -708,7 +708,8 @@ private fun load(manual: Boolean = false) {
 
         /* ① 本地池摇一批，立刻出画面 */
         val pool = HeroPool.read(context, accountKey)
-        if (pool.isNotEmpty()) {
+        val hadPool = pool.isNotEmpty()
+        if (hadPool) {
             publishHero(shuffleFromPool(data, pool))
         }
 
@@ -725,35 +726,47 @@ private fun load(manual: Boolean = false) {
                     skipTypes = NON_LATEST,
                 )
             }.getOrDefault(0)
-            android.util.Log.i("ETKN-Hero", "池子重建完成: $count 条（账号 $accountKey）")
             /**
-             * **注意：这里不再无条件再摇一次**（2026-11-30）。
+             * **重建完不再重摇**（2026-11-30，修「后面又刷新了一次、跳一下」）。
              *
-             * 用户反馈：
+             * 用户原话：
              * ```
-             * 「切换账号好像第一页刷新了两次？」
+             * 「再刷新一次就会有中跳了一下的感觉，后面的影片应该也是，又刷新了一次」
              * ```
-             * 原因就是这个分支：进页面时已经用本地池摇过一次并发布了，
-             * 重建完又摇一次再发布 → 视觉上「刷新了两次」。
+             *
+             * ## 为什么会跳
+             * 进页面时已经用**旧池**摇过一次并发布了（第 1 步）。
+             * 重建完成后又摇一次（第 2 步）——
+             * 摇号是随机的，两次结果必然不同 →
+             * 用户看到的就是「先给一批，然后整批被换掉」= 跳一下。
+             * 而且第 1 步和第 2 步之间隔了 1-3 秒，跳得非常明显。
              *
              * ## 现在
-             * 只有**池子真的变了**（rebuild 返回的签名和上次不同）才重摇。
-             * `HeroPool.rebuild()` 内部已经做了签名比对：
-             * 内容没变时它 return 现有条数但不写盘 —— 这里用一个额外的
-             * 时间戳判断「这次是否真的重建了」。
-             *
-             * 简单可靠的做法：rebuild 前后比对池子内容签名。
-             * 没变 → 跳过第二次摇号（画面保持不变，不再闪一下）。
+             * ```
+             * 本次打开：只摇一次、只发布一次（用当时的池子）
+             * 重建结果：只更新池子本身，留给下次打开用
+             * ```
+             * 这样每次打开画面稳定不动，但每次打开内容都是新的
+             *（因为每次都是新摇号，而不是沿用上次的结果）。
              */
-            if (count > 0) {
-                val after = HeroPool.read(context, accountKey)
-                val beforeSig = pool.joinToString(",") { it.id }
-                val afterSig = after.joinToString(",") { it.id }
-                if (after.isNotEmpty() && afterSig != beforeSig) {
-                    /* 池子内容真变了（有新片/删了片）→ 才重摇替换 */
-                    publishHero(shuffleFromPool(data, after))
-                } else {
-                    android.util.Log.i("ETKN-Hero", "池子内容未变，跳过第二次摇号")
+            android.util.Log.i(
+                "ETKN-Hero",
+                "池子重建完成: $count 条（账号 $accountKey）—— 本次不重摇，留给下次",
+            )
+
+            /**
+             * **只有「池子本来是空的」这一次才补摇**。
+             *
+             * 首次安装 / 刚切到新账号时池子还没建过 → 第 1 步没内容可发。
+             * 这种情况下必须等池子建好后再摇一次，否则轮播是空的。
+             *
+             * 而池子本来就有货的情况下（绝大多数情况）不再摇 ——
+             * 避免用户说的「后面又刷新了一次、跳一下」。
+             */
+            if (!hadPool && count > 0) {
+                val built = HeroPool.read(context, accountKey)
+                if (built.isNotEmpty()) {
+                    publishHero(shuffleFromPool(data, built))
                 }
             }
         }
