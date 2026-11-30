@@ -1239,42 +1239,86 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
  */
 @Composable
 private fun MediaTechSkeleton() {
-    val bar = Color.White.copy(alpha = 0.12f)
+    /**
+     * **固定的框架 + 只留空的文字位**（2026-11-30 用户最终口径）。
+     *
+     * 用户原话：
+     * ```
+     * 「他有3个小图标一个是影视，一个是声音，一个是字幕，前面那3个小图标，
+     *   还有分隔这三行中间的两个灰色的小横线，我的意思是，
+     *   能不能把这些先固定在整个界面上，就类似于下边的那个长条播放按钮一样，
+     *   有个占位，直接把这些都占位到这顶上，因为每次打开别的详情变化的
+     *   不就是上面填充的那3行文字和数字吗，这样每次打开的时候，
+     *   直接就能看到那几个小图标和这个两行横线，加载的时候，
+     *   只需要把这几个文字和数字往填充显示就可以了，
+     *   这样不就避免了每次打开它都整个这一块都闪了一下吗有割裂感」
+     * ```
+     *
+     * ## 核心思路
+     * 会变的是**文字**，不会变的是：
+     * ```
+     * ✓ 三个图标（影片 / 音量 / 字幕）
+     * ✓ 两条灰色分隔线
+     * ✓ 三行的位置与高度
+     * ```
+     * 所以骨架里**图标和分隔线照常渲染**（就是最终形态），
+     * 只有文字那块留空 —— 数据到了只往空格里填字，
+     * 视觉上像"同一个界面在填内容"，没有任何整块出现/消失。
+     *
+     * ## 为什么不留灰条
+     * 灰条是"额外多出来一个东西"，加载完再消失，本身就是一次视觉突变。
+     * 留空则不产生任何新元素，是最安静的过渡。
+     */
+    val muted = Color.White.copy(alpha = 0.72f)
     Column(Modifier.fillMaxWidth()) {
-        /**
-         * **每一行必须和 MediaTechRow 的结构逐项对齐**，否则骨架与真实内容不同高，
-         * 切换时整块高度变化 → 还是跳。
-         *
-         * 真实行的构成（compact）：
-         * ```
-         * Row(padding vertical 4dp) {
-         *   Icon 16dp + Spacer 10dp        ← 图标位
-         *   Column {
-         *     Text 13sp                     ← 主标题（行高约 17dp）
-         *     Text 13sp + padding(top 2dp)  ← 副标题
-         *   }
-         * }
-         * ```
-         * 骨架照抄这套结构：同样 4dp padding、同样 16dp 图标位 + 10dp 间隔、
-         * 主条 17dp 高、副条 17dp 高 + 2dp 间距 —— 尺寸完全一致。
-         */
-        listOf(78.dp to 52.dp, 64.dp to null, 48.dp to null).forEachIndexed { i, (main, sub) ->
-            if (i > 0) Spacer(Modifier.height(2.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // 图标位：与真实行的 16dp 图标 + 10dp 间隔同宽
-                Spacer(Modifier.width(26.dp))
-                Column(Modifier.weight(1f)) {
-                    Box(Modifier.width(main).height(17.dp).clip(RoundedCornerShape(4.dp)).background(bar))
-                    if (sub != null) {
-                        Spacer(Modifier.height(2.dp))
-                        Box(Modifier.width(sub).height(17.dp).clip(RoundedCornerShape(4.dp)).background(bar))
-                    }
-                }
-            }
+        // ① 视频行：图标固定，文字留空（占位高度与真实行一致）
+        MediaTechRowShell(icon = Icons.Rounded.Movie) {
+            // 主标题 13sp（行高约 17dp）+ 2dp + 副标题 13sp（约 17dp）= 36dp
+            // 与真实行"有副标题"时的内容高一致
+            Spacer(Modifier.height(36.dp))
         }
+        Divider(color = Color.White.copy(alpha = 0.10f))
+        // ② 音频行
+        MediaTechRowShell(icon = Icons.Rounded.VolumeUp) {
+            Spacer(Modifier.height(17.dp))
+        }
+        Divider(color = Color.White.copy(alpha = 0.10f))
+        // ③ 字幕行
+        MediaTechRowShell(icon = Icons.Rounded.Subtitles) {
+            Spacer(Modifier.height(17.dp))
+        }
+    }
+}
+
+/**
+ * 骨架的单行外壳 —— **与 MediaTechRow 完全同构**，只是文字区留空。
+ *
+ * ```
+ * Row(padding vertical 4dp) {
+ *   Icon 16dp（真实图标，不是灰条）+ Spacer 10dp
+ *   Column { 调用方传入的空白高度 }
+ * }
+ * ```
+ * 因为图标是真图标、位置与真实行一模一样，
+ * 数据到达时「图标不动、只有中间长出文字」，不会有割裂感。
+ */
+@Composable
+private fun MediaTechRowShell(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            null,
+            Modifier.size(16.dp),
+            tint = Color.White.copy(alpha = 0.72f),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) { content() }
     }
 }
 
