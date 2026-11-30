@@ -1382,28 +1382,6 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                             MetaLines(item, techSrc, align, ratingFrom = data.seriesItem)
                         }
                         Spacer(Modifier.width(12.dp))
-                        /**
-                         * 右栏容器：徽章作为覆盖层画在这里，**不参与布局高度**（2026-11-30）。
-                         *
-                         * 用户原话：
-                         * ```
-                         * 「我感觉好像是受到了那个限制级的影响，我发现有限制级的影片都偏上」
-                         * ```
-                         * 判断正确。
-                         *
-                         * ## 根因
-                         * M18 这类分级徽章原来放在 `MediaTechRows` 的 Column 里当**第一个子项**：
-                         * ```
-                         * 有分级 → 右栏高 = 徽章高 + 三行高
-                         * 没分级 → 右栏高 = 三行高
-                         * ```
-                         * 左栏是 `fillMaxHeight + 居中`（按右栏高度算中心），
-                         * 有分级时右栏多出一截 → 左栏被顶上去半格。
-                         *
-                         * ## 现在
-                         * 徽章从 Column 里挪出来，画在这个 `Box` 的右上角覆盖层上。
-                         * Box 的高度仍由里面那三行决定 —— 有分级 / 没分级完全一致。
-                         */
                         Box(Modifier.weight(1f)) {
                             /**
                              * 数据未到时渲染同高骨架（2026-11-30）。
@@ -1423,12 +1401,6 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                                 onSelectSubtitle = { vm.selectSubtitle(it) },
                                 compact = true,
                             )
-                            /** 分级徽章：右上角覆盖层，不占高度。 */
-                            item.officialRating?.takeIf { it.isNotBlank() }?.let {
-                                Box(Modifier.matchParentSize()) {
-                                    Box(Modifier.align(Alignment.TopEnd)) { RatingBadge(it) }
-                                }
-                            }
                         }
                     }
                 } else {
@@ -3051,6 +3023,53 @@ private fun MediaTechRows(
     val currentSub = subs.firstOrNull { it.isDefault }
 
     Column(Modifier.fillMaxWidth()) {
+        /**
+         * 2026-11-29（#367）**分级徽章放在三行媒体信息的右上角**。
+         *
+         * 用户原话：
+         * ```
+         * 「首先分级制度放在最上面不好看，把它拿下来，
+         *   放到三行媒体信息的最右边上方的位置，显示形式跟之前的一样
+         *   带点阴影和动态调节的防止看不清，我给你画圈了大概位置」
+         * ```
+         *
+         * ## 为什么这里需要阴影
+         * 这一块压在**海报的彩色区域 + 底部渐变**上，底色深浅不定（有雪地、有黑夜、有火光）。
+         * 纯白字在亮背景上会糊掉，所以沿用 `RatingBadge` 那套已经调过的参数：
+         * ```
+         * 颜色 Color.White 78%
+         * 阴影 黑 75% / offset(0,2) / blur 12  ← 亮背景压暗一圈，暗背景完全看不出
+         * ```
+         * 位置：这一栏是右对齐的，徽章放在最上面一行、靠右（`Alignment.End`），
+         * 与下面三行的右边缘对齐。
+         */
+        /**
+         * 分级徽章**不占右栏高度**（2026-11-30）。
+         *
+         * 用户原话：
+         * ```
+         * 「现在那个分级制度影响左边的那个排序高度，
+         *   在左边排序高度的时候，直接抠出去分级的那个影响就完事了」
+         * ```
+         *
+         * 徽章是 Column 的第一个子项，会把右栏撑高一截；
+         * 左栏按右栏高度居中 → 被顶上去半格。没分级的影片没这一截，所以只有有限制级的偏上。
+         *
+         * 修法：容器高度压成 0（`height(0.dp)`），内容用
+         * `wrapContentHeight(unbounded = true)` 溢出绘制，视觉位置不变，
+         * 但 Column 不再为它预留高度 → 右栏高度与没分级的影片完全一致。
+         */
+        item.officialRating?.takeIf { it.isNotBlank() }?.let {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(0.dp)
+                    .wrapContentHeight(Alignment.Top, unbounded = true),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                RatingBadge(it)
+            }
+        }
         // ① 视频
         MediaTechRow(
             icon = Icons.Rounded.Movie,
