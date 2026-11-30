@@ -120,7 +120,7 @@ fun PanelRow(
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(
-                            interactionSource = remember(),
+                            interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = onClick,
                         )
@@ -171,7 +171,7 @@ fun PanelSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
             .toggleable(
                 value = checked,
                 role = Role.Switch,
-                interactionSource = remember(),
+                interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onValueChange = onChange,
             ),
