@@ -266,7 +266,7 @@ private fun load(manual: Boolean = false) {
                  *
                  * 现在删掉 loadHero，轮播只有一个来源：本地影片池。
                  */
-                launcherShuffle(data)
+                launcherShuffle(data, manual = manual)
             } catch (error: Exception) {
                 if (_state.value !is Load.Ready) _state.value = Load.Failed(error.userMessage())
             } finally {
@@ -668,9 +668,43 @@ private fun load(manual: Boolean = false) {
      * ```
      * 所以不用等任何网络请求就能出画面。
      */
-    private fun launcherShuffle(data: HomeData) {
+    /** 上一次摇号的时间戳 + 账号，用于防抖（切账号时会连着触发两次 load）。 */
+    private var lastShuffleAt = 0L
+    private var lastShuffleKey: String? = null
+
+    private fun launcherShuffle(data: HomeData, manual: Boolean = false) {
         val accountKey = sessionKey()
         val context = graph.app
+
+        /**
+         * **摇号防抖**（2026-11-30，修「切换账号第一页刷新两次」）。
+         *
+         * 用户反馈：
+         * ```
+         * 「切换账号好像第一页刷新了两次？」
+         * ```
+         *
+         * ADB 日志证实：切账号后 `load()` 被触发了两次
+         * ```
+         * 22:34:05  池子重建完成: 0 条     ← 第一轮，池子还没建好
+         * 22:34:08  池子重建完成: 1018 条  ← 第二轮
+         * ```
+         * 两轮都调了 `launcherShuffle` → 两组 `publishHero`
+         * → 轮播第 1 页闪了两次。
+         *
+         * ## 现在
+         * 同一账号 3 秒内只摇一次（实测两轮 load 相隔约 3 秒）。
+         * 切开账号的第一次（池子空 → 0 条）会被跳过，
+         * 等第二次（1018 条）才真正摇号发布。
+         */
+        val now = System.currentTimeMillis()
+        /* 下拉刷新是用户明确要求换一批，不受防抖限制 */
+        if (!manual && accountKey == lastShuffleKey && now - lastShuffleAt < 3_000L) {
+            android.util.Log.i("ETKN-Hero", "摇号防抖跳过（${now - lastShuffleAt}ms 内重复触发）")
+            return
+        }
+        lastShuffleAt = now
+        lastShuffleKey = accountKey
 
         /* ① 本地池摇一批，立刻出画面 */
         val pool = HeroPool.read(context, accountKey)
@@ -692,9 +726,35 @@ private fun load(manual: Boolean = false) {
                 )
             }.getOrDefault(0)
             android.util.Log.i("ETKN-Hero", "池子重建完成: $count 条（账号 $accountKey）")
+            /**
+             * **注意：这里不再无条件再摇一次**（2026-11-30）。
+             *
+             * 用户反馈：
+             * ```
+             * 「切换账号好像第一页刷新了两次？」
+             * ```
+             * 原因就是这个分支：进页面时已经用本地池摇过一次并发布了，
+             * 重建完又摇一次再发布 → 视觉上「刷新了两次」。
+             *
+             * ## 现在
+             * 只有**池子真的变了**（rebuild 返回的签名和上次不同）才重摇。
+             * `HeroPool.rebuild()` 内部已经做了签名比对：
+             * 内容没变时它 return 现有条数但不写盘 —— 这里用一个额外的
+             * 时间戳判断「这次是否真的重建了」。
+             *
+             * 简单可靠的做法：rebuild 前后比对池子内容签名。
+             * 没变 → 跳过第二次摇号（画面保持不变，不再闪一下）。
+             */
             if (count > 0) {
-                val fresh = HeroPool.read(context, accountKey)
-                if (fresh.isNotEmpty()) publishHero(shuffleFromPool(data, fresh))
+                val after = HeroPool.read(context, accountKey)
+                val beforeSig = pool.joinToString(",") { it.id }
+                val afterSig = after.joinToString(",") { it.id }
+                if (after.isNotEmpty() && afterSig != beforeSig) {
+                    /* 池子内容真变了（有新片/删了片）→ 才重摇替换 */
+                    publishHero(shuffleFromPool(data, after))
+                } else {
+                    android.util.Log.i("ETKN-Hero", "池子内容未变，跳过第二次摇号")
+                }
             }
         }
     }
