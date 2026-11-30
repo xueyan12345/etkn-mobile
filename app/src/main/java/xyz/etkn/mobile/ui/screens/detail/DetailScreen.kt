@@ -154,7 +154,6 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.shape.CircleShape
 import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.platform.LocalDensity
 
 @Composable
 fun DetailScreen(id: String) {
@@ -793,11 +792,6 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 )
             }
             // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
-            /**
-             * 艺术字图：用剧集那条数据取 Logo，切集不动。
-             * #382：恢复定义（上一版误删，CI 报 Unresolved reference 'heroLogo'）。
-             */
-            val heroLogo = urls.logo(data.seriesItem ?: item, 720)
             Box(Modifier.fillMaxWidth().height(96.dp).background(Etkn.tokens.heroTopScrim))
             // （#367：满屏 detailScrim 已移除 —— 它 55% 起过渡到 scheme.surface，
             //   与底部 detailPlateScrim 重叠，导致海报下缘一块又黑又厚的实心块）
@@ -821,6 +815,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
              * 单集页优先取父级（剧）的 Logo，电影/Video 走原来的 logo()。
              */
             /** 艺术字同理：用剧集那条数据取 Logo，切集不动。 */
+            val heroLogo = urls.logo(data.seriesItem ?: item, 720)
             /**
              * 2026-11-29（#362）**顶部标题：艺术字 / 文字剧名 + 分级徽章**。
              *
@@ -882,62 +877,19 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 「然后剧名的艺术字要往下移，放到评分的上方」
                      * ```
                      *
-                     * 原来 12%（贴着海报顶部），后来 42% ——
+                     * 原来 12%（贴着海报顶部），现在 42% ——
                      * 评分/日期那块在底部渐变里（约 62% 起），
                      * 42% 正好在它们上方、仍留在画面主体区域。
-                     *
-                     * ## #381（待办 76）：改成**底边对齐媒体信息顶部**，不再用固定比例
-                     *
-                     * 用户原话：
-                     * ```
-                     * 「艺术字的高度以右边三行媒体信息的最上方为基准」
-                     * 「我说的是艺术字得底边对齐媒体信息最上方的一行，
-                     *   你是不是把艺术字的中间对应媒体信息的最上方了」
-                     * ```
-                     *
-                     * 上一版 `height * 0.42f` 是拍脑袋的固定比例，
-                     * 与右栏实际行数（2 行 / 3 行）毫无关系，
-                     * 看起来像「中间对准」纯属巧合。
-                     *
-                     * 现在用 `onGloballyPositioned` 读到艺术字容器与右栏的**真实窗口坐标**：
-                     * ```
-                     * 艺术字底边位移 = techTop - heroBottom - logoHeight - startPadding
-                     * ```
-                     * 即把艺术字的**底边**精确压到右栏第一行的上边缘。
-                     * 右栏 2 行 / 3 行、有没有评分，都自动跟随。
-                     *
-                     * 读到之前先用 0.42f 兜底（首帧不会跳）。
                      */
+                    // #373：头图高度已由素材比例决定（= maxWidth / artRatio），据此算 42%
                     /**
-                     * #382（待办 1）：**艺术字底边 = 媒体信息第一行的顶边**。
+                     * 艺术字**底边**对齐右栏第一行（视频信息那行）的顶边。
                      *
-                     * 用户原话：
-                     * ```
-                     * 「艺术字的高度以右边三行媒体信息的最上方为基准」
-                     * 「我说的是艺术字得底边对齐媒体信息最上方的一行」
-                     * 「图片上的各类对齐全废了」
-                     * ```
-                     *
-                     * ## 为什么不用测量
-                     * 上一版用 `onGloballyPositioned` 互相测行位 + 回写 state，
-                     * 形成「测 → 改 state → 重组 → 再测」的循环，把右栏三行顶飞了。
-                     *
-                     * ## 现在：用同一条基线，零测量
-                     * 媒体信息那几行的位置是可推的 —— 它固定在**图片底部**的
-                     * `Column(align = BottomCenter).padding(bottom = 6dp)` 里，
-                     * 第一行距图片底边 = 6dp + 三行总高。
-                     *
-                     * 这里反过来算：让艺术字的**底边**落在同一个位置。
-                     * ```
-                     * padding.top = height - 6dp - 三行媒体信息高度 - 艺术字高度
-                     * ```
-                     * 三行高度按实际排版算（每行约 20dp + 行距），艺术字按有图 104dp。
-                     *
-                     * 用 `height - 固定值` 而不是 `height * 比例`，
-                     * 图变高变矮、平板手机都是同一条相对底边的基准。
+                     * 右栏那几行固定在图片底部（下边距 6dp + 三行高），
+                     * 所以从图片底边倒推：艺术字顶 = 图高 - 右栏三行高 - 艺术字高。
                      */
                     .padding(
-                        top = (height - TECH_BLOCK_H - LOGO_H - 6.dp)
+                        top = (height - TECH_ROWS_H - LOGO_H - 6.dp)
                             .coerceAtLeast(height * 0.10f),
                     ),
             ) {
@@ -1169,53 +1121,10 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                          */
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        /**
-                         * #382（待办 2）：左栏**按右栏高度均匀分布**，用零测量的结构办法。
-                         *
-                         * 用户原话：
-                         * ```
-                         * 「左边的那三行/两行也没按照右边的高度均匀分布到中间吧」
-                         * 「按照三行均匀分布，如果只有两行，那就按照两行也均匀分布」
-                         * 「左栏的三个依然靠左哈，我说的只是高度」
-                         * ```
-                         *
-                         * ## 上一版错在哪（已全部撤销）
-                         * 用 `onGloballyPositioned` 互相测量行位 + 回传 state：
-                         * ```
-                         * 测到 y → setState → 重组 → 布局变 → 再测 → 又 setState …
-                         * ```
-                         * 形成重组循环，**把右栏三行顶飞了**（用户：「右面的三个媒体信息丢给顶飞了，
-                         * 原来人家就是固定到图片底部的」）。这个方案作废。
-                         *
-                         * ## 现在：`fillMaxHeight` + `SpaceBetween`
-                         *
-                         * `Row` 的高度由右栏（三行）决定；左栏撑满同一高度后，
-                         * `Arrangement.SpaceBetween` 会把首行贴顶、末行贴底、中间均分：
-                         * ```
-                         * 左 3 行 → 与右栏 3 行一一对齐
-                         * 左 2 行 → 首行贴顶、末行贴底，中间自然均分
-                         * 左 1 行 → 贴顶
-                         * ```
-                         * **零测量、无 state、不可能循环。**
-                         * 水平方向仍靠左（`align`），只动垂直分布。
-                         */
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             MetaLines(item, techSrc, align)
                         }
                         Spacer(Modifier.width(12.dp))
-                        /**
-                         * #382：右栏**不加任何测量**。
-                         *
-                         * 用户原话：
-                         * ```
-                         * 「详情页那个右面的三个媒体信息丢给顶飞了，原来人家就是固定到图片底部的」
-                         * ```
-                         *
-                         * 上一版在这里挂 `onGloballyPositioned` 记录第一行 y 并回写 state，
-                         * 触发「测→改 state→重组→再测」的循环，把这三行从图片底部顶了上去。
-                         * 现在恢复纯净的 `Box(Modifier.weight(1f))`，位置由父级
-                         * `Column(align = BottomCenter)` 决定 = 固定在图片底部。
-                         */
                         Box(Modifier.weight(1f)) {
                             MediaTechRows(
                                 item = item,
@@ -1356,43 +1265,20 @@ private fun MetaLines(item: Item, source: MediaSource?, align: Alignment.Horizon
         }
     }
 
-    /**
-     * 用户口径（2026-11-28，#172）**恢复原来的行结构，行距 6dp**。
-     *
-     * #381 曾把这里改成「按右栏实测行位分布」，但那个测量方案会形成重组循环、
-     * 把右栏三行顶飞，已在 #382 全部撤销。
-     * 现在垂直分布交给外层 `Box(Modifier.fillMaxHeight()) + SpaceBetween`
-     * 实现（零测量），这里只负责按 6dp 行距渲染三块内容。
-     */
-    /**
-     * #382（待办 2）：**按右栏高度均匀分布**，零测量实现。
-     *
-     * 用户原话：
-     * ```
-     * 「左边的那三行/两行也没按照右边的高度均匀分布到中间吧」
-     * 「按照三行均匀分布，如果只有两行，那就按照两行也均匀分布」
-     * 「左栏的三个依然靠左哈，我说的只是高度」
-     * ```
-     *
-     * 外层已用 `Box(Modifier.weight(1f).fillMaxHeight())` 把左栏撑到与右栏同高；
-     * 这里 `fillMaxHeight()` + `SpaceBetween`：
-     * ```
-     * 3 行 → 首行贴顶、末行贴底、中间均分 ≡ 与右栏 3 行逐行对齐
-     * 2 行 → 首行贴顶、末行贴底，中间空间全给出来
-     * 1 行 → 贴顶
-     * ```
-     * 水平仍 `horizontalAlignment = align`（靠左），只改垂直。
-     */
     Column(
         Modifier.fillMaxHeight(),
         horizontalAlignment = align,
+        /**
+         * 评分/日期/类型按右栏（视频/音频/字幕）的高度均匀分布：
+         * 首行贴顶、末行贴底、中间均分 —— 右栏 3 行就一一对齐，
+         * 左栏只有 2 行时就是首顶尾底。水平仍靠左。
+         */
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         ratingLine()
         dateLine()
         genreLine()
     }
-
 }
 
 @Composable
@@ -2610,7 +2496,6 @@ private fun MediaTechRows(
     sourceCount: Int,
     selectedIndex: Int,
     onSelectSource: (Int) -> Unit,
-
     /**
      * 用户口径（2026-11-27，#16）**音轨/字幕选择要真的生效**。
      *
@@ -3313,25 +3198,8 @@ private fun MediaTechOption(
  */
 private val SKIP_MARKERS = setOf("IntroStart", "IntroEnd", "CreditsStart")
 
-/**
- * #382：详情页媒体信息三行那块的总高（含行距）。
- *
- * 用来把艺术字的**底边**压到媒体信息第一行的顶边 ——
- * 见传递到 `padding(top = ...)` 的计算。
- * ```
- * 每行 labelLarge ≈ 20dp，行距 6dp × 2，加上上下各 2dp 余量
- * ```
- * 值偏保守（略大），宁可艺术字低 1-2dp，也不要压住媒体信息。
- */
-private val TECH_BLOCK_H = 76.dp
+/** 右栏「视频 / 音频 / 字幕」三行的总高（含行距），用于把艺术字底边对齐到第一行顶边。 */
+private val TECH_ROWS_H = 76.dp
 
-/**
- * #382：艺术字的高度。
- * ```
- * 有 TMDB logo 图      → 104dp（见 Artwork 的 heightIn/height）
- * 没有 logo 用纯文字    → 约 2 行 × 32sp ≈ 64dp
- * ```
- * 这里取有图的情况（常见）；纯文字时艺术字会略高一点，
- * 底边仍然被 `padding(top)` 拉到同一位置，不会错。
- */
+/** 艺术字高度（有 TMDB logo 图时 104dp）。 */
 private val LOGO_H = 104.dp
