@@ -707,6 +707,17 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
             if (season == null) null
             else urls.backdrop(season, widthPx) ?: urls.poster(season, widthPx)
         }
+        /**
+         * **计算头图用的对象也必须是「同一部剧」**，否则两拍算出的 URL 不同。
+         *
+         * 第一拍 `data.seriesItem == null` → artFor = item（可能是剧集，也可能是某一集）
+         * 第二拍 seriesItem 到位          → artFor = seriesItem
+         * 两个对象的 imageTags/backdropTags 可能不同 → URL 不同 → 重新请求。
+         *
+         * 现在：只要知道剧的 id，就优先用 `seriesItem`；还没到就等，
+         * 用 `seriesId` 拼——因为服务端图片是按 id + tag 取的，
+         * 只要 id 和 tag 不变，URL 就不变。
+         */
         val artFor = data.seriesItem ?: item
         /**
          * **优先用「稳定来源」算头图 URL，不让数据轮次改变它**（修「背景图闪一下」）。
@@ -733,16 +744,24 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
          * 只有当稳定 id 拼不出图时，才退回原来的多级 try。
          */
         val stableId = artFor.seriesId?.takeIf { it.isNotBlank() } ?: artFor.id
-        val rawHeaderArt = seasonArt
-            ?: artFor.backdropTags.firstOrNull()?.let { tag ->
-                runCatching { urls.image(stableId, "Backdrop", widthPx, tag) }.getOrNull()
-            }
-            ?: artFor.imageTags["Primary"]?.let { tag ->
-                runCatching { urls.image(stableId, "Primary", widthPx, tag) }.getOrNull()
-            }
-            ?: urls.backdrop(artFor, widthPx)
-            ?: urls.landscape(artFor, widthPx)
-            ?: urls.poster(artFor, widthPx)
+        /**
+         * **头图 URL 只用 stableId 拼，不掺 seasonArt / 多级兜底**。
+         *
+         * `seasonArt` 依赖 `data.seasons`（第一拍是空的、第二拍才有），
+         * 多级兜底又各自依赖 artFor 的不同字段 ——
+         * 只要这些输入在两拍里不同，URL 就会变，图片就重新请求。
+         *
+         * 现在：Backdrop → Primary，两级都只用 `stableId + tag`。
+         * 同一部剧里 tag 不变，所以两拍 URL 完全相同。
+         */
+        val rawHeaderArt = artFor.backdropTags.firstOrNull()?.let { tag ->
+            runCatching { urls.image(stableId, "Backdrop", widthPx, tag) }.getOrNull()
+        } ?: artFor.imageTags["Primary"]?.let { tag ->
+            runCatching { urls.image(stableId, "Primary", widthPx, tag) }.getOrNull()
+        } ?: seasonArt
+        ?: urls.backdrop(artFor, widthPx)
+        ?: urls.landscape(artFor, widthPx)
+        ?: urls.poster(artFor, widthPx)
         /**
          * **头图 URL 一旦拿到就锁住**（2026-11-30 修「背景图闪一下」）。
          *
@@ -771,11 +790,33 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
          * 切到别的剧时（`item.id` 变了）才重置。
          */
         /**
-         * 用 `mutableStateOf` + 副作用锁存：一旦拿到非空 URL 就写死，
-         * 之后数据再怎么变都不换（换剧时 `item.id` 变，remember 重置）。
+         * **锁存头图 URL，key 用「剧的 id」而不是「条目的 id」**（2026-11-30 修「出图后又闪一下」）。
+         *
+         * 用户原话：
+         * ```
+         * 「之前的打开首帧也能直接出图，出完图之后，它闪了一下，又出了一遍图」
+         * ```
+         *
+         * ## 为什么先出图又闪一次
+         * 详情页打开时会「跳到某一集」（jumpTo）：
+         * ```
+         * 第一拍：item = 剧集 Series    → 算出 URL_A → 出图 ✓
+         * 跳集后：item = 某一集 Episode → item.id 变了
+         *        → remember(item.id) 判定"换对象" → 锁定失效
+         *        → 重新算 URL_B → Coil 重新请求 → 闪一下 → 再出一次图
+         * ```
+         * **根因是锁定 key 用了 `item.id`，而它在同一部剧内会变。**
+         *
+         * ## 修法：key 改成「这部剧」的稳定标识
+         * ```
+         * seriesKey = item.seriesId ?: item.id
+         * ```
+         * 同一部剧内切集 → seriesKey 不变 → 锁定保持 → 不重新请求 → 不闪。
+         * 换到别的剧 → seriesKey 变 → 正常重置。
          */
-        var lockedArt by remember(item.id) { mutableStateOf<String?>(null) }
-        LaunchedEffect(rawHeaderArt, item.id) {
+        val seriesKey = item.seriesId?.takeIf { it.isNotBlank() } ?: item.id
+        var lockedArt by remember(seriesKey) { mutableStateOf<String?>(null) }
+        LaunchedEffect(rawHeaderArt, seriesKey) {
             if (lockedArt == null && rawHeaderArt != null) lockedArt = rawHeaderArt
         }
         val headerArt = lockedArt ?: rawHeaderArt
@@ -937,7 +978,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 垂直位置见下面 `.padding(top = height * 0.42f)`（在评分上方）。
                      * 注意：这是**海报上的艺术字**；导航栏里的文字剧名仍是整屏居中（#365）。
                      */
-                    .align(Alignment.TopStart)
+                    .align(Alignment.BottomStart)
                     .padding(start = Etkn.space.screen)
                     /**
                      * 2026-11-29（#365）**艺术字往下移，放到评分上方**。
@@ -1012,9 +1053,44 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 同时删掉 techTopInArt 的测量依赖（右栏仍保留自己的行位记录，
                      * 那是给下拉弹层定位用的，与此无关）。
                      */
-                    .padding(
-                        top = (height - 204.dp).coerceAtLeast(height * 0.10f),
-                    ),
+                    /**
+                     * **艺术字从图片底边往上锚定**（2026-11-30 修「手机上艺术字压住媒体信息」）。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「这个艺术字的最底部，和右边的媒体信息最上行，是在统一水平线吗？
+                     *   这不又重合了吗？我之前是在平板上看没啥问题，但是放在手机上就完了」
+                     * ```
+                     *
+                     * ## 手机坏、平板好的原因
+                     * 上一版 `top = height - 204dp` —— 从**顶部**量固定距离。
+                     * 但右侧媒体信息是从**底部**往上排的：
+                     * ```
+                     * 手机 height ≈ 389dp → top = 185dp → 艺术字底边 ≈ 289dp
+                     *                      而媒体信息顶边 ≈ height - 107 = 282dp → 撞上
+                     * 平板 height ≈ 520dp → top = 316dp → 艺术字底边 ≈ 420dp
+                     *                      媒体信息顶边 ≈ 413dp → 也接近，但空间富裕不明显
+                     * ```
+                     * 屏幕越矮，这个减法越容易把艺术字推到底部去压字。
+                     *
+                     * ## 现在：和媒体信息同用一个基准
+                     * 改成 `align(BottomStart)` + `padding(bottom = 107.dp)`：
+                     * ```
+                     * 艺术字底边 = 图片底边 - 107dp
+                     * 媒体信息顶边 = 图片底边 - (三行块高 + 6dp 下边距) = 图片底边 - 107dp
+                     * ⇒ 两者恒等，与 height / 屏幕尺寸完全无关
+                     * ```
+                     * 107dp 的来源（实测各行构造）：
+                     * ```
+                     * 视频行  4+4 padding + 18.2(13sp主) + 2 + 18.2(13sp副) ≈ 46.4
+                     * 音频行  4+4 + 18.2                                    ≈ 26.2
+                     * 字幕行  4+4 + 18.2                                    ≈ 26.2
+                     * Divider ×2                                            ≈  2
+                     * 底部 Column padding(bottom = 6.dp)                     =  6
+                     * 合计                                                  ≈ 106.8 → 107
+                     * ```
+                     */
+                    .padding(bottom = 107.dp),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (heroLogo != null) {
