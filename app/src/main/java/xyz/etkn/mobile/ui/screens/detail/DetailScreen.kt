@@ -153,7 +153,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.shape.CircleShape
 import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 
 @Composable
 fun DetailScreen(id: String) {
@@ -882,16 +881,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * 42% 正好在它们上方、仍留在画面主体区域。
                      */
                     // #373：头图高度已由素材比例决定（= maxWidth / artRatio），据此算 42%
-                    /**
-                     * 艺术字**底边**对齐右栏第一行（视频信息那行）的顶边。
-                     *
-                     * 右栏那几行固定在图片底部（下边距 6dp + 三行高），
-                     * 所以从图片底边倒推：艺术字顶 = 图高 - 右栏三行高 - 艺术字高。
-                     */
-                    .padding(
-                        top = (height - TECH_ROWS_H - LOGO_H - 6.dp)
-                            .coerceAtLeast(height * 0.10f),
-                    ),
+                    .padding(top = height * 0.42f),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     if (heroLogo != null) {
@@ -1121,7 +1111,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                          */
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                        Box(Modifier.weight(1f)) {
                             MetaLines(item, techSrc, align)
                         }
                         Spacer(Modifier.width(12.dp))
@@ -1265,16 +1255,7 @@ private fun MetaLines(item: Item, source: MediaSource?, align: Alignment.Horizon
         }
     }
 
-    Column(
-        Modifier.fillMaxHeight(),
-        horizontalAlignment = align,
-        /**
-         * 评分/日期/类型按右栏（视频/音频/字幕）的高度均匀分布：
-         * 首行贴顶、末行贴底、中间均分 —— 右栏 3 行就一一对齐，
-         * 左栏只有 2 行时就是首顶尾底。水平仍靠左。
-         */
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
+    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ratingLine()
         dateLine()
         genreLine()
@@ -3197,9 +3178,3 @@ private fun MediaTechOption(
  * 正片分段没有 markerType 或为其它值，一律过滤。
  */
 private val SKIP_MARKERS = setOf("IntroStart", "IntroEnd", "CreditsStart")
-
-/** 右栏「视频 / 音频 / 字幕」三行的总高（含行距），用于把艺术字底边对齐到第一行顶边。 */
-private val TECH_ROWS_H = 76.dp
-
-/** 艺术字高度（有 TMDB logo 图时 104dp）。 */
-private val LOGO_H = 104.dp
