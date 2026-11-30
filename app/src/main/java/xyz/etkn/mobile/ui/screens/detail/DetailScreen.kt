@@ -1241,13 +1241,37 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
 private fun MediaTechSkeleton() {
     val bar = Color.White.copy(alpha = 0.12f)
     Column(Modifier.fillMaxWidth()) {
+        /**
+         * **每一行必须和 MediaTechRow 的结构逐项对齐**，否则骨架与真实内容不同高，
+         * 切换时整块高度变化 → 还是跳。
+         *
+         * 真实行的构成（compact）：
+         * ```
+         * Row(padding vertical 4dp) {
+         *   Icon 16dp + Spacer 10dp        ← 图标位
+         *   Column {
+         *     Text 13sp                     ← 主标题（行高约 17dp）
+         *     Text 13sp + padding(top 2dp)  ← 副标题
+         *   }
+         * }
+         * ```
+         * 骨架照抄这套结构：同样 4dp padding、同样 16dp 图标位 + 10dp 间隔、
+         * 主条 17dp 高、副条 17dp 高 + 2dp 间距 —— 尺寸完全一致。
+         */
         listOf(78.dp to 52.dp, 64.dp to null, 48.dp to null).forEachIndexed { i, (main, sub) ->
-            if (i > 0) Spacer(Modifier.height(6.dp))
-            Column {
-                Box(Modifier.width(main).height(14.dp).clip(RoundedCornerShape(4.dp)).background(bar))
-                if (sub != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Box(Modifier.width(sub).height(11.dp).clip(RoundedCornerShape(4.dp)).background(bar))
+            if (i > 0) Spacer(Modifier.height(2.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 图标位：与真实行的 16dp 图标 + 10dp 间隔同宽
+                Spacer(Modifier.width(26.dp))
+                Column(Modifier.weight(1f)) {
+                    Box(Modifier.width(main).height(17.dp).clip(RoundedCornerShape(4.dp)).background(bar))
+                    if (sub != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Box(Modifier.width(sub).height(17.dp).clip(RoundedCornerShape(4.dp)).background(bar))
+                    }
                 }
             }
         }
