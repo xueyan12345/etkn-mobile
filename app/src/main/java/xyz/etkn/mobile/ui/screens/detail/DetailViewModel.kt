@@ -260,7 +260,37 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                 base.isEpisode -> base.seriesId
                 else -> null
             }
-            val full = if (base.isPlayable) {
+            /**
+             * **不要读 `Fields=DETAIL_FIELDS` 那份缓存**（2026-11-30 修「部分重新加载、特别慢」）。
+             *
+             * ## 实证（用户日志 + 服务端直查）
+             * ```
+             * 15:29:20.956 READ_HIT  Items/item-53671     ← 无 Fields，命中
+             * 15:29:20.957 READ_MISS Items/item-53671     ← 有 Fields，未命中
+             * load item-53671 耗时 746ms（第二次仍然 746ms）
+             * ```
+             * 服务端实测：**不带 Fields 的请求本身就返回 MediaSources + Chapters**：
+             * ```
+             * GET Items/item-53671                → MediaSources: 1 条, Chapters: 有
+             * GET Items/item-53671?Fields=...     → MediaSources: 1 条, Chapters: 有
+             * ```
+             *
+             * ## 因果
+             * ```
+             * load()    里 `detailed` 只在 base.mediaSources.isEmpty() 时才请求
+             *           → 服务端本来就带 MediaSources → 这个条件永假
+             *           → Fields 版本从未请求过 → 从未落盘
+             * readCachedPage 却在 `isPlayable` 时无条件读 Fields 版本
+             *           → 每次必 MISS → 页面卡在这一步等网络
+             * ```
+             * 两个条件不一致，读的东西从来没被写过。
+             *
+             * ## 修法
+             * 读缓存时也只在 `mediaSources` 为空时才读 Fields 版本 ——
+             * 与 `load()` 的写入条件对齐。常见情况下 `base` 自带 MediaSources，
+             * 直接跳过这一步，缓存一命中就是完整数据，不再等网络。
+             */
+            val full = if (base.isPlayable && base.mediaSources.isEmpty()) {
                 runCatching { api.item(requestId, EtknApi.DETAIL_FIELDS) }.getOrNull()
             } else null
             val seasons = seriesId?.let { sid ->
