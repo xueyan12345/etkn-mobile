@@ -779,18 +779,8 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
             if (lockedArt == null && rawHeaderArt != null) lockedArt = rawHeaderArt
         }
         val headerArt = lockedArt ?: rawHeaderArt
-        /** 图片容器在窗口里的 y，用来把右栏的绝对坐标换算成图片内的相对坐标。 */
-        var heroTopPx by remember { mutableStateOf(0f) }
-        /** 右栏媒体信息块顶边，换算到图片容器内的 y（dp）。-1 = 还没测到。 */
-        var techTopInArt by remember { mutableStateOf((-1).dp) }
-        val artDensity = LocalDensity.current
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(height)
-                .onGloballyPositioned { c -> if (heroTopPx != c.positionInWindow().y) heroTopPx = c.positionInWindow().y },
-        ) {
+        Box(Modifier.fillMaxWidth().height(height)) {
             /**
              * 用户口径（2026-11-27）**切集时头顶这张大图必须保持不变**。
              *
@@ -985,12 +975,45 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                      * `techTopInArt` 是右栏顶边换算到图片容器内的 y，`- 104dp` 是艺术字高度。
                      * 还没测到时用 0.42f 兜底，首帧不会跳。
                      */
+                    /**
+                     * **艺术字位置用纯固定计算，不读任何实测值**（2026-11-30）。
+                     *
+                     * 用户原话：
+                     * ```
+                     * 「还有这个艺术字，加载出来了，还是会往上跳一下」
+                     * ```
+                     *
+                     * ## 为什么会跳
+                     * 上一版：`top = techTopInArt - 104dp`（右栏实测顶边）。
+                     * ```
+                     * 首帧：右栏还没测量 → techTopInArt = -1 → 走兜底 height * 0.42f
+                     * 数据到：测到真实值 → 换成 techTopInArt - 104dp
+                     * ```
+                     * **兜底值和实测值不一样 → 跳一下。**
+                     * 只要存在"先兜底后精确"的两段式，就一定会跳。
+                     *
+                     * ## 现在：全程一个值
+                     * 右栏那块的构成是固定的（已实测确认）：
+                     * ```
+                     * 视频行（主+副）  4+4 padding + 2×17dp 文字 ≈ 42dp
+                     * 音频行           4+4 + 17                ≈ 25dp
+                     * 字幕行           4+4 + 17                ≈ 25dp
+                     * Divider ×2                               ≈  1dp
+                     * 底部 Column 下边距                        6dp
+                     * 合计                                     ≈ 99dp
+                     * ```
+                     * 取整 100dp。所以：
+                     * ```
+                     * top = height - 100dp - 104dp(艺术字高) = height - 204dp
+                     * ```
+                     * `height` 是固定公式（maxWidth × 1.08），第一帧就已知 ——
+                     * **首帧和最终帧用完全相同的值，不可能跳。**
+                     *
+                     * 同时删掉 techTopInArt 的测量依赖（右栏仍保留自己的行位记录，
+                     * 那是给下拉弹层定位用的，与此无关）。
+                     */
                     .padding(
-                        top = if (techTopInArt >= 0.dp) {
-                            (techTopInArt - 104.dp).coerceAtLeast(0.dp)
-                        } else {
-                            height * 0.42f
-                        },
+                        top = (height - 204.dp).coerceAtLeast(height * 0.10f),
                     ),
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -1244,24 +1267,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                             MetaLines(item, techSrc, align, ratingFrom = data.seriesItem)
                         }
                         Spacer(Modifier.width(12.dp))
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                /**
-                                 * #385：**只上报、只读**。
-                                 * 把右栏顶边换算成「相对图片容器」的 y，供艺术字定位。
-                                 * 右栏自身不读这个值 —— 单向依赖，不会形成重组循环
-                                 * （上一版双向测+回写导致三行被顶飞，这次的写法不同）。
-                                 */
-                                .onGloballyPositioned { c ->
-                                    if (heroTopPx > 0f) {
-                                        val rel = with(artDensity) {
-                                            (c.positionInWindow().y - heroTopPx).toDp()
-                                        }
-                                        if (kotlin.math.abs((techTopInArt - rel).value) > 0.5f) techTopInArt = rel
-                                    }
-                                },
-                        ) {
+                        Box(Modifier.weight(1f)) {
                             /**
                              * 数据未到时渲染同高骨架（2026-11-30）。
                              * 三个槽位与真实行一致：视频（主+副）/ 音频 / 字幕。
