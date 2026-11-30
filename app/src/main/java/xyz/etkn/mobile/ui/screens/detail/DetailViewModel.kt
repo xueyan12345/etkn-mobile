@@ -407,16 +407,41 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                 api.playbackTarget(seriesId, seasonId)
             }
         }.getOrNull()
-        /** 没看完 → 直接用。 */
+        /**
+         * **没看完 → 直接用，不发第二个请求**（2026-11-30 修「没点开过的变慢了」）。
+         *
+         * 绝大多数情况落在这一支：
+         * ```
+         * 新剧     → target = S1E1，played=false  → 直接返回（零额外请求）
+         * 看到一半 → target = 那一集，played=false → 直接返回
+         * ```
+         * 只有「target 已看完」（用户举的《极限挑战》S1E1–E11 全看完那种）
+         * 才会去拉分集列表找下一集 —— 这是必要的一次请求，但只发生在少数情况。
+         */
         if (target != null && !target.userData.played) return target
+        /**
+         * **target 为空 → 直接返回 null**，不要再拉分集。
+         *
+         * 空 target 只说明「这部剧服务端没有播放目标」（极少见），
+         * 此时再拉 60 集也找不到有效信息，纯属白等一次请求。
+         * 上层 `jumpTo == null` 会自然退回「停在剧集页 / 第一集」。
+         */
+        if (target == null) return null
 
         /**
-         * 已看完 / 为空 → 拉一批分集找第一个没看的。
-         * 200 条覆盖绝大多数剧；长剧（1200+ 集）取前 200 也已跨过多个季。
+         * 已看完 → 拉一批分集找第一个没看的。
+         *
+         * **只拉 60 条**（2026-11-30 用户反馈「没点开过的变慢了」）。
+         *
+         * 原来写 200：这个接口每集都带完整 UserData + Overview，
+         * 200 条响应体很大，在没点开过的剧上明显拉长了加载时间。
+         * 实测用户场景（《极限挑战》11 集已看完、要找 E12）60 条完全够；
+         * 真要跨越很多季才找到没看的集，属于极少数，届时会退回 PlaybackTarget，
+         * 代价只是定位不够精准，不会卡加载。
          */
         val page = runCatching {
             withContext(graph.cacheUse(ResponseCache.Mode.Store)) {
-                api.episodePage(seriesId, seasonId, start = 0, limit = 200)
+                api.episodePage(seriesId, seasonId, start = 0, limit = 60)
             }
         }.getOrNull()
         val items = page?.items.orEmpty()
