@@ -332,8 +332,33 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
              * （走 Read 模式，命中就是本地文件，几毫秒）。
              * 这样缓存帧的 `target` 有值 → 播放按钮和媒体信息立刻就在。
              */
+            /**
+             * **缓存里没有 target 时，退回一次网络并顺手落盘**（2026-11-30）。
+             *
+             * 用户逐帧实测：进详情页第 3–5 帧没有剧集标题、简介显示的是全剧简介，
+             * 第 6 帧才变成「S1E1 - 九潭湖惊现命案」+ 本集简介 ——
+             * 就是「剧集页 → 等到 target → 才切成本集」这一步在跳。
+             *
+             * 原因链：
+             * ```
+             * ① 旧版本 playbackTarget 从不走 Store → 磁盘上从来没有这份文件
+             * ② 这里在 Mode.Read 下读它 → 必然 MISS → 抛异常 → target=null
+             * ③ target 为空 → 标题不显示、简介回退成全剧简介
+             * ④ 网络回来才有 target → 第 6 帧才跳成本集
+             * ```
+             *
+             * 修法：先试读缓存；读不到就**跳出 Read 模式**真实请求一次，
+             * 并走 Store 落盘。这样这一次稍慢，但从此以后每次都命中。
+             */
             val target = if (base.isSeries || base.isSeason) {
-                runCatching { api.playbackTarget(base.id, if (base.isSeason) base.id else null) }.getOrNull()
+                val seasonArg = if (base.isSeason) base.id else null
+                runCatching { api.playbackTarget(base.id, seasonArg) }.getOrNull()
+                    ?: runCatching {
+                        // 跳出 Read 上下文，真实请求并落盘
+                        withContext(graph.cacheUse(ResponseCache.Mode.Store)) {
+                            api.playbackTarget(base.id, seasonArg)
+                        }
+                    }.getOrNull()
             } else null
             DetailData(
                 item = if (full != null) {
