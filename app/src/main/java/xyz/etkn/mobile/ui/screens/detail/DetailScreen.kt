@@ -1382,6 +1382,28 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                             MetaLines(item, techSrc, align, ratingFrom = data.seriesItem)
                         }
                         Spacer(Modifier.width(12.dp))
+                        /**
+                         * 右栏容器：徽章作为覆盖层画在这里，**不参与布局高度**（2026-11-30）。
+                         *
+                         * 用户原话：
+                         * ```
+                         * 「我感觉好像是受到了那个限制级的影响，我发现有限制级的影片都偏上」
+                         * ```
+                         * 判断正确。
+                         *
+                         * ## 根因
+                         * M18 这类分级徽章原来放在 `MediaTechRows` 的 Column 里当**第一个子项**：
+                         * ```
+                         * 有分级 → 右栏高 = 徽章高 + 三行高
+                         * 没分级 → 右栏高 = 三行高
+                         * ```
+                         * 左栏是 `fillMaxHeight + 居中`（按右栏高度算中心），
+                         * 有分级时右栏多出一截 → 左栏被顶上去半格。
+                         *
+                         * ## 现在
+                         * 徽章从 Column 里挪出来，画在这个 `Box` 的右上角覆盖层上。
+                         * Box 的高度仍由里面那三行决定 —— 有分级 / 没分级完全一致。
+                         */
                         Box(Modifier.weight(1f)) {
                             /**
                              * 数据未到时渲染同高骨架（2026-11-30）。
@@ -1401,6 +1423,12 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                                 onSelectSubtitle = { vm.selectSubtitle(it) },
                                 compact = true,
                             )
+                            /** 分级徽章：右上角覆盖层，不占高度。 */
+                            item.officialRating?.takeIf { it.isNotBlank() }?.let {
+                                Box(Modifier.matchParentSize()) {
+                                    Box(Modifier.align(Alignment.TopEnd)) { RatingBadge(it) }
+                                }
+                            }
                         }
                     }
                 } else {
@@ -1454,7 +1482,6 @@ private fun MediaTechSkeleton() {
      * 所以**行高与真实内容逐像素一致**，数据到了只是文字从透明变白，
      * 高度不变 → 艺术字不动、图标不动、分隔线不动。
      */
-    Box(Modifier.fillMaxWidth()) {
     Column(Modifier.fillMaxWidth()) {
         // ① 视频行：主标题 + 副标题（两行都真实排版，透明）
         MediaTechRowShell(icon = Icons.Rounded.Movie) {
@@ -3024,26 +3051,6 @@ private fun MediaTechRows(
     val currentSub = subs.firstOrNull { it.isDefault }
 
     Column(Modifier.fillMaxWidth()) {
-        /**
-         * 2026-11-29（#367）**分级徽章放在三行媒体信息的右上角**。
-         *
-         * 用户原话：
-         * ```
-         * 「首先分级制度放在最上面不好看，把它拿下来，
-         *   放到三行媒体信息的最右边上方的位置，显示形式跟之前的一样
-         *   带点阴影和动态调节的防止看不清，我给你画圈了大概位置」
-         * ```
-         *
-         * ## 为什么这里需要阴影
-         * 这一块压在**海报的彩色区域 + 底部渐变**上，底色深浅不定（有雪地、有黑夜、有火光）。
-         * 纯白字在亮背景上会糊掉，所以沿用 `RatingBadge` 那套已经调过的参数：
-         * ```
-         * 颜色 Color.White 78%
-         * 阴影 黑 75% / offset(0,2) / blur 12  ← 亮背景压暗一圈，暗背景完全看不出
-         * ```
-         * 位置：这一栏是右对齐的，徽章放在最上面一行、靠右（`Alignment.End`），
-         * 与下面三行的右边缘对齐。
-         */
         // ① 视频
         MediaTechRow(
             icon = Icons.Rounded.Movie,
@@ -3180,36 +3187,6 @@ private fun MediaTechRows(
                 }
             }
         }
-
-        /**
-         * 分级徽章（M18 等）**不占右栏高度**（2026-11-30）。
-         *
-         * 用户原话：
-         * ```
-         * 「我感觉好像是受到了那个限制级的影响，我发现有限制级的影片都偏上」
-         * ```
-         * 判断完全正确。
-         *
-         * ## 根因
-         * 徽章原来是这个 Column 的**第一个子项**：
-         * ```
-         * 有分级 → Column 高 = 徽章高 + 三行高
-         * 没分级 → Column 高 = 三行高
-         * ```
-         * 左栏是 `fillMaxHeight + 居中`（按右栏高度算中心）——
-         * 有分级时右栏多出一截，左栏就被顶上去半格。
-         *
-         * ## 现在
-         * 徽章改成 `Box` 的**覆盖层**（`matchParentSize` + `TopEnd`），
-         * 它不参与高度计算，Box 高度仍只由 Column 的三行决定。
-         * 有分级 / 没分级，右栏高度一致 → 左栏居中位置也一致。
-         */
-        item.officialRating?.takeIf { it.isNotBlank() }?.let {
-            Box(Modifier.matchParentSize()) {
-                Box(Modifier.align(Alignment.TopEnd)) { RatingBadge(it) }
-            }
-        }
-    }
     }
 }
 
