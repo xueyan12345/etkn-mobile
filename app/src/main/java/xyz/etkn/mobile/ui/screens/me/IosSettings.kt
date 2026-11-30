@@ -74,7 +74,7 @@ internal fun IosGroupTitle(
         color = IOSLabel,
         modifier = Modifier.padding(horizontal = horizontal + 16.dp, vertical = 0.dp)
             // #316：组间距按参考图从 18dp 提到 42dp（84px @2x）；首组仍留 9dp
-            .padding(top = if (first) 9.dp else 42.dp, bottom = 9.dp),
+            .padding(top = if (first) 10.dp else 46.dp, bottom = 10.dp),
     )
 }
 
@@ -360,7 +360,7 @@ internal fun IosEntryRow(
                 // 分隔线从图标右侧开始 —— 和 iOS 一致，不穿过彩色方块
                 drawLine(
                     color = IOSSeparator,
-                    start = Offset(16.dp.toPx() + 34.dp.toPx() + 10.dp.toPx(), y),
+                    start = Offset(16.dp.toPx() + 36.dp.toPx() + 12.dp.toPx(), y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx(),
                 )
@@ -404,14 +404,20 @@ internal fun IosEntryRow(
              * 现在尺寸回 34dp，圆角按用户选择保持 10dp（比原来的 9dp 稍圆一点）。
              * 图标 25dp 不变。
              */
-            Modifier.size(34.dp).background(chip, RoundedCornerShape(10.dp)),
+            Modifier.size(36.dp).background(chip, RoundedCornerShape(11.dp)),
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.material3.Icon(
                 icon, null,
                 tint = Color.White,
-                // #316：图标占方块 60% → 41dp × 0.6 ≈ 25dp
-                modifier = Modifier.size(25.dp),
+                /**
+                 * 图标 26dp / 方块 36dp ≈ 72%。
+                 *
+                 * 参考 App 的比例是 60%（44px 图标 / 72px 方块），
+                 * 但 Material 图标本身留白比人家的多，按 60% 会显得又小又空。
+                 * 72% 是让两种图标在色块里的「视觉重量」接近的实测值。
+                 */
+                modifier = Modifier.size(26.dp),
             )
         }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {

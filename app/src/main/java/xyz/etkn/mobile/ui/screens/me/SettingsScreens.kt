@@ -175,6 +175,31 @@ fun SettingsScreen(page: SettingsPage) {
              * 两者叠加会让二级页顶部又空一截。
              */
             Column(Modifier.padding(top = 0.dp)) {
+                /**
+                 * **二级页加页面大标题**（2026-11-30）。
+                 *
+                 * 用户原话：
+                 * ```
+                 * 「人家做的好的地方都给我改吧」
+                 * 「就是总感觉人家这个看起来好看，我也说不上来」
+                 * ```
+                 * 参考 App 每个设置页顶部都有一行 34sp 粗体标题，
+                 * 我们这里直接就是第一张分组卡，页面"没有头"。
+                 *
+                 * 标题文字取 [SettingsPage] 的显示名（就是「我的」页里那一行的字）。
+                 */
+                Text(
+                    page.title,
+                    Modifier.padding(
+                        start = Etkn.space.screen,
+                        end = Etkn.space.screen,
+                        top = 8.dp,
+                        bottom = 2.dp,
+                    ),
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 when (page) {
                     SettingsPage.Appearance -> {
                         IosGroupTitle("主题", first = true)

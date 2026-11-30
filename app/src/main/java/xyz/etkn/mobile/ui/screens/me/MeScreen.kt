@@ -23,14 +23,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SwitchAccount
@@ -86,11 +83,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.rounded.MoreHoriz
 import xyz.etkn.mobile.data.session.SavedAccount
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun MeScreen() {
@@ -153,6 +153,36 @@ fun MeScreen() {
          *
          * 整块删除；上面那个 statusBars 留白保留，搜索框直接顶上。
          */
+        /**
+         * **加页面大标题**（2026-11-30）。
+         *
+         * 用户原话：
+         * ```
+         * 「人家做的好的地方都给我改吧，反正无非就是我的界面显示效果」
+         * 「就是总感觉人家这个看起来好看，我也说不上来」
+         * ```
+         *
+         * 参考 App 的「设置 / 我的」页顶部有一行**大号粗体标题**，
+         * 紧跟在状态栏下面，给整页一个视觉锚点。
+         * 我们这里原来没有 —— 搜索框直接顶在最上面，页面显得"没有头"。
+         *
+         * iOS 大标题规范：34sp / Bold / 左对齐 / 左右 20dp 边距。
+         */
+        item {
+            Text(
+                "我的",
+                Modifier.padding(
+                    start = Etkn.space.screen,
+                    end = Etkn.space.screen,
+                    top = 8.dp,
+                    bottom = 4.dp,
+                ),
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                // 用主题的 onSurface，深色主题下自动变白（写死 IOSText 黑会看不见）
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
         item {
             SearchEntry(
                 // #297：下方 12 → 8dp，配合首组 first=true，收藏标题上方更匀称
@@ -194,7 +224,7 @@ fun MeScreen() {
                 IosGroupTitle("收藏", first = true)
                 IosGroup {
                     Entry(Icons.Rounded.Favorite, "我的收藏") { nav.to(FavoritesRoute) }
-                    Entry(Icons.Rounded.Download, "下载管理") { nav.to(DownloadsRoute) }
+                    Entry(Icons.Rounded.FileDownload, "下载管理") { nav.to(DownloadsRoute) }
                     // 用户口径（2026-11-23）：这一项删掉 —— 切号/加号全部走
                     // 「长按底栏我的」弹出的浮层（见 Dock.kt）。
                 }
@@ -204,7 +234,7 @@ fun MeScreen() {
             Column {
                 IosGroupTitle("设置")
                 IosGroup {
-                Entry(Icons.Rounded.Palette, "主题显示") { nav.to(SettingsRoute(SettingsPage.Appearance.name)) }
+                Entry(Icons.Rounded.ColorLens, "主题显示") { nav.to(SettingsRoute(SettingsPage.Appearance.name)) }
                 /**
                  * 用户口径（2026-11-27）**「媒体库设置」入口**（外观和播放之间）。
                  *
@@ -223,11 +253,11 @@ fun MeScreen() {
                  * 而 `collectAsStateWithLifecycle()` 会订阅会话状态，
                  * 留着就是徒增重组，一并删掉。
                  */
-                Entry(Icons.Rounded.VideoLibrary, "媒体库配置") {
+                Entry(Icons.Rounded.GridView, "媒体库配置") {
                     nav.to(SettingsRoute(SettingsPage.MediaLibrary.name))
                 }
                 Entry(Icons.Rounded.PlayCircle, "播放设置") { nav.to(SettingsRoute(SettingsPage.Playback.name)) }
-                Entry(Icons.Rounded.ChatBubble, "弹幕设置") { nav.to(SettingsRoute(SettingsPage.Danmaku.name)) }
+                Entry(Icons.Rounded.Chat, "弹幕设置") { nav.to(SettingsRoute(SettingsPage.Danmaku.name)) }
                 /**
                  * 2026-11-29（#236/#238）**「检查更新」+「播放器日志」收进「关于」**。
                  *
