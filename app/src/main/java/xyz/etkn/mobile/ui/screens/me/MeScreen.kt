@@ -90,6 +90,7 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.rounded.MoreHoriz
+import xyz.etkn.mobile.data.session.SavedAccount
 
 @Composable
 fun MeScreen() {
@@ -547,7 +548,7 @@ fun AccountsScreen() {
  */
 @Composable
 private fun AccountRow(
-    account: StoredSession,
+    account: SavedAccount,
     active: Boolean,
     isDefault: Boolean,
     onSwitch: () -> Unit,
@@ -626,5 +627,29 @@ private fun AccountRow(
                 tint = Color(0xFFC7C7CC),
             )
         }
+    }
+}
+
+private fun SearchEntry(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFFE3E3E8))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Rounded.Search, "搜索",
+            tint = Color(0xFF8A8A8E),
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "搜索电影、剧集、音乐",
+            fontSize = 17.sp,
+            color = Color(0xFF8A8A8E),
+        )
     }
 }

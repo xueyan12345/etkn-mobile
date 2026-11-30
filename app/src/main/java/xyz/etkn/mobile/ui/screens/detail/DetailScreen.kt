@@ -793,6 +793,11 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                 )
             }
             // #365：顶部压暗层 140→96dp，原来那层太高，把图上半部分整体压黑
+            /**
+             * 艺术字图：用剧集那条数据取 Logo，切集不动。
+             * #382：恢复定义（上一版误删，CI 报 Unresolved reference 'heroLogo'）。
+             */
+            val heroLogo = urls.logo(data.seriesItem ?: item, 720)
             Box(Modifier.fillMaxWidth().height(96.dp).background(Etkn.tokens.heroTopScrim))
             // （#367：满屏 detailScrim 已移除 —— 它 55% 起过渡到 scheme.surface，
             //   与底部 detailPlateScrim 重叠，导致海报下缘一块又黑又厚的实心块）
