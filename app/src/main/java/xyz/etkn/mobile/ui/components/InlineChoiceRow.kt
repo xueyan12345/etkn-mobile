@@ -73,11 +73,19 @@ fun InlineChoiceRow(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
-    /** #382：行宽 / 菜单宽，用来把小窗**右对齐到行尾**（点在右边就从右边弹）。 */
+    /**
+     * #403：**菜单用固定宽度**，不再测量。
+     *
+     * 之前用 `onGloballyPositioned` 测菜单宽度，但那个回调挂在菜单自己身上 ——
+     * 首帧拿不到宽度（=0），算出的偏移等于整个行宽，菜单被推出屏幕；
+     * 而测量与 offset 又互相影响，最终表现为「弹到左边、里面空白」。
+     *
+     * 固定 168dp：比行内最长的值（如「1200 秒」「显示按钮」）宽一点，
+     * 够放下所有选项文字，也不至于占满屏。
+     */
     var rowWidthPx by remember { mutableStateOf(0f) }
-    var menuWidthPx by remember { mutableStateOf(0f) }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val menuOffsetX = with(density) { (rowWidthPx - menuWidthPx).coerceAtLeast(0f).toDp() }
+    val menuWidth = 168.dp
 
     Column(
         modifier
@@ -151,20 +159,56 @@ fun InlineChoiceRow(
          * 菜单宽用 `onGloballyPositioned` 实测（宽度由内容决定，不能预设）。
          * 这样小窗右边缘贴行右边缘 = 「点在右边、从右边弹」。
          */
+        /**
+         * **位置：贴着触发行右下角弹出**（2026-11-30 修「弹到左边去了」）。
+         *
+         * 用户原话：
+         * ```
+         * 「弹出的位置不是在点开的位置，是在左边，正常不应该就跟着它下边吗」
+         * ```
+         *
+         * ## 上一版错在哪
+         * 我在 `DropdownMenu` 的 `modifier` 上加了
+         * `.offset(x = 行宽 - 菜单宽)` 想让它右对齐。两个问题：
+         * ```
+         * ① 首帧 menuWidthPx 还是 0 → offset = 整个行宽 → 菜单被推到右侧屏外
+         * ② DropdownMenu 内部自己管定位，外层再 offset 会与它的计算打架 →
+         *    最终落到屏幕左边（用户看到的现象）
+         * ```
+         *
+         * ## 现在
+         * 用 `DropdownMenu` 官方的 `offset: DpOffset` 参数：
+         * ```
+         * offset = DpOffset(x = 行宽 - 菜单宽, y = 0)
+         * ```
+         * 这个偏移是**叠加在系统定位之上**的，不会把它推到屏外；
+         * 而 x 用 `coerceAtLeast(0)` 保证首帧（菜单宽未知）时不会往左跑。
+         * 去掉 `clip`：`containerColor` + `shape` 已经由组件本身处理圆角，
+         * 外层再 clip 会把子内容裁掉（这也是「菜单里一片空白」的原因之一）。
+         */
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            modifier = Modifier
-                .widthIn(min = 140.dp)
-                .offset(x = menuOffsetX)
-                .onGloballyPositioned { c ->
-                    if (menuWidthPx != c.size.width.toFloat()) menuWidthPx = c.size.width.toFloat()
-                }
-                .clip(RoundedCornerShape(12.dp)),
+            modifier = Modifier.width(menuWidth),
+            offset = androidx.compose.ui.unit.DpOffset(
+                // 右对齐到行尾：行宽 - 菜单固定宽度；首帧行宽未知时给 0（左对齐，不会跑到屏外）
+                x = with(density) { (rowWidthPx - menuWidth.toPx()).coerceAtLeast(0f).toDp() },
+                y = 0.dp,
+            ),
             containerColor = Color.White,
             shape = RoundedCornerShape(12.dp),
         ) {
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+            /**
+             * **去掉 heightIn(max=320dp)**（2026-11-30 修「弹框里一片空白」）。
+             *
+             * `DropdownMenu` 外层本身就有最大高度约束（屏幕高度 − 边距）。
+             * 这里再套一层 `heightIn(max = 320.dp)` + `verticalScroll`，
+             * 两层约束叠加，部分机型上 Column 会被量成 0 高 → 菜单框有了、内容是空的。
+             *
+             * 现在只保留 `verticalScroll`：内容超过菜单上限时自动滚动，
+             * 不超过就自然高度，不再干涉测量。
+             */
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.forEachIndexed { index, option ->
                     val selected = index == selectedIndex
                     Row(
