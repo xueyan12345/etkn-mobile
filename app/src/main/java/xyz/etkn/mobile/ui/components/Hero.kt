@@ -244,6 +244,21 @@ private fun HeroPage(
             },
             heroTitle(item),
             contentScale = ContentScale.Crop,
+            /**
+             * **轮播占位色改深色**（2026-12-01）。
+             *
+             * 用户口径：「给我的感觉就是整个轮播图的刷新逻辑混乱」
+             * 「还是闪」——视频逐帧量亮度，闪的瞬间是 **YAVG≈240（接近纯白）**。
+             *
+             * 根因：Artwork 默认 `background = Etkn.tokens.skeleton`（浅灰骨架色）。
+             * 切换账号 / 换一批轮播时图片要重新解码上屏，
+             * 这中间几十毫秒露出的就是那块浅灰 —— 在深色首页上等于白闪一下。
+             *
+             * 轮播是整屏大图，底下的内容色本来就该是深色（图上有白色标题和渐变遮罩），
+             * 所以这里显式传深色底：没图时是「深色留白」而不是「白块」，
+             * 图片到了直接覆盖上去，视觉上就不会有白闪。
+             */
+            background = Color(0xFF14161C),
         )
         Box(Modifier.fillMaxWidth().height(160.dp).background(tokens.heroTopScrim))
         if (wide) Box(Modifier.fillMaxSize().background(tokens.heroSideScrim))

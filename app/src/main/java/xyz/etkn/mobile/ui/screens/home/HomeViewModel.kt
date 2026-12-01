@@ -1095,27 +1095,51 @@ private fun load(manual: Boolean = false) {
 
         val key = sessionKey()
 
-        /* 已经是最终结果、账号没变、用户没手动刷新 → 这一批丢弃 */
-        if (!force && heroSrc == HeroSrc.FINAL && key == heroPublishedKey) {
-            android.util.Log.i(
-                "ETKN-Hero",
-                "丢弃后到的一批（已定稿，本账号未变）size=${items.size} src=$src",
-            )
-            return
-        }
-
-        /*
-         * 首屏那批如果已经顶不掉了（主路径已经定稿），也别覆盖。
-         * 反过来：首屏是 FIRST、主路径是 FINAL → 允许覆盖，这是唯一该换的一次。
+        /**
+         * **闸门必须原子**（2026-12-01 第三次修）。
+         *
+         * ## 日志证据（切账号后 3 秒内发了 3 次、换了 2 次）
+         * ```
+         * 12:59:57.504  发布 FIRST  first=item-37264   ← 用户马上看到的那张
+         * 13:00:00.640  发布 FINAL  first=item-26530   ← 换掉
+         * 13:00:00.804  发布 FINAL  first=item-36228   ← 又换（只隔 164ms）
+         * ```
+         * 用户原话：「刷完之后的那个推荐跟第一次看到那个不一样」
+         * 「给我的感觉就是整个轮播图的刷新逻辑混乱」—— 判断完全正确。
+         *
+         * ## 为什么检查没拦住第二次
+         * `showCached` 和 `launcherShuffle` 是两条独立协程，
+         * 「读标志 → 判断 → 写标志」这三步不是原子的。
+         * 两次调用几乎同时进来（相隔 164ms，中间还夹着一次图片解码），
+         * 都读到「还没定稿」，于是都发布了。
+         *
+         * ## 现在
+         * 整个判断 + 发布放进同一把锁里，后进来的那个一定能看到前者已经定稿。
+         * 锁只包住「判断 + 写状态」，`items` 已经在外面算好了，不会拖慢。
          */
-        if (!force && src == HeroSrc.FIRST && heroSrc == HeroSrc.FINAL) {
-            android.util.Log.i("ETKN-Hero", "首屏批晚到，丢弃（主路径已定稿）")
-            return
-        }
+        synchronized(heroGate) {
+            /* 已经是最终结果、账号没变、用户没手动刷新 → 这一批丢弃 */
+            if (!force && heroSrc == HeroSrc.FINAL && key == heroPublishedKey) {
+                android.util.Log.i(
+                    "ETKN-Hero",
+                    "丢弃后到的一批（已定稿，本账号未变）size=${items.size} src=$src",
+                )
+                return
+            }
 
-        heroPublished = true
-        heroPublishedKey = key
-        heroSrc = if (force) HeroSrc.FINAL else src
+            /*
+             * 首屏那批如果已经顶不掉了（主路径已经定稿），也别覆盖。
+             * 反过来：首屏是 FIRST、主路径是 FINAL → 允许覆盖，这是唯一该换的一次。
+             */
+            if (!force && src == HeroSrc.FIRST && heroSrc == HeroSrc.FINAL) {
+                android.util.Log.i("ETKN-Hero", "首屏批晚到，丢弃（主路径已定稿）")
+                return
+            }
+
+            heroPublished = true
+            heroPublishedKey = key
+            heroSrc = if (force) HeroSrc.FINAL else src
+        }
         android.util.Log.i(
             "ETKN-Hero",
             "发布轮播 size=${items.size} account=$key src=${heroSrc} force=$force " +
