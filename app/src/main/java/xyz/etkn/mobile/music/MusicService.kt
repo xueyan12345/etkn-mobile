@@ -594,6 +594,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             val p = kotlinx.coroutines.runBlocking {
                 graph.api.musicList("", tab, "", 0, limit)
             }
+            android.util.Log.i("ETKN-Car", "拉取 $tab: items=${p.items.size} folders=${p.folders.size} total=${p.total}")
             val songs = (p.items + p.folders).mapNotNull { item ->
                 runCatching { graph.music.carItem(item, urls) }.getOrNull()
             }
@@ -607,10 +608,18 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 folderNode(NODE_ARTISTS, "歌手"),
                 folderNode(NODE_PLAYLISTS, "歌单"),
             )
-            NODE_RECOMMENDED -> page("recommended")
-            NODE_SONGS -> page("songs")
-            NODE_ARTISTS -> page("artists")
-            NODE_PLAYLISTS -> page("playlists")
+            NODE_RECOMMENDED -> page("recommended").also {
+                android.util.Log.i("ETKN-Car", "推荐 -> ${it.size} 条")
+            }
+            NODE_SONGS -> page("songs").also {
+                android.util.Log.i("ETKN-Car", "歌曲 -> ${it.size} 条")
+            }
+            NODE_ARTISTS -> page("artists").also {
+                android.util.Log.i("ETKN-Car", "歌手 -> ${it.size} 条")
+            }
+            NODE_PLAYLISTS -> page("playlists").also {
+                android.util.Log.i("ETKN-Car", "歌单 -> ${it.size} 条")
+            }
             else -> ImmutableList.of()
         }
     } catch (e: Throwable) {
