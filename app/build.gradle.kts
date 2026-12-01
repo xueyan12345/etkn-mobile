@@ -12,6 +12,26 @@ val baseVersionName = "1.18.0"
 val versionCodeOverride = providers.gradleProperty("etknVersionCode").orNull?.toIntOrNull()
 val versionNameOverride = providers.gradleProperty("etknVersionName").orNull
 
+/**
+ * 伪装包名开关（2026-12-01）。
+ *
+ * 用途：OPPO「Car+ 车联」的歌词显示有一份硬编码白名单
+ * （见 com.oplus.ocar 的 qc.a.d）：
+ * ```
+ * com.netease.cloudmusic / com.heytap.music / com.tencent.qqmusic
+ * com.kugou.android / com.kugou.android.lite
+ * ```
+ * 只有当前媒体会话的**系统包名**命中白名单，Car+ 才会去读
+ * `ucar.media.metadata.LYRICS_WHOLE` / `LYRICS_LINE` 并在车机卡片上滚动歌词。
+ *
+ * 包名由系统按 APK 的真实 applicationId 决定，改 metadata 无效，
+ * 只能真的换 applicationId 构建一个变体。
+ *
+ * 用法：`-PetknFakePackage=com.netease.cloudmusic`
+ * 不传 → 正常构建，applicationId 仍是 xyz.etkn.mobile（线上版本不受影响）。
+ */
+val fakePackage = providers.gradleProperty("etknFakePackage").orNull?.takeIf { it.isNotBlank() }
+
 // Release signing comes from the environment only (GitHub Actions secrets). Never commit keys.
 val signingStore = providers.environmentVariable("ETKN_KEYSTORE_FILE").orNull
 val signingStorePassword = providers.environmentVariable("ETKN_KEYSTORE_PASSWORD").orNull
@@ -26,7 +46,8 @@ android {
     testBuildType = "release"
 
     defaultConfig {
-        applicationId = "xyz.etkn.mobile"
+        // 默认是正式包名；只有构建时传 -PetknFakePackage=... 才会变。
+        applicationId = fakePackage ?: "xyz.etkn.mobile"
         minSdk = 26
         targetSdk = 36
         versionCode = versionCodeOverride ?: baseVersionCode
