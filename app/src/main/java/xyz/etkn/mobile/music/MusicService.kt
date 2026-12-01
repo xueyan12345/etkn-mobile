@@ -413,7 +413,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     browser: MediaSession.ControllerInfo,
                     params: androidx.media3.session.MediaLibraryService.LibraryParams?,
                 ): com.google.common.util.concurrent.ListenableFuture<LibraryResult<MediaItem>> {
-                    android.util.Log.i("ETKN-Car", "onGetLibraryRoot browser=${browser.packageName}")
+                    carLog("onGetLibraryRoot browser=${browser.packageName}")
                     val root = MediaItem.Builder()
                         .setMediaId(ROOT_ID)
                         .setMediaMetadata(
@@ -436,7 +436,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     pageSize: Int,
                     params: androidx.media3.session.MediaLibraryService.LibraryParams?,
                 ): com.google.common.util.concurrent.ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-                    android.util.Log.i("ETKN-Car", "onGetChildren parent=$parentId page=$page size=$pageSize")
+                    carLog("onGetChildren parent=$parentId page=$page size=$pageSize")
                     return Futures.immediateFuture(
                         LibraryResult.ofItemList(childrenAsync(parentId), params),
                     )
@@ -584,11 +584,28 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
     ): androidx.media3.session.MediaLibraryService.MediaLibrarySession? = session
 
 
+    /**
+     * 2026-12-02（#344）**Car+ 调试落盘**。
+     *
+     * ColorOS 的 main log buffer 只有 256 KiB，车机一操作就冲掉，
+     * `logcat | grep ETKN-Car` 经常什么都抓不到（实测进程活了 29 分钟、日志一条没有）。
+     * 同时写一份到外部私有目录 `car_browse.log`，用 `adb pull` 或文件管理直接看。
+     */
+    private fun carLog(msg: String) {
+        android.util.Log.i("ETKN-Car", msg)
+        runCatching {
+            val f = java.io.File(getExternalFilesDir(null), "car_browse.log")
+            f.appendText(
+                java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                    .format(java.util.Date()) + " " + msg + "\n",
+            )
+        }
+    }
+
     /** 把 ETKN 的数据组装成 Car+ 要的 MediaItem 列表。 */
     private fun childrenAsync(parentId: String): ImmutableList<MediaItem> = try {
         val graph = applicationContext.graph
         val urls = graph.sessions.current?.let(graph::images)
-
         /** 拉一页音乐列表并转成 Car+ 的条目。块内阻塞调用在 worker 线程上跑。 */
         fun page(tab: String, limit: Int = 60): ImmutableList<MediaItem> {
             // 2026-12-01（#344）**三个 tab 各有各的键，不能都读 Items**：
@@ -600,8 +617,16 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 when (tab) {
                     "recommended" -> {
                         // musicList 只解 Items，推荐页要另取三组
-                        graph.api.recommendedMusic(limit).let { (latest, recent, frequent) ->
+                        val rec = graph.api.recommendedMusic(limit).let { (latest, recent, frequent) ->
                             latest + recent + frequent
+                        }
+                        carLog("推荐原始条数=${rec.size}")
+                        // 推荐页为空时退回全库歌曲，保证第一个图标有内容
+                        if (rec.isEmpty()) {
+                            carLog("推荐为空，退回 songs")
+                            graph.api.musicList("", "songs", "", 0, limit).items
+                        } else {
+                            rec
                         }
                     }
                     "playlists" -> graph.api.playlistItems("", limit)
@@ -629,21 +654,21 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 folderNode(NODE_PLAYLISTS, "歌单"),
             )
             NODE_RECOMMENDED -> page("recommended").also {
-                android.util.Log.i("ETKN-Car", "推荐 -> ${it.size} 条")
+                carLog("推荐 -> ${it.size} 条")
             }
             NODE_SONGS -> page("songs").also {
-                android.util.Log.i("ETKN-Car", "歌曲 -> ${it.size} 条")
+                carLog("歌曲 -> ${it.size} 条")
             }
             NODE_ARTISTS -> page("artists").also {
-                android.util.Log.i("ETKN-Car", "歌手 -> ${it.size} 条")
+                carLog("歌手 -> ${it.size} 条")
             }
             NODE_PLAYLISTS -> page("playlists").also {
-                android.util.Log.i("ETKN-Car", "歌单 -> ${it.size} 条")
+                carLog("歌单 -> ${it.size} 条")
             }
             else -> ImmutableList.of()
         }
     } catch (e: Throwable) {
-        android.util.Log.w("ETKN-Car", "childrenAsync($parentId) 失败", e)
+        carLog("childrenAsync($parentId) 失败: ${e}")
         ImmutableList.of()
     }
 
