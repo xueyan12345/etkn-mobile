@@ -73,6 +73,33 @@ class HomeViewModel(
         // Changes from the item menu: reload the shelves quietly (the hero is kept).
         viewModelScope.launch { graph.itemChanges.collect { load() } }
         /**
+         * **切账号立刻刷新**（2026-12-01）。
+         *
+         * 用户反馈：切账号后轮播要等几秒才换，或者干脆停在旧账号那批。
+         *
+         * 根因：HomeViewModel 挂在 NavBackStackEntry 上，切账号**不会重建**它，
+         * 而刷新只有两个触发点 ——
+         *  · ON_RESUME（切回来才跑）
+         *  · itemChanges（只在删除/标记时发，与切账号无关）
+         * 所以切完账号，首页仍显示旧账号那一批，直到某个别的事件把它带出来。
+         *
+         * 现在直接盯会话状态：账号 key 一变就 load()，
+         * 用新账号的池子摇新图。
+         */
+        viewModelScope.launch {
+            var seenKey = sessionKey()
+            graph.sessions.state.collect { state ->
+                val key = (state as? xyz.etkn.mobile.data.session.SessionState.SignedIn)?.session?.key
+                if (key != null && key != seenKey) {
+                    android.util.Log.i("ETKN-Hero", "账号切换: $seenKey -> $key，立刻刷新")
+                    seenKey = key
+                    /* 账号已变 → 首屏那批作废，允许主路径重新出图 */
+                    heroPublished = false
+                    load()
+                }
+            }
+        }
+        /**
          * 用户口径（2026-11-26）：播放器退出/切集上报完成后 → **立刻**刷续播，
          * 不受 onResume 那个 60 秒节流限制。
          */
@@ -211,7 +238,7 @@ class HomeViewModel(
                 "ETKN-Hero",
                 "showCached: snapshot=${fromSnapshot.size} hero=${hero.size} " +
                     "enough=$enough keepOld=${keepOld.size} use=${useHero.size} " +
-                    "alreadyPublished=$heroPublished",
+                    "alreadyPublished=$heroPublished key=$heroPublishedKey",
             )
             /**
              * **已经出过轮播就不再覆盖**（2026-12-01）。
@@ -723,8 +750,35 @@ private fun load(manual: Boolean = false) {
      * showCached 发现已发布就不再覆盖（反之亦然）。
      * 这样启动只出一次图，不跳、也不重复下载。
      */
+    /**
+     * **首屏已发布轮播时对应的账号**（2026-12-01 二次修）。
+     *
+     * 用户反馈：切账号后轮播还是会跳一下（视频里第 6 秒顶部大图整块换掉）。
+     *
+     * ## 为什么上一版没修干净
+     * ```
+     * init { showCached(); load() }
+     * ```
+     * `showCached()` 用的是**旧账号**的 HeroPool 摇一批（A），发布后置
+     * `heroPublished = true`；
+     * 紧接着 `load()` 发现 accountKey 变了 → 把 heroPublished 重置成 false
+     * → 用**新账号**的池子再摇一批（B）→ 两批不同，图被换掉。
+     *
+     * 「谁先发布谁定稿」只解决了「同一账号内的双发」，
+     * 没解决「先后分属两个账号」的情况。
+     *
+     * ## 现在
+     * 首屏发布时记下这一批属于哪个账号（`heroPublishedKey`）。
+     * `launcherShuffle` 发现**账号没变** → 保持不动；
+     * **账号变了** → 允许覆盖（这是必然要换的，新账号就该有新图），
+     * 但会先把旧账号那一批清掉，避免「旧图闪一下再换」。
+     */
     @Volatile
     private var heroPublished = false
+
+    /** 首屏那批轮播属于哪个账号；null 表示还没发布过。 */
+    @Volatile
+    private var heroPublishedKey: String? = null
 
 
     private fun launcherShuffle(data: HomeData, manual: Boolean = false) {
@@ -732,15 +786,43 @@ private fun load(manual: Boolean = false) {
         val context = graph.app
 
         /**
-         * 只有**切账号**才允许重新出图（2026-12-01 用户口径）。
+         * **首屏已经用本账号的池子出过图 → 主路径不再重摇**（2026-12-01 二次修）。
          *
-         * 用户原话：「我想只再切账号时候触发，下拉刷新不触发能行不」
+         * ## 用户反馈
+         * 切账号后轮播还是会跳一下：视频里第 6 秒顶部大图整块换掉。
          *
-         * 所以下拉刷新（`manual = true`）不再重置 `heroPublished`，
-         * 轮播保持当前这一批不动，只刷新下面的货架。
+         * ## 根因
+         * 这两处都调 `poolHero(...)` 用**同一个池子**，但各自 `randomOrNull`
+         * → 摇出来的必然不是同一批：
+         * ```
+         * init {
+         *   showCached()        → 池子摇一批 A → publishHero(A)
+         *   load() → launcherShuffle → 池子再摇一批 B → publishHero(B)
+         * }
+         * ```
+         * A 和 B 都是「本账号池子里随机 8 个」，
+         * 但随机必然不同 → 用户看到图整块换掉一次。
+         *
+         * 上一版只加了「谁先发布谁定稿」，但 launcherShuffle 里
+         * `accountKey != lastShuffleKey` 在切账号时第一次就成立，
+         * 把 `heroPublished` 重置成 false，闸门等于没生效。
+         *
+         * ## 现在
+         * 用 `heroPublishedKey` 判断「当前显示的那批是不是本账号的」：
+         *  · 是 → 说明首屏已经出过图，主路径不再摇，只更新下面货架
+         *  · 否（真换了账号，或还没发布过）→ 允许摇号覆盖
+         *
+         * 下拉刷新（manual=true）维持原口径：不换轮播。
          */
-        if (accountKey != lastShuffleKey) {
-            heroPublished = false
+        if (heroPublished && accountKey == heroPublishedKey) {
+            android.util.Log.i(
+                "ETKN-Hero",
+                "主路径跳过图：首屏已用本账号($accountKey)出过图",
+            )
+            /* 跳过摇号也要同步「上次账号」，否则下一轮同账号会被误判成切账号 */
+            lastShuffleKey = accountKey
+            lastShuffleAt = System.currentTimeMillis()
+            return
         }
 
         /* 下拉刷新且已有轮播 → 直接返回，不摇号、不换图 */
@@ -902,6 +984,8 @@ private fun load(manual: Boolean = false) {
         if (items.isEmpty()) return
         /* 标记「本次启动已经出过轮播」，showCached 不再覆盖（见 heroPublished 注释） */
         heroPublished = true
+        /* 记下这一批属于哪个账号，供 launcherShuffle 判断「是否真的换了账号」 */
+        heroPublishedKey = sessionKey()
         _state.update { current ->
             if (current !is Load.Ready) return@update current
             Load.Ready(current.value.copy(hero = items.take(HERO_SIZE)))
