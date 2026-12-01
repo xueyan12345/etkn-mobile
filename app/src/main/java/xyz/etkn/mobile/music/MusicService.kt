@@ -77,7 +77,10 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 节点 id 是固定字符串，歌曲 id 才是 `item-xxxxx`。
          */
         private const val ROOT_ID = "osm_root"
-        private const val NODE_RECOMMENDED = "osm_recommended"
+        // 2026-12-02（#344）**id 用 Car+ 配置里的关键字**：
+        // 网易云那套 mapOf(MediaHomeTabSlot.RECOMMEND to "recommend")，
+        // 它按这个关键字在 childrenTabs 里找第一格。原来叫 osm_recommended 匹配不上。
+        private const val NODE_RECOMMENDED = "recommend"
         private const val NODE_SONGS = "osm_songs"
         private const val NODE_ARTISTS = "osm_artists"
         private const val NODE_PLAYLISTS = "osm_playlists"
@@ -647,18 +650,22 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         }
 
         when (parentId) {
+            // 2026-12-02（#344）**根节点的 4 个格子按 Car+ 的标题匹配来命名**。
+            //
+            // 反编译 MediaRootV2ImprovedFragment:1390 起：Car+ 拿到 childrenTabs 后，
+            // 用 `MediaRecommendViewModel.E(childrenTabs, titles, idKeyword)` 按「标题列表 +
+            // id 关键字」去匹配四个格子（RECOMMEND / SECOND_COLUMN / MY_MUSIC / RANK）。
+            // 网易云那套配置的 titles 是：["精彩推荐"] / ["我的音乐"] / ["歌单广场"] / 榜单三项。
+            // 我们原来叫「推荐/歌曲/歌手/歌单」，四个全对不上 → 第一格永远空。
             ROOT_ID -> ImmutableList.of(
-                folderNode(NODE_RECOMMENDED, "推荐"),
-                folderNode(NODE_SONGS, "歌曲"),
-                folderNode(NODE_ARTISTS, "歌手"),
-                folderNode(NODE_PLAYLISTS, "歌单"),
+                folderNode(NODE_RECOMMENDED, "精彩推荐"),
+                folderNode(NODE_SONGS, "我的音乐"),
+                folderNode(NODE_ARTISTS, "歌单广场"),
+                folderNode(NODE_PLAYLISTS, "播放历史"),
             )
-            // 2026-12-02（#344）**第一个格子 Car+ 从不下发 onGetChildren**：
-            // 实测点第 1 个图标，car_browse.log 里没有任何 `osm_recommended` 行，
-            // 只有 songs/artists/playlists 三个。反编译里第一格是 `MediaHomeTabSlot.RECOMMEND`
-            // 对应的「为你推荐」区，它是 Car+ 自己渲染的榜单区，不走浏览接口。
-            // 兜底：把 recommend 类 id 都映射到同一条数据，任何叫法都能出内容。
-            NODE_RECOMMENDED, "recommend", "recommended", "RECOMMEND" ->
+            // 2026-12-02（#344）第一格：Car+ 用 id 关键字 `recommend` 或标题「精彩推荐」匹配。
+            // 兜底把几种叫法都认，任何写法都能出内容。
+            NODE_RECOMMENDED, "recommended", "RECOMMEND", "精彩推荐", "推荐" ->
                 page("recommended").also { carLog("推荐($parentId) -> ${it.size} 条") }
             NODE_SONGS -> page("songs").also {
                 carLog("歌曲 -> ${it.size} 条")
