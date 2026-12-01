@@ -813,142 +813,41 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                          * 不碰 seek 逻辑、不碰 saveMemory/stop()、不碰 MediaButton 链路。
                          * 这段加在 seek 守护**之后**，位置已经正确。
                          */
+                        /**
+                         * 2026-12-01（#340）**移除「启动静音轻播 150ms 再暂停」的保活操作**。
+                         *
+                         * 用户原话：
+                         * ```
+                         * 「把网易云版那个，打开APP马上就唤醒音乐播放，然后暂停的
+                         *   那一套操作给我去掉」
+                         * ```
+                         *
+                         * ## 为什么现在可以去掉
+                         *
+                         * 这段是 2026-11-28（#178~#194）为了点亮 ColorOS 媒体卡片加的：
+                         * 顺序是 `静音 → play() → 等 150ms → pause() → 还原音量`。
+                         * 当时因为第三方 App 的会话不被系统媒体栏渲染，只能靠
+                         * 「状态真的到过 PLAYING」骗系统缓存这个会话。
+                         *
+                         * 现在伪装成白名单包名（如 `com.netease.cloudmusic`）之后，
+                         * `prepare()` 完成 + metadata 就位，Car+ / 系统媒体栏
+                         * 就能识别到会话，不再依赖这个 PLAYING 窗口。
+                         *
+                         * ## 保留什么
+                         *
+                         * `wakeForCard` 这个标记**保留并照常置位** —— 别处的
+                         * `wakeStartedAt` / `wakePauseCancelled` 判断和
+                         * `allowWakeAgain()` 的重置逻辑都依赖它，删掉会引发
+                         * 「状态自愈反复触发」的老问题（#186/#188）。
+                         *
+                         * 所以这里只把「轻播 + 暂停」这一段拿掉，其余一行不动。
+                         */
                         if (!wakeForCard) {
                             wakeForCard = true
-                            /**
-                             * 用户口径（2026-11-28，#179）**音量必须还原，不能留下后遗症**。
-                             *
-                             * 用户原话：
-                             * ```
-                             * 「你一定要恢复好那个音量，别到时候播放的时候也没，
-                             *   还有那个视频播放也没有声」
-                             * ```
-                             *
-                             * ## 保护措施（三层）
-                             *
-                             * ```
-                             * ① 进入前先自检：如果发现音量是 0（上一次异常残留），
-                             *    直接纠正成 1f —— 这是「上次事故遗留」的兜底
-                             * ② try/finally：正常路径/异常路径都还原
-                             * ③ 只影响 music player：视频走独立 player，完全不受影响
-                             * ```
-                             *
-                             * `savedVolume` 取的是**播放器自身的音量**（ExoPlayer 内部值），
-                             * 不是系统音量。所以即使真的出问题，最坏也只是「音乐没声音」，
-                             * **系统媒体音量、视频、其他 App 全都不受影响**。
-                             */
-                            if (p.volume <= 0.01f) {
-                                android.util.Log.w(
-                                    "ETKN-Music",
-                                    "唤醒卡片：发现残留静音(vol=${p.volume})，先纠正为 1.0",
-                                )
-                                runCatching { p.volume = 1f }
-                            }
-                            val savedVolume = p.volume
-                            try {
-                                /**
-                                 * 先等播放器进 READY —— 否则 `play()` 只会停在 BUFFERING，
-                                 * 状态永远到不了 PLAYING，卡片照样不出现。
-                                 *
-                                 * 最多等 5 秒；本地缓存命中通常 <300ms。
-                                 * 超时就跳过（不影响用户手动播放）。
-                                 */
-                                var waited = 0L
-                                while (waited < 5_000L && p.playbackState != Player.STATE_READY) {
-                                    kotlinx.coroutines.delay(100L)
-                                    waited += 100L
-                                }
-                                if (p.playbackState != Player.STATE_READY) {
-                                    android.util.Log.w(
-                                        "ETKN-Music",
-                                        "唤醒卡片：等 READY 超时(state=${p.playbackState})，跳过",
-                                    )
-                                    return@runCatching
-                                }
-                                android.util.Log.i(
-                                    "ETKN-Music",
-                                    "唤醒卡片：静音 → 轻播 → 暂停 → 还原（wait=${waited}ms vol=$savedVolume）",
-                                )
-                                val posBefore = p.currentPosition
-                                p.volume = 0f
-                                /**
-                                 * 打上「唤醒窗口」标记：从这一刻起 200ms 内
-                                 * 只有我们有权 pause。见 `wakeStartedAt` 注释（#186）。
-                                 */
-                                wakeStartedAt = System.currentTimeMillis()
-                                wakePauseCancelled = false
-                                p.play()
-                                /**
-                                 * 用户口径（2026-11-28，#189）**窗口必须够长**。
-                                 *
-                                 * ## 决定性证据（ColorOS 系统 UI 自己的日志）
-                                 *
-                                 * ```
-                                 * 16:38:15.409  isPlaying=false   ← 唤醒前
-                                 * 16:38:15.437  isPlaying=true    ← 我 play()
-                                 * 16:38:15.546  isPlaying=false   ← 我 pause()
-                                 * ```
-                                 * **PLAYING 只持续了 137ms** —— 而 `SystemUi--Media` 的
-                                 * `MEDIA_PANEL dispatchMediaDataOnLoaded` 是**异步加载**的：
-                                 * 它要在 PLAYING 期间把数据抓下来才会建卡片。
-                                 *
-                                 * 全量统计（一次 4 万行日志）：
-                                 * ```
-                                 * MEDIA_PANEL 加载时 isPlaying=false 共 46 次
-                                 * MEDIA_PANEL 加载时 isPlaying=true  共  8 次
-                                 * ```
-                                 * 也就是说系统绝大多数时候抓到的都是 `false`（已暂停）。
-                                 * 只有恰好抢在那 137ms 里加载完 → 卡片显示 → **交替出现**。
-                                 *
-                                 * ## 所以：窗口拉到 1200ms
-                                 *
-                                 * 120ms 太短，系统的异步加载抢不到；
-                                 * 1200ms 足够它完成一次 `dispatchMediaDataOnLoaded`。
-                                 * 全程 `volume = 0f`，用户听不到任何声音。
-                                 */
-                                /**
-                                 * 用户口径（#194）**这个静音轻播能看见，要缩短**。
-                                 * 原话：「播放然后暂停的时间能缩短一下吗，我每次都能看见她播放然后暂停」
-                                 *
-                                 * 之前拉到 1200ms 是为了让 ColorOS 的异步加载抓到 PLAYING 状态；
-                                 * 现在卡片改成了「状态自愈」（服务不在就补拉），
-                                 * 不再依赖这个窗口 —— 所以缩回 150ms，
-                                 * 既够系统记下「刚播过」，人耳也基本察觉不到。
-                                 */
-                                kotlinx.coroutines.delay(150L)
-                                /**
-                                 * 暂停前三重判断，防「用户点了播放被我们停掉」（#184）。
-                                 * 规则同 `allowWakeAgain()` 里那段，注释见那里。
-                                 */
-                                val advanced = p.currentPosition - posBefore
-                                val winAge = System.currentTimeMillis() - wakeStartedAt
-                                /**
-                                 * 阈值必须 > 播放窗口（1200ms）+ 容差。
-                                 * 否则这 1.2 秒的静音播放本身就会让位置前进 1200ms，
-                                 * 直接触发 `advanced > 300` → **永远不暂停** → 音乐一直响。
-                                 * 取 2000ms：既容得下自己的 1200ms，又能识别「用户真的在听」。
-                                 */
-                                /** 窗口缩到 150ms 后，阈值同步收到 800ms（容差仍然充足）。 */
-                                val cancelled = wakePauseCancelled || userTouchedPlayback || advanced > 800L
-                                if (cancelled) {
-                                    android.util.Log.i(
-                                        "ETKN-Music",
-                                        "唤醒卡片：用户已接管(取消=$wakePauseCancelled 触及=$userTouchedPlayback 前进=${advanced}ms 窗龄=${winAge}ms)，不暂停",
-                                    )
-                                } else {
-                                    p.pause()
-                                    android.util.Log.i(
-                                        "ETKN-Music",
-                                        "唤醒卡片：已暂停 state=${p.playbackState} pos=${p.currentPosition}ms 窗龄=${winAge}ms",
-                                    )
-                                }
-                            } catch (t: Throwable) {
-                                android.util.Log.w("ETKN-Music", "唤醒卡片失败", t)
-                            } finally {
-                                /** 无论前面发生什么，音量一定还原 —— 这是上次事故的教训。 */
-                                runCatching { p.volume = savedVolume }
-                                android.util.Log.i("ETKN-Music", "唤醒卡片：音量已还原=$savedVolume")
-                            }
+                            android.util.Log.i(
+                                "ETKN-Music",
+                                "启动保活：已停用静音轻播（#340），仅置位 wakeForCard",
+                            )
                         }
                     }
                 }.onFailure {
@@ -1926,49 +1825,21 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     android.util.Log.i("ETKN-Music", "重新唤醒卡片：正在播放，跳过")
                     return@launch
                 }
+                /**
+                 * 2026-12-01（#340）同 `restoreForResumption()` —— 停用静音轻播。
+                 *
+                 * 这里是 `allowWakeAgain()`（MainActivity 回前台 / EtknApp 启动时调用），
+                 * 也就是用户看到的「打开 App 就静音播一下又暂停」的那个。
+                 * 伪装白名单包名后不再需要靠 PLAYING 窗口点亮卡片，整段拿掉。
+                 *
+                 * `wakeForCard` 仍然置位：后面 `wakeStartedAt` / `wakePauseCancelled`
+                 * 的初始化和其它路径的判断都依赖它。
+                 */
                 wakeForCard = true
-                val saved = p.volume
-                val posBefore = p.currentPosition
-                try {
-                    p.volume = 0f
-                    wakeStartedAt = System.currentTimeMillis()
-                    wakePauseCancelled = false
-                    p.play()
-                    /** 窗口拉到 1200ms，理由见 restore 分支里那段（#189）。 */
-                    /** 150ms，理由同 restore 分支（#194：轻播窗口能被用户看见）。 */
-                    kotlinx.coroutines.delay(150L)
-                    /**
-                     * 暂停前做**三重判断**，任何一条成立就不暂停：
-                     *
-                     * ```
-                     * ① userTouchedPlayback —— 用户点了播放/列表/状态栏按钮
-                     * ② 位置比唤醒前前进超过 300ms —— 说明已经播了一会儿
-                     *    （120ms 的唤醒窗口内位置最多前进 ~120ms，
-                     *      超过 300ms 只能是用户点了播放并继续在播）
-                     * ③ 音量已经不是我们设的 0 —— 有别的路径改过播放器状态
-                     * ```
-                     * 三条都不成立才 pause（说明这 120ms 确实是我们的静音轻播）。
-                     */
-                    val advanced = p.currentPosition - posBefore
-                    /** 阈值 2000ms，理由同 restore 分支（要容下自己 1200ms 的静音播放）。 */
-                    val someoneElse = wakePauseCancelled || userTouchedPlayback || advanced > 800L
-                    if (someoneElse) {
-                        android.util.Log.i(
-                            "ETKN-Music",
-                            "重新唤醒卡片：用户已接管(触及=$userTouchedPlayback 前进=${advanced}ms)，不暂停",
-                        )
-                    } else {
-                        p.pause()
-                        android.util.Log.i(
-                            "ETKN-Music",
-                            "重新唤醒卡片：已暂停 pos=${p.currentPosition}ms",
-                        )
-                    }
-                } catch (t: Throwable) {
-                    android.util.Log.w("ETKN-Music", "重新唤醒卡片失败", t)
-                } finally {
-                    runCatching { p.volume = saved }
-                }
+                android.util.Log.i(
+                    "ETKN-Music",
+                    "重新唤醒卡片：已停用静音轻播（#340），仅置位 wakeForCard",
+                )
             }
         }
     }
