@@ -231,6 +231,19 @@
             -->
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <!--
+                    2026-12-01（#344）**升级成 MediaLibraryService**。
+
+                    Car+ 车机点卡片进来是「暂无歌曲」，因为它是用
+                    `MediaBrowserCompat.subscribe(parentId)` 来要列表的
+                    （反编译 com.oplus.ocar 确认，见 UCarMediaBrowserConnection）。
+                    本 App 原先只声明 MediaSessionService，没有浏览能力 → 永远是空列表。
+
+                    MediaLibraryService 是 MediaSessionService 的子类，
+                    播放能力（续播/媒体键/通知）完全继承，只多了「可被浏览」。
+                    官方明确一个 App 只应声明一个媒体服务，所以升级而不是新增。
+                -->
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
                 <!--
                     用户口径（#69）**Service 自己也注册 MEDIA_BUTTON**（照 QQ 音乐）。

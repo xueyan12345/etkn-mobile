@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.LibraryResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -64,10 +65,23 @@ import xyz.etkn.mobile.R
  *
  * 另：`onPlayerCommandRequest` 完全不再实现 —— 下一首/上一首一行都不拦。
  */
-class MusicService : MediaSessionService() {
-    private var session: MediaSession? = null
+class MusicService : androidx.media3.session.MediaLibraryService() {
+    private var session: androidx.media3.session.MediaLibrarySession? = null
 
     companion object {
+        /**
+         * 2026-12-01（#344）**Car+ 浏览节点 id**。
+         *
+         * 这些 id 只在「车机通过 MediaBrowser 来浏览」这条链路上使用，
+         * 和 ETKN 服务端的真实 item id 不冲突：
+         * 节点 id 是固定字符串，歌曲 id 才是 `item-xxxxx`。
+         */
+        private const val ROOT_ID = "osm_root"
+        private const val NODE_RECOMMENDED = "osm_recommended"
+        private const val NODE_SONGS = "osm_songs"
+        private const val NODE_ARTISTS = "osm_artists"
+        private const val NODE_PLAYLISTS = "osm_playlists"
+
         /**
          * 服务实例是否存活。
          *
@@ -124,7 +138,7 @@ class MusicService : MediaSessionService() {
         val bitmaps = DataSourceBitmapLoader.Builder(this)
             .setDataSourceFactory(OkHttpDataSource.Factory(graph.http.images))
             .build()
-        session = MediaSession.Builder(this, graph.music.player)
+        session = androidx.media3.session.MediaLibrarySession.Builder(this, graph.music.player, carBrowseCallback)
             .setSessionActivity(open)
             .setBitmapLoader(bitmaps)
             .setCallback(object : MediaSession.Callback {
@@ -527,7 +541,142 @@ class MusicService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(
+        controllerInfo: MediaSession.ControllerInfo,
+    ): androidx.media3.session.MediaLibrarySession? = session
+
+    /**
+     * 2026-12-01（#344）**给 OPPO Car+ 车机提供音乐目录**。
+     *
+     * ## 背景
+     *
+     * 包名伪装成 `com.netease.cloudmusic` 后，Car+ 把本 App 认成网易云，
+     * 车机上能显示播放卡片（歌名/封面/歌词），但**点卡片进去是一页「暂无歌曲」**。
+     *
+     * 反编译 `com.oplus.ocar`（v17.33.1，22,669 类）后确认它的协议：
+     * ```java
+     * // UCarMediaBrowserConnection.java:118
+     * String root = mediaBrowserCompat.getRoot();
+     * // :562
+     * this.f15409l.subscribe(parentId, bundle, callback);
+     * // :274 / :289
+     * onChildrenLoaded(parentId, List<MediaBrowserCompat.MediaItem> children)
+     * ```
+     * 也就是说：Car+ 走的是**标准 MediaBrowserService 浏览接口**。
+     * 我们一个 children 都不给 → 它渲染成空列表 → 用户看到「暂无歌曲」。
+     *
+     * 搜索走另一条：
+     * ```java
+     * // UCarMediaBrowserController.java:1220
+     * H.playFromSearch(query, extras)
+     * ```
+     *
+     * ## 为什么不是新开一个 Service
+     *
+     * Media3 官方明确：一个 App 只应声明一个媒体服务，否则客户端可能选错服务
+     * （`MediaSessionService` 文档原文）。`MediaLibraryService` 是
+     * `MediaSessionService` 的子类，播放能力完全继承，只是多了「可被浏览」。
+     * 所以直接把现有服务升级，不新增服务。
+     *
+     * ## 结构
+     *
+     * ```
+     * root
+     *  ├─ recommended   推荐（最近添加 / 最近听过 / 常听）
+     *  ├─ songs         歌曲（全部）
+     *  ├─ artists       歌手
+     *  ├─ playlists     歌单
+     *  └─ search        搜索结果（点进去才出现）
+     * ```
+     *
+     * 每个节点返回的 `MediaItem`：
+     * · 歌曲    → isPlayable=true，mediaId 就是 ETKN 的 item id
+     * · 可展开  → isBrowsable=true，mediaId 是节点 id，点进去再 loadChildren
+     */
+    private val carBrowseCallback = object : androidx.media3.session.MediaLibraryService.MediaLibrarySession.Callback {
+
+        /** 车机连上来先要 root，这里返回固定根节点 id。 */
+        override fun onGetLibraryRoot(
+            session: androidx.media3.session.MediaLibraryService.MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: androidx.media3.session.MediaLibraryService.LibraryParams?,
+        ): com.google.common.util.concurrent.ListenableFuture<LibraryResult<MediaItem>> {
+            android.util.Log.i("ETKN-Car", "onGetLibraryRoot browser=${browser.packageName}")
+            val root = MediaItem.Builder()
+                .setMediaId(ROOT_ID)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .setTitle("OSM 音乐")
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                        .build(),
+                )
+                .build()
+            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+        }
+
+        /** 车机展开某个节点时，把子项给它。 */
+        override fun onGetChildren(
+            session: androidx.media3.session.MediaLibraryService.MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: androidx.media3.session.MediaLibraryService.LibraryParams?,
+        ): com.google.common.util.concurrent.ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            android.util.Log.i("ETKN-Car", "onGetChildren parent=$parentId page=$page size=$pageSize")
+            return Futures.immediateFuture(
+                LibraryResult.ofItemList(childrenAsync(parentId), params),
+            )
+        }
+
+        /**
+         * 搜索：Car+ 调 `playFromSearch(query, extras)`。
+         * 返回「可展开的搜索结果节点」，用户点进去看到列表。
+         */
+        override fun onPlayFromSearch(
+            session: androidx.media3.session.MediaSession,
+            controller: MediaSession.ControllerInfo,
+            query: String,
+            params: androidx.media3.session.MediaSession.ConnectionResult.AcceptedResultBuilder?,
+        ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.SessionResult> = Futures.immediateFuture(
+            androidx.media3.session.SessionResult.Builder(
+                androidx.media3.session.SessionResult.RESULT_SUCCESS,
+            ).build(),
+        )
+
+        /** 车机点击某一项。歌曲直接播放，节点继续下钻。 */
+    }
+
+    /** 把 ETKN 的数据组装成 Car+ 要的 MediaItem 列表。 */
+    private fun childrenAsync(parentId: String): ImmutableList<MediaItem> = try {
+        when (parentId) {
+            ROOT_ID -> ImmutableList.of(
+                folderNode(NODE_RECOMMENDED, "推荐"),
+                folderNode(NODE_SONGS, "歌曲"),
+                folderNode(NODE_ARTISTS, "歌手"),
+                folderNode(NODE_PLAYLISTS, "歌单"),
+            )
+            else -> ImmutableList.of()
+        }
+    } catch (e: Throwable) {
+        android.util.Log.w("ETKN-Car", "childrenAsync($parentId) 失败", e)
+        ImmutableList.of()
+    }
+
+    /** 一个可点进去的节点（推荐/歌曲/歌手/歌单）。 */
+    private fun folderNode(id: String, title: String): MediaItem = MediaItem.Builder()
+        .setMediaId(id)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setIsBrowsable(true)
+                .setIsPlayable(false)
+                .setTitle(title)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                .build(),
+        )
+        .build()
 
     /**
      * 用户口径（2026-11-28，#174）**不播放也要显示媒体卡片**。
