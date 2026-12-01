@@ -1116,9 +1116,22 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * 队列内容一样，重建纯属浪费且会打断声音。直接跳过，让当前播放继续。
              */
             val cur = _player
+            /**
+             * 2026-12-01（#343）**必须确认当前 item 是真直链**。
+             *
+             * `onCreate` 预装的 MediaItem 用的是占位 URI
+             * （`etkn-music://track/<id>`），`mediaId` 和 `memory.itemId` 相同、
+             * 状态也可能是 BUFFERING，光看这两个条件会误判成"已在播"，
+             * 于是跳过真正的装载 —— 结果就是一直播不出来 / 播到一半断掉。
+             *
+             * 加一条硬条件：URI 必须是 http/https（`resolve()` 之后的样子）。
+             */
+            val curUri = cur?.currentMediaItem?.localConfiguration?.uri
+            val curIsReal = curUri?.scheme.let { it == "http" || it == "https" }
             val alreadyOnIt = cur != null &&
                 cur.mediaItemCount > 0 &&
                 cur.currentMediaItem?.mediaId == memory.itemId &&
+                curIsReal &&
                 (cur.isPlaying || cur.playbackState == Player.STATE_READY ||
                     cur.playbackState == Player.STATE_BUFFERING)
             if (alreadyOnIt) {

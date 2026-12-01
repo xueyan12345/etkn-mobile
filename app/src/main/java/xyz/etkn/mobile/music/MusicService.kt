@@ -450,11 +450,38 @@ class MusicService : MediaSessionService() {
             if (mem != null && player.mediaItemCount == 0) {
                 val item = graph.music.resumeMediaItem(mem)
                 player.setMediaItem(item)
-                /** 触发一次状态同步，让 Session 立刻把 metadata 推给系统。 */
-                player.prepare()
+                /**
+                 * 2026-12-01（#343）**冷启动点播放"抽一下"的最后一块拼图**。
+                 *
+                 * ## 日志铁证（v1.79.26，平板 OPD2515）
+                 *
+                 * ```
+                 * 37.124  Session 建立后预装 MediaItem：count=1
+                 * 37.125  LoadTask: IllegalStateException: 未登录   ← prepare 触发加载
+                 * 37.129  Playback error: Source error              ← 占位 URL 播不了
+                 * 37.849  （resumeRemembered 被跳过 setMediaItems）
+                 * 37.565  restore: 真直链已装入，prepare
+                 * 38.048  AudioTrack start(12185)                   ← 这才出声
+                 * ```
+                 *
+                 * ## 为什么会抽
+                 *
+                 * `resumeMediaItem()` 给的是**占位 URI** `etkn-music://track/<id>`，
+                 * 真直链要等 `resolve()` 才换。这里提前 `prepare()`，播放器立刻去加载
+                 * 占位 URI → `未登录` → `Source error`。状态栏先看到"准备播放"，
+                 * 紧接着报错退出 → 用户看到闪一下。
+                 *
+                 * ## 修法
+                 *
+                 * **只 `setMediaItem` 不 `prepare`**。metadata（歌名/歌手/时长/封面）
+                 * 在 `setMediaItem` 之后就能推给系统，卡片照样亮、蓝牙照样认得；
+                 * 真正的播放交给 `restoreForResumption()` 用真直链 prepare。
+                 *
+                 * 这样冷启动全程不会再有"占位 URL 加载失败"的错误一闪。
+                 */
                 android.util.Log.i(
                     "ETKN-Music",
-                    "Session 建立后预装 MediaItem（蓝牙唤醒前提）：${mem.name} count=${player.mediaItemCount}",
+                    "Session 建立后预装 MediaItem（只设元数据，不 prepare）：${mem.name} count=${player.mediaItemCount}",
                 )
             }
         }.onFailure { android.util.Log.w("ETKN-Music", "预装 MediaItem 失败", it) }
@@ -881,7 +908,22 @@ class MusicService : MediaSessionService() {
                  * `resumeRemembered()` 一次性装载 + 播。只有已经有内容
                  * （`onCreate` 预装的那首）时才走 `play()` 兜底。
                  */
-                val ready = applicationContext.graph.music.player.mediaItemCount > 0
+                /**
+                 * 2026-12-01（#343）**"就绪"不能只看 mediaItemCount**。
+                 *
+                 * `onCreate` 会预装一首**占位 URI**（`etkn-music://track/<id>`）
+                 * 的 MediaItem，`mediaItemCount` 立刻变成 1，但那个 URI 播不了
+                 * （prepare 报 `未登录` → `Source error`，见 37.125 日志）。
+                 *
+                 * 所以这里必须判断"是不是占位"：只有已解析出真直链（http/https）
+                 * 才算真就绪，才允许直接 `play()`。
+                 */
+                val cur0 = applicationContext.graph.music.player.currentMediaItem
+                val hasRealUri = cur0?.localConfiguration?.uri?.let {
+                    val s = it.scheme.orEmpty()
+                    s == "http" || s == "https"
+                } ?: false
+                val ready = applicationContext.graph.music.player.mediaItemCount > 0 && hasRealUri
                 val mem = withTimeoutOrNull(5_000L) {
                     applicationContext.graph.music.remembered.first { it != null }
                 }
