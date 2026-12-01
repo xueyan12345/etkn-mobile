@@ -158,7 +158,29 @@ fun HeroCarousel(
                     else androidx.compose.ui.geometry.Offset.Zero
                 }
             }),
-            key = { page -> items.getOrNull(page)?.id ?: "hero-placeholder-$page" },
+            /**
+             * **key 用页序号，不用 item.id**（2026-12-01 重做）。
+             *
+             * ## 之前为什么「修了好几版还是闪」
+             *
+             * 原来这里写的是：
+             * ```kotlin
+             * key = { page -> items.getOrNull(page)?.id ?: "hero-placeholder-$page" }
+             * ```
+             * 轮播内容一换，这一页的 id 就从 `item-2987` 变成 `item-1234` ——
+             * Compose 认为「这是另一个元素」，于是**销毁旧页、重建新页**：
+             * 图片要重新下载（ImageLoader 缓存命中也要重新走解码 + 上屏），
+             * 用户看到的就是「图整个换掉、还闪一下」。
+             *
+             * 更糟的是：第 1 页 id 变了 → Pager 的页面状态跟着重置 →
+             * 正在看的那一页被顶回第 1 页，视觉上又跳一次。
+             *
+             * ## 现在
+             * key 只跟「第几页」有关，跟内容无关。
+             * 内容变了只是同一页里的 Composable 重新读参数（Coil 换 URL），
+             * 元素本身不销毁、不重建，图片也能走内存缓存直接上屏。
+             */
+            key = { page -> "hero-page-$page" },
         ) { page ->
             val item = items.getOrNull(page)
             if (item != null) {
