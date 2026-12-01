@@ -2246,6 +2246,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             "ETKN-CarLyric",
             "平台[$tag] 共${keys.size}键 lyricKeys=$lyricKeys " +
                 "LRC长度=${runCatching { md.getString("ucar.media.metadata.LYRICS_WHOLE")?.length }.getOrNull()} " +
+                /** 2026-12-01 #331：标准键是否真的透传到平台层（CarLife 读这层）。 */
+                "标准LYRICS=${runCatching { md.getString(android.media.MediaMetadata.METADATA_KEY_LYRICS)?.length }.getOrNull()} " +
                 "title=${runCatching { md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) }.getOrNull()}",
         )
         // 完整键名列表只打一次，方便核对到底透传了哪些
@@ -2380,6 +2382,44 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             out.putString("ucar.media.metadata.LYRICS_WHOLE", whole)
             out.putString("music.media.extras.LYRIC", whole)
             out.putInt("music.media.extras.LYRIC_IS_ALLOWED", 1)
+            /**
+             * 2026-12-01（#331）**标准键 `android.media.metadata.LYRICS`**。
+             *
+             * ## 为什么前面三套私有键全都不显示
+             *
+             * 用户拆了「箭头音乐」（com.sumsg.musichub，Flutter + audio_service）
+             * 的 APK，抓到它的实际做法 —— 它写的是 **Android 标准键**：
+             * ```java
+             * // com.ryanheise.audioservice.AudioService#createMediaMetadata
+             * // 第 12 个参数是 Map extras，整张表原样塞进 Bundle：
+             * jVar.z("android.media.metadata.LYRICS", ...);
+             * ```
+             * 而它的 Dart 侧字符串表里能看到 `android.media.metadata.LYRICS, payload=`
+             * 的拼串代码，说明每首歌都往这个标准键里写歌词。
+             *
+             * ## 和我们之前写的三套的区别
+             *
+             * ```
+             * ucar.media.metadata.LYRICS_WHOLE   小米 CarWith / vivo Jovi 私有
+             * music.media.extras.LYRIC           OPPO 另一分支私有
+             * lyricInfo (JSON)                   ColorOS 锁屏岛私有
+             * android.media.metadata.LYRICS      ★ Android 标准，官方文档有定义
+             * ```
+             *
+             * 前三套都是厂商自己扩展的，CarLife 车机端是**百度官方 App**，
+             * 它只认 Android 标准字段和自己协议里的字段，不认小米/vivo/OPPO
+             * 的私有键 —— 这就是改了五六版日志都显示「写入成功」、
+             * 车机却始终不显示的真正原因。
+             *
+             * ## 为什么值是整段 LRC 而不是单句
+             *
+             * 标准键的语义是「这首歌的歌词文本」，车机自己按播放进度解析
+             * `[mm:ss.SSS]` 时间轴滚动。我们也已经在 `refreshLyricMetadata`
+             * 里每换一句就重发一次 metadata，所以即使某个车机只取首行、
+             * 或只把它当纯文本显示，也至少能看到当前内容。
+             */
+            out.putString("android.media.metadata.LYRICS", whole)
+
             /**
              * 2026-11-29（#247）**ColorOS 系组件读的是 `extras.lyricInfo`**。
              *
@@ -2573,12 +2613,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * · 没歌词时 artist 保持原歌手（不为空，避免卡片空行）
              * · 私有键仍然保留写入（不影响，万一别的车机读）
              */
-            val lyricLine = text.trim()
             val newMeta = base.buildUpon()
                 .setDisplayTitle(songTitle)
                 .setTitle(songTitle)
-                // 第二行：优先显示当前歌词句，没有歌词就保留歌手
-                .setArtist(lyricLine.ifBlank { base.artist })
+                // 2026-12-01 #331：artist 恢复成歌手本身（上一版 #290 把它换成
+                // 当前歌词句想蹭车机第二行，副作用是歌手消失且不滚动）。
+                // 拆箭头音乐后确认：歌词应该走 android.media.metadata.LYRICS 标准键，
+                // artist 保持原样，CarLife 自己解析 LRC 时间轴。
+                .setArtist(base.artist)
                 .setExtras(lyricExtras(base, text, lineIdx))
                 .build()
             p.replaceMediaItem(idx, old.buildUpon().setMediaMetadata(newMeta).build())
