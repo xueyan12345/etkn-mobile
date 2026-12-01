@@ -66,7 +66,7 @@ import xyz.etkn.mobile.R
  * 另：`onPlayerCommandRequest` 完全不再实现 —— 下一首/上一首一行都不拦。
  */
 class MusicService : androidx.media3.session.MediaLibraryService() {
-    private var session: androidx.media3.session.MediaLibrarySession? = null
+    private var session: androidx.media3.session.MediaLibraryService.MediaLibrarySession? = null
 
     companion object {
         /**
@@ -138,7 +138,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         val bitmaps = DataSourceBitmapLoader.Builder(this)
             .setDataSourceFactory(OkHttpDataSource.Factory(graph.http.images))
             .build()
-        session = androidx.media3.session.MediaLibrarySession.Builder(this, graph.music.player, carBrowseCallback)
+        session = androidx.media3.session.MediaLibraryService.MediaLibrarySession.Builder(this, graph.music.player, carBrowseCallback)
             .setSessionActivity(open)
             .setBitmapLoader(bitmaps)
             .setCallback(object : MediaSession.Callback {
@@ -543,7 +543,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
 
     override fun onGetSession(
         controllerInfo: MediaSession.ControllerInfo,
-    ): androidx.media3.session.MediaLibrarySession? = session
+    ): androidx.media3.session.MediaLibraryService.MediaLibrarySession? = session
 
     /**
      * 2026-12-01（#344）**给 OPPO Car+ 车机提供音乐目录**。
@@ -633,18 +633,8 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
 
         /**
          * 搜索：Car+ 调 `playFromSearch(query, extras)`。
-         * 返回「可展开的搜索结果节点」，用户点进去看到列表。
+         * 搜索：下一版接（本版先验证浏览链路，搜索签名要单独对）。
          */
-        override fun onPlayFromSearch(
-            session: androidx.media3.session.MediaSession,
-            controller: MediaSession.ControllerInfo,
-            query: String,
-            params: androidx.media3.session.MediaSession.ConnectionResult.AcceptedResultBuilder?,
-        ): com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.SessionResult> = Futures.immediateFuture(
-            androidx.media3.session.SessionResult.Builder(
-                androidx.media3.session.SessionResult.RESULT_SUCCESS,
-            ).build(),
-        )
 
         /** 车机点击某一项。歌曲直接播放，节点继续下钻。 */
     }
