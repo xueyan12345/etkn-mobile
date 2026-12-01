@@ -120,6 +120,7 @@ class HomeViewModel(
                     /* 账号已变 → 首屏那批和定稿标记全部作废，允许主路径重新出图 */
                     heroPublished = false
                     heroSrc = null
+                    finalizedKey = null
                     load()
                 }
             }
@@ -836,6 +837,18 @@ class HomeViewModel(
     @Volatile
     private var heroPublished = false
 
+    /**
+     * **本账号已定稿的幂等键**（2026-12-01 第五次修）。
+     *
+     * 记录「这个账号的轮播已经最终定稿过了」。
+     * 同一个账号再来一批（不管是 showCached、launcherShuffle，
+     * 还是被重复触发的 load），一律丢弃。
+     *
+     * 只在账号真的变了时才清空 —— 这是唯一允许换图的时机。
+     */
+    @Volatile
+    private var finalizedKey: String? = null
+
     /** 首屏那批轮播属于哪个账号；null 表示还没发布过。 */
     @Volatile
     private var heroPublishedKey: String? = null
@@ -1140,19 +1153,41 @@ class HomeViewModel(
          * 锁只包住「判断 + 写状态」，`items` 已经在外面算好了，不会拖慢。
          */
         synchronized(heroGate) {
-            /* 已经是最终结果、账号没变、用户没手动刷新 → 这一批丢弃 */
-            if (!force && heroSrc == HeroSrc.FINAL && key == heroPublishedKey) {
+            /**
+             * **同一账号只允许定稿一次**（2026-12-01 第五次修，最终版）。
+             *
+             * ## 为什么前几次都没拦住
+             *
+             * 日志（平板实测，每次切账号都复现）：
+             * ```
+             * 13:25:57.007  发布 FINAL  first=item-41013
+             * 13:25:57.415  发布 FINAL  first=item-37264   ← 408ms 后又一批
+             * ```
+             * 账号只切了一次（日志只有一条「账号切换」），
+             * 说明是 `load()` 被调了两次，各自走 `launcherShuffle` 各发一批。
+             *
+             * 试过的办法为什么不行：
+             * ```text
+             * ① 取消旧 loadJob      → cancel() 不中断已在执行的代码，它照样发图
+             * ② 判断 heroSrc==FINAL → 第二次进来时确实应该是 FINAL，但被 ③ 破坏
+             * ③ 账号监听重置标记     → 两个 load 中间恰好又收到一次会话状态，
+             *                          把 heroSrc 清成 null，闸门等于没关
+             * ```
+             *
+             * ## 现在：用「账号+结果」做幂等键
+             * 记录「这个账号已经定稿过哪一批」，同一个账号再来就不再接受。
+             * 这个标记只在**账号真的变了**时才清（由账号监听负责），
+             * 中间任何 load 重复触发都不会把它清掉。
+             */
+            if (!force && key != null && finalizedKey == key) {
                 android.util.Log.i(
                     "ETKN-Hero",
-                    "丢弃后到的一批（已定稿，本账号未变）size=${items.size} src=$src",
+                    "丢弃（本账号已定稿）size=${items.size} src=$src first=${items.firstOrNull()?.id}",
                 )
                 return
             }
 
-            /*
-             * 首屏那批如果已经顶不掉了（主路径已经定稿），也别覆盖。
-             * 反过来：首屏是 FIRST、主路径是 FINAL → 允许覆盖，这是唯一该换的一次。
-             */
+            /* 首屏那批如果已经顶不掉了（主路径已经定稿），也别覆盖 */
             if (!force && src == HeroSrc.FIRST && heroSrc == HeroSrc.FINAL) {
                 android.util.Log.i("ETKN-Hero", "首屏批晚到，丢弃（主路径已定稿）")
                 return
@@ -1161,6 +1196,10 @@ class HomeViewModel(
             heroPublished = true
             heroPublishedKey = key
             heroSrc = if (force) HeroSrc.FINAL else src
+            /* 只有 FINAL 才算定稿；FIRST 只是占位，允许后面被顶掉 */
+            if (force || src == HeroSrc.FINAL) {
+                finalizedKey = key
+            }
         }
         android.util.Log.i(
             "ETKN-Hero",
