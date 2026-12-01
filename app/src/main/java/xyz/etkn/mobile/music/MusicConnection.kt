@@ -3074,6 +3074,32 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         graph.scope.launch { runCatching { graph.api.report(event, payload, active) } }
     }
 
+    /**
+     * 2026-12-01（#344）**给 Car+ 浏览列表用的条目**。
+     *
+     * 和 `toMediaItem` 的差别只有一个：**不设占位 URI**。
+     * 车机那边只是拿它来显示（歌名/歌手/封面），用户点某一首时
+     * 由 MediaController 下发播放请求，走的是正常的 `play()` 路径去解析真直链。
+     *
+     * 如果这里也塞 `etkn-music://track/<id>`，车机会把它当成可播条目去 prepare，
+     * 又会出现「占位 URL 加载失败」那个抽动。
+     */
+    fun carItem(item: Item, urls: ImageUrls?): MediaItem = MediaItem.Builder()
+        .setMediaId(item.id)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(item.name)
+                .setArtist(item.artistLine.ifEmpty { null })
+                .setAlbumTitle(item.album)
+                .setArtworkUri(urls?.music(item, 512)?.let(Uri::parse))
+                .setDurationMs(item.runtimeMs.takeIf { it > 0 })
+                .setIsPlayable(true)
+                .setIsBrowsable(false)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                .build(),
+        )
+        .build()
+
     private fun toMediaItem(item: Item, urls: ImageUrls?): MediaItem {
         val metadata = MediaMetadata.Builder()
             .setTitle(item.name)

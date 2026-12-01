@@ -586,6 +586,20 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
 
     /** 把 ETKN 的数据组装成 Car+ 要的 MediaItem 列表。 */
     private fun childrenAsync(parentId: String): ImmutableList<MediaItem> = try {
+        val graph = applicationContext.graph
+        val urls = graph.sessions.current?.let(graph::images)
+
+        /** 拉一页音乐列表并转成 Car+ 的条目。块内阻塞调用在 worker 线程上跑。 */
+        fun page(tab: String, limit: Int = 60): ImmutableList<MediaItem> {
+            val p = kotlinx.coroutines.runBlocking {
+                graph.api.musicList("", tab, "", 0, limit)
+            }
+            val songs = (p.items + p.folders).mapNotNull { item ->
+                runCatching { graph.music.carItem(item, urls) }.getOrNull()
+            }
+            return ImmutableList.copyOf(songs)
+        }
+
         when (parentId) {
             ROOT_ID -> ImmutableList.of(
                 folderNode(NODE_RECOMMENDED, "推荐"),
@@ -593,6 +607,10 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 folderNode(NODE_ARTISTS, "歌手"),
                 folderNode(NODE_PLAYLISTS, "歌单"),
             )
+            NODE_RECOMMENDED -> page("recommended")
+            NODE_SONGS -> page("songs")
+            NODE_ARTISTS -> page("artists")
+            NODE_PLAYLISTS -> page("playlists")
             else -> ImmutableList.of()
         }
     } catch (e: Throwable) {
