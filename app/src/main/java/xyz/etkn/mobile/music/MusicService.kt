@@ -591,11 +591,31 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
 
         /** 拉一页音乐列表并转成 Car+ 的条目。块内阻塞调用在 worker 线程上跑。 */
         fun page(tab: String, limit: Int = 60): ImmutableList<MediaItem> {
-            val p = kotlinx.coroutines.runBlocking {
-                graph.api.musicList("", tab, "", 0, limit)
+            // 2026-12-01（#344）**三个 tab 各有各的键，不能都读 Items**：
+            //   songs / artists → Items
+            //   playlists       → Playlists
+            //   recommended     → Latest / Recent / Frequent（推荐页没有 Items）
+            // 实测返回：songs Total=601、artists Total=286、playlists Total=2、recommended 20/12/12。
+            val rows: List<xyz.etkn.mobile.data.model.Item> = kotlinx.coroutines.runBlocking {
+                when (tab) {
+                    "recommended" -> {
+                        // musicList 只解 Items，推荐页要另取三组
+                        graph.api.recommendedMusic(limit).let { (latest, recent, frequent) ->
+                            latest + recent + frequent
+                        }
+                    }
+                    "playlists" -> graph.api.playlistItems("", limit)
+                    else -> {
+                        val p = graph.api.musicList("", tab, "", 0, limit)
+                        android.util.Log.i(
+                            "ETKN-Car",
+                            "拉取 $tab: items=${p.items.size} folders=${p.folders.size} total=${p.total}",
+                        )
+                        p.items + p.folders
+                    }
+                }
             }
-            android.util.Log.i("ETKN-Car", "拉取 $tab: items=${p.items.size} folders=${p.folders.size} total=${p.total}")
-            val songs = (p.items + p.folders).mapNotNull { item ->
+            val songs = rows.mapNotNull { item ->
                 runCatching { graph.music.carItem(item, urls) }.getOrNull()
             }
             return ImmutableList.copyOf(songs)

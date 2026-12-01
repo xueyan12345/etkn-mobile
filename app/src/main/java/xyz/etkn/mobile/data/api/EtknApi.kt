@@ -805,6 +805,45 @@ class EtknApi(
         )
     }
 
+    /**
+     * 2026-12-01（#344）**推荐页三组数据**。
+     *
+     * `/Music?Tab=recommended` 不返回 `Items`，而是三个独立数组：
+     * `Latest`（最新）/ `Recent`（最近播放）/ `Frequent`（常听）。
+     * 实测数量 20 / 12 / 12，`TotalRecordCount=601` 是全库歌曲数，不是推荐数。
+     */
+    suspend fun recommendedMusic(limit: Int = 30): Triple<List<Item>, List<Item>, List<Item>> {
+        val result = get(
+            query(
+                "${u()}/Music",
+                "ParentId" to "", "Tab" to "recommended", "Key" to "",
+                "StartIndex" to 0, "Limit" to limit,
+            ),
+        )
+        return Triple(
+            result.itemList("Latest"),
+            result.itemList("Recent"),
+            result.itemList("Frequent"),
+        )
+    }
+
+    /**
+     * 2026-12-01（#344）**歌单条目**。
+     *
+     * `/Music?Tab=playlists` 的数组键是 `Playlists` 不是 `Items`，且里面是**歌曲**
+     * （`Type=Audio`、`IsFolder=false`），不是歌单对象。要歌单列表本身用 [playlists]。
+     */
+    suspend fun playlistItems(parentId: String, limit: Int = 60): List<Item> {
+        val result = get(
+            query(
+                "${u()}/Music",
+                "ParentId" to parentId, "Tab" to "playlists", "Key" to "",
+                "StartIndex" to 0, "Limit" to limit,
+            ),
+        )
+        return result.itemList("Playlists")
+    }
+
     suspend fun playlists(parentId: String): List<Playlist> {
         val result = get(
             query("${u()}/Music", "ParentId" to parentId, "Tab" to "playlists", "Key" to "", "SortBy" to "Name", "SortOrder" to "Ascending"),
