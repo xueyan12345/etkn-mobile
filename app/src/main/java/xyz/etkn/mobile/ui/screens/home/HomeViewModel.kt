@@ -732,13 +732,21 @@ private fun load(manual: Boolean = false) {
         val context = graph.app
 
         /**
-         * 切账号 / 手动下拉刷新 → 允许重新出图（2026-12-01）。
+         * 只有**切账号**才允许重新出图（2026-12-01 用户口径）。
          *
-         * `heroPublished` 用来压掉「启动时 showCached 与 launcherShuffle 各发一次」，
-         * 但换账号和用户主动刷新必须能换新的一批，这里把它们重新打开。
+         * 用户原话：「我想只再切账号时候触发，下拉刷新不触发能行不」
+         *
+         * 所以下拉刷新（`manual = true`）不再重置 `heroPublished`，
+         * 轮播保持当前这一批不动，只刷新下面的货架。
          */
-        if (manual || accountKey != lastShuffleKey) {
+        if (accountKey != lastShuffleKey) {
             heroPublished = false
+        }
+
+        /* 下拉刷新且已有轮播 → 直接返回，不摇号、不换图 */
+        if (manual && heroPublished) {
+            android.util.Log.i("ETKN-Hero", "下拉刷新：轮播保持不动")
+            return
         }
 
         /**

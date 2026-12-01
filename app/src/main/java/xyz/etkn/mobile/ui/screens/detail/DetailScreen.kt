@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -2898,22 +2899,65 @@ private fun SeasonCard(
                 placeholder = Icons.Rounded.Tv,
                 contentScale = ContentScale.Crop,
             )
-            // 右上角：集数
+            /**
+             * 右上角：**播放统计角标**（2026-12-01 用户口径）。
+             *
+             * 用户原话：「季度的这图也要有播放统计数」
+             *
+             * 跟剧集海报完全一致（见 Cards.kt 的 EpisodesRing）：
+             *  · 白圆底 = 没看的部分
+             *  · 灰扇形 = 已看进度（SeasonCard 走 watchedFraction，
+             *    服务端对 Season 也给 recursiveItemCount + unplayedItemCount）
+             *  · 数字 = **未看集数**
+             *
+             * 原来这里是「黑底 + 总集数」，看不出看到哪儿了。
+             */
             if (count > 0) {
+                val fraction = season.watchedFraction
+                val unplayed = season.userData.unplayedItemCount ?: 0
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
                         .padding(4.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                        .size(24.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        count.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Canvas(Modifier.fillMaxSize()) {
+                        val radius = size.minDimension / 2f
+                        val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                        drawCircle(color = Color.White, radius = radius, center = center)
+                        if (fraction > 0.001f) {
+                            drawArc(
+                                color = Color(0xFFC3CBD9),
+                                startAngle = -90f,
+                                sweepAngle = 360f * fraction,
+                                useCenter = true,
+                                topLeft = androidx.compose.ui.geometry.Offset(0f, 0f),
+                                size = androidx.compose.ui.geometry.Size(size.width, size.height),
+                            )
+                        }
+                    }
+                    /* 数字按位数缩放，保证 3-4 位数也不溢出（与 Cards.kt 同规则） */
+                    val text = unplayed.toString()
+                    val digitSp = when (text.length) {
+                        1 -> 15f
+                        2 -> 12.5f
+                        3 -> 9.5f
+                        else -> 7.5f
+                    }
+                    with(androidx.compose.ui.platform.LocalDensity.current) {
+                        Text(
+                            text,
+                            color = Color(0xFF2B3A55),
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.sp,
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = (digitSp / density).sp,
+                                lineHeight = (digitSp / density).sp,
+                            ),
+                        )
+                    }
                 }
             }
             // 右下角：评分
