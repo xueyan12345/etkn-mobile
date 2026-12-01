@@ -841,6 +841,39 @@ class MusicService : MediaSessionService() {
                         it is xyz.etkn.mobile.data.session.SessionState.SignedIn
                     }
                 }
+                /**
+                 * 用户实测（2026-12-01）**点状态栏播放"抽一下"**。
+                 *
+                 * ## 日志铁证（平板 OPD2515，v1.79.23）
+                 *
+                 * ```
+                 * 14.542  init done: mediaItemCount=-1 queue=0   ← 启动瞬间队列是空的
+                 * 14.545  Receiver: 收到媒体键 126
+                 * 14.566  onStartCommand: 未在播 + key=126 → 开始播放
+                 * 14.588  restore: 开始恢复队列                  ← 26ms 后才装载
+                 * 14.592  restore done: count=12
+                 * 14.714  restore: prepare 开始
+                 * 14.959  onStartCommand: 正在播(10)             ← 这才真的播
+                 * ```
+                 *
+                 * ## 为什么会抽
+                 *
+                 * `resumeRemembered()` → `play()` 内部会
+                 * `setMediaItems(...)` → `prepare()` → `play()`
+                 * （见 `MusicConnection.play` 1463-1465 行）。
+                 *
+                 * `setMediaItems` 会把播放器状态**重置**。而这里在队列还是空
+                 * （`mediaItemCount=-1`）的时候就先 `play()` 了一次 ——
+                 * 空播放器上 play 不出声，却把状态推成 NONE/PAUSED 闪一下；
+                 * 紧接着 `setMediaItems` 又重置一次。用户看到的就是"跳一下"。
+                 *
+                 * ## 修法
+                 *
+                 * 队列没就绪时**不在空播放器上 play()**，直接交给
+                 * `resumeRemembered()` 一次性装载 + 播。只有已经有内容
+                 * （`onCreate` 预装的那首）时才走 `play()` 兜底。
+                 */
+                val ready = applicationContext.graph.music.player.mediaItemCount > 0
                 val mem = withTimeoutOrNull(5_000L) {
                     applicationContext.graph.music.remembered.first { it != null }
                 }
@@ -885,15 +918,44 @@ class MusicService : MediaSessionService() {
                         }
                     }
                 } else {
+                    /**
+                     * 队列没就绪（`mediaItemCount <= 0`）时不要先 `play()` ——
+                     * 空播放器上 play 不出声只会闪状态；`resumeRemembered()`
+                     * 内部 `play()` 会用 `setMediaItems` 一次性装好整个队列再播，
+                     * 只走这一条路就不会"跳一下"。
+                     *
+                     * 队列已经就绪（`onCreate` 预装了那首）时，先 `play()`
+                     * 让它立刻出声，`resumeRemembered()` 随后补全队列也不影响。
+                     */
+                    if (ready) {
+                        runCatching { applicationContext.graph.music.player.play() }
+                    } else {
+                        android.util.Log.i(
+                            "ETKN-Music",
+                            "onStartCommand: 队列未就绪，跳过空 play()，交给 resumeRemembered 一次装好",
+                        )
+                    }
                     applicationContext.graph.music.resumeRemembered()
                 }
-                /** 延迟一拍再读状态，`play()` 之后 isPlaying 不是立刻变 true 的。 */
-                kotlinx.coroutines.delay(600L)
+                /**
+                 * 延迟一拍再读状态，`play()` 之后 isPlaying 不是立刻变 true 的。
+                 *
+                 * 2026-12-01：固定 600ms 在冷启动时**正好撞上**
+                 * `setMediaItems` + `prepare` 的中间态，读出来必然是
+                 * `isPlaying=false state=2`，日志误报「播放失败」——
+                 * 实测 14.959 其实已经在播（state=10）。
+                 * 改成最多等 3 秒，播起来就提前退出。
+                 */
+                var waited = 0L
+                while (waited < 3_000L && !applicationContext.graph.music.player.isPlaying) {
+                    kotlinx.coroutines.delay(100L)
+                    waited += 100L
+                }
                 val nowPlaying = applicationContext.graph.music.player.isPlaying
                 android.util.Log.i(
                     "ETKN-Music",
                     "onStartCommand: 播放触发完成 isPlaying=$nowPlaying " +
-                        "state=${applicationContext.graph.music.player.playbackState}",
+                        "state=${applicationContext.graph.music.player.playbackState} 等了${waited}ms",
                 )
             }
         }
