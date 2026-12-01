@@ -294,9 +294,31 @@ class HomeViewModel(
         }
     }
 
-private fun load(manual: Boolean = false) {
+    /**
+     * **同一时刻只允许一个 load() 在跑**（2026-12-01 第四次修）。
+     *
+     * ## 日志证据（切账号后 3 秒内出了两批 FINAL）
+     * ```
+     * 12:59:57.504  FIRST   first=item-37264
+     * 13:00:00.640  FINAL   first=item-26530   ← load #1
+     * 13:00:00.804  FINAL   first=item-36228   ← load #2（只隔 164ms）
+     * ```
+     * 切账号时同时有两个 `load()`：账号切换监听触发一个、
+     * `init` 那个还在跑（或 itemChanges/serverEvent 又触发了一个）。
+     * 两个各自 `launcherShuffle` → 各摇一批 → 画面被换两次。
+     *
+     * ## 现在
+     * 新 load 进来时，如果上一个还没跑完，**取消上一个**再跑新的。
+     * 取消而不是丢弃，是因为新的一定是「更新的状态」，
+     * 留旧的反而会用过期数据覆盖。
+     */
+    private var loadJob: Job? = null
+
+    private fun load(manual: Boolean = false) {
         if (manual) _refreshing.value = true
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+
             try {
                 val data = withContext(graph.cacheUse(ResponseCache.Mode.Store)) { fetch() }
                     .let { fresh ->
