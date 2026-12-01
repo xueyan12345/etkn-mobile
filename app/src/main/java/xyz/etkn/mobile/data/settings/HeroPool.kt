@@ -51,6 +51,9 @@ object HeroPool {
     private const val KEY_AT = "built_at"
     private const val KEY_COUNT = "pool_count"
 
+    /** 上次重建的本地日期（yyyy-MM-dd）—— 用来实现「每天只拉一次」。 */
+    private const val KEY_BUILT_DAY = "built_day"
+
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** 池子里的一条。 */
@@ -99,6 +102,42 @@ object HeroPool {
         skipTypes: Set<String>,
     ): Int {
         if (accountKey.isNullOrBlank()) return 0
+
+        /**
+         * **每个账号每天只重建一次**（2026-12-01 用户口径）。
+         *
+         * 用户原话：
+         * ```
+         * 「这个池子每天只拉取一次，就是一天之内如果多次切换账号，
+         *   就只拉取第一次切换的那一次，今天内再次切换它就不拉取」
+         * ```
+         *
+         * ## 为什么需要
+         * 首页有两个入口（独立路由 + 底部导航 Tab），各自会 new 一个 HomeViewModel，
+         * 每次切账号都会走到这里。实测一次切账号触发了 4 次 rebuild，
+         * 同一份 1030 条数据被拉 4 遍，拼 4 份 List，浪费内存和 CPU。
+         *
+         * ## 判断方式
+         * 看 `KEY_BUILT_DAY`（"yyyy-MM-dd" 本地日期）是否等于今天：
+         *  · 相等 → 今天已经建过，直接返回现有条数，完全不碰网络
+         *  · 不等 → 允许重建，成功后写入今天的日期
+         *
+         * 用「本地日期」而不是「距上次多少小时」——
+         * 用户说的是「当天内」，跨零点就该重新拉一次。
+         */
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        val p0 = prefs(context, accountKey)
+        if (p0.getString(KEY_BUILT_DAY, null) == today) {
+            val cached = p0.getInt(KEY_COUNT, 0)
+            if (cached > 0) {
+                android.util.Log.i(
+                    "ETKN-Hero",
+                    "池子今天($today)已建过，跳过重建（$cached 条）",
+                )
+                return cached
+            }
+        }
         val collected = ArrayList<Item>(1500)
 
         for (lib in libraries) {
@@ -199,6 +238,12 @@ object HeroPool {
             putString(KEY_SIG, signature)
             putLong(KEY_AT, System.currentTimeMillis())
             putInt(KEY_COUNT, collected.size)
+            /* 记下今天 —— 当天再切账号不会重复拉全库 */
+            putString(
+                KEY_BUILT_DAY,
+                java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(java.util.Date()),
+            )
         }.apply()
         return collected.size
     }
