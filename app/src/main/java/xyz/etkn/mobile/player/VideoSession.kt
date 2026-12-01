@@ -1212,7 +1212,46 @@ class VideoSession(
         pendingDefaults = setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT)
         source = chosen
         discTried = discTried || disc
-        val pickedEngine = engineFor(chosen, disc)
+        /**
+         * **判定只做一次**（2026-12-01 重做）。
+         *
+         * ## 日志证据（用户实测，同一集 80ms 内被判了两次）
+         * ```
+         * 12:18:16.864  playback info after 57 ms
+         * 12:18:16.864  服务器预判 → Mpv（HDR10）      ← engineFor 内部判第 1 次
+         * 12:18:16.873  engine=mpv proxy ...           ← 起了 mpv
+         * 12:18:16.944  服务器预判 → Mpv（HDR10）      ← engineFromServerStreams 又判
+         * 12:18:16.948  engine=ExoPlayer direct url    ← 结果用了 Exo，mpv 白起
+         * 12:18:18.332  ready on ExoPlayer after 1525 ms
+         * ```
+         *
+         * ## 根因
+         * 这里有两处各自调用了 `engineFromServerStreams(chosen)`：
+         * ```
+         * ① engineFor(chosen, disc)              → 内部调一次
+         * ② autoPickDone = engineFromServerStreams(chosen) != null  → 又调一次
+         * ```
+         * 两次结果本该一样，但中间夹着 `ensurePlayer` 引发的一系列状态变化，
+         * 最终出现「先按 MPV 建好播放器，紧接着又按 Exo 重建」。
+         *
+         * ## 现在
+         * 只判一次，结果同时用于「选内核」和「是否已定稿」。
+         */
+        val serverGuess = if (disc) null else engineFromServerStreams(chosen)
+        val pickedEngine = forcedEngine ?: serverGuess ?: settings.engine.let { e ->
+            when (e) {
+                PlayerEngine.Exo -> Engine.Exo
+                PlayerEngine.Mpv -> Engine.Mpv
+                PlayerEngine.Auto -> Engine.Exo
+            }
+        }
+        val rememberedNow = item?.id?.let { EngineMemory.lookup(context, it) }
+        autoPickDone = (forcedEngine != null) || (rememberedNow != null) || (serverGuess != null)
+        android.util.Log.i(
+            TAG,
+            "playSource: 判定=$pickedEngine 已定稿=$autoPickDone " +
+                "(remembered=$rememberedNow server=$serverGuess forced=$forcedEngine)",
+        )
         /**
          * 用户实测（2026-11-28，#214）**起播慢：先选 mpv 再切 Exo，多起了一次**。
          *
@@ -1242,11 +1281,6 @@ class VideoSession(
          * 只有服务器信息确实不足（`engineFromServerStreams` 返回 null）时，
          * 才保留 `autoPickDone = false`，让轨道解析后再判一次。
          */
-        autoPickDone = engineFromServerStreams(chosen) != null
-        android.util.Log.i(
-            TAG,
-            "playSource: 预判引擎=$pickedEngine 已定稿=$autoPickDone",
-        )
         val player = ensurePlayer(pickedEngine)
         started = false
         stopped = false
