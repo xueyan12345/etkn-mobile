@@ -57,7 +57,7 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > /dev/null
-          rustup target add aarch64-linux-android
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           python3 scripts/build_bluray_native.py --ndk "$ANDROID_HOME/ndk/27.2.12479018" --work "$RUNNER_TEMP/bluray" --out app/src/main/jniLibs
 
       - name: Assemble with fake package id
