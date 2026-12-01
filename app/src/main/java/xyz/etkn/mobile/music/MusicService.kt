@@ -653,9 +653,13 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 folderNode(NODE_ARTISTS, "歌手"),
                 folderNode(NODE_PLAYLISTS, "歌单"),
             )
-            NODE_RECOMMENDED -> page("recommended").also {
-                carLog("推荐 -> ${it.size} 条")
-            }
+            // 2026-12-02（#344）**第一个格子 Car+ 从不下发 onGetChildren**：
+            // 实测点第 1 个图标，car_browse.log 里没有任何 `osm_recommended` 行，
+            // 只有 songs/artists/playlists 三个。反编译里第一格是 `MediaHomeTabSlot.RECOMMEND`
+            // 对应的「为你推荐」区，它是 Car+ 自己渲染的榜单区，不走浏览接口。
+            // 兜底：把 recommend 类 id 都映射到同一条数据，任何叫法都能出内容。
+            NODE_RECOMMENDED, "recommend", "recommended", "RECOMMEND" ->
+                page("recommended").also { carLog("推荐($parentId) -> ${it.size} 条") }
             NODE_SONGS -> page("songs").also {
                 carLog("歌曲 -> ${it.size} 条")
             }
