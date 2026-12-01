@@ -53,6 +53,30 @@ class HomeViewModel(
     /** 上一次算出 hero 的账号 key：用于判断切账号后不能沿用旧轮播。 */
     private var lastHeroAccountKey: String? = null
     private var lastLoad = 0L
+
+    /**
+     * **出图互斥锁**（2026-12-01）。
+     *
+     * ## 必须声明在 init 之前
+     * Kotlin 里属性初始化和 `init {}` 按**源码顺序**执行。
+     * 这个字段原本写在文件后半（约 811 行），而 `init { showCached() }` 在 70 行 ——
+     * 结果 `showCached` 里 `synchronized(heroGate)` 拿到的是 **null**：
+     * ```
+     * java.lang.NullPointerException: Null reference used for synchronization (monitor-enter)
+     * ```
+     * v1.79.8 一启动就闪退就是这个原因。
+     *
+     * ## 作用
+     * `showCached()` 和 `launcherShuffle()` 是两条独立协程，
+     * 都会读 `heroPublished` 再决定要不要发图。没有锁时存在这个竞态：
+     * ```
+     * T0  showCached 读到 false → 准备发 A
+     * T1  launcherShuffle 也读到 false → 准备发 B
+     * T2  两个都发了 → 用户看到图被换一次
+     * ```
+     * 加锁后「读 → 判断 → 发布」变成原子动作。
+     */
+    private val heroGate = Any()
     /**
      * **本账号的本地影片池**（2026-12-01）。
      *
@@ -793,22 +817,6 @@ private fun load(manual: Boolean = false) {
     /** 首屏那批轮播属于哪个账号；null 表示还没发布过。 */
     @Volatile
     private var heroPublishedKey: String? = null
-
-    /**
-     * **出图互斥锁**（2026-12-01）。
-     *
-     * `showCached()` 和 `launcherShuffle()` 是两条独立协程，
-     * 都会读 `heroPublished` 然后决定要不要发图。
-     * 没有锁的时候存在这个竞态：
-     * ```
-     * T0  showCached 读到 heroPublished=false → 准备发 A
-     * T1  launcherShuffle 也读到 false        → 准备发 B
-     * T2  两个都发了 → 用户看到图被换一次
-     * ```
-     * 加锁后「读 → 判断 → 发布」变成一个原子动作，
-     * 后进来的那个一定能看到前者已经把 heroPublished 置 true。
-     */
-    private val heroGate = Any()
 
     /**
      * **当前这批图是哪条路发的**（2026-12-01）。
