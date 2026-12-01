@@ -23,6 +23,10 @@ on:
         description: "版本名（留空自动）"
         required: false
         default: ""
+      version_code:
+        description: "versionCode（留空自动按构建号递增；发版不要手动填低值）"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -44,9 +48,17 @@ jobs:
         shell: bash
         run: |
           base=$(sed -n 's/^val baseVersionName = "\(.*\)"/\1/p' app/build.gradle.kts)
-          code=$(sed -n 's/^val baseVersionCode = \([0-9]*\)/\1/p' app/build.gradle.kts)
           name="${{ inputs.version_name }}"
           [ -n "$name" ] || name="${base}-fake"
+          # 2026-12-01：versionCode 原来读死 baseVersionCode（恒 113 → APK 恒 1132），
+          # 导致每次发版 versionCode 都不变：
+          #   · 系统判断「版本相同」→ 覆盖安装直接被跳过（连装都没装上去）
+          #   · 桌面/文件管理的图标缩略图缓存不刷新，一直显示旧图标
+          # 改成和 android.yml 一样的 run_number 递增；手动传 version_code 时优先用它。
+          code="${{ inputs.version_code }}"
+          if [ -z "$code" ]; then
+            code=$(( 1000 + GITHUB_RUN_NUMBER ))
+          fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Building $name (code $code) as ${{ inputs.package_name }}"
