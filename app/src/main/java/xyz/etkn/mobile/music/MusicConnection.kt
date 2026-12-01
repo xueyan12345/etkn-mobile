@@ -2247,7 +2247,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             "平台[$tag] 共${keys.size}键 lyricKeys=$lyricKeys " +
                 "LRC长度=${runCatching { md.getString("ucar.media.metadata.LYRICS_WHOLE")?.length }.getOrNull()} " +
                 /** 2026-12-01 #331：标准键是否真的透传到平台层（CarLife 读这层）。 */
-                "标准LYRICS=${runCatching { md.getString(android.media.MediaMetadata.METADATA_KEY_LYRICS)?.length }.getOrNull()} " +
+                "标准LYRICS=${runCatching { md.getString("android.media.metadata.LYRICS")?.length }.getOrNull()} " +
                 "title=${runCatching { md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) }.getOrNull()}",
         )
         // 完整键名列表只打一次，方便核对到底透传了哪些
