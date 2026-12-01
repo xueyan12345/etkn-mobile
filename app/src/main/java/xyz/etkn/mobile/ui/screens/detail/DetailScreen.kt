@@ -157,6 +157,7 @@ import xyz.etkn.mobile.ui.components.rememberImageAspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.positionInWindow
@@ -2900,25 +2901,32 @@ private fun SeasonCard(
                 contentScale = ContentScale.Crop,
             )
             /**
-             * 右上角：**播放统计角标**（2026-12-01 用户口径）。
+             * 右上角：**跟首页剧集卡完全一样的角标**（2026-12-01 用户口径）。
              *
-             * 用户原话：「季度的这图也要有播放统计数」
+             * 用户原话：
+             * ```
+             * 「看这个的右上角角标的逻辑」「季度的这图也要有播放统计数」
+             * 「第3季不是显示0，第3季直接显示已播放那个对号」
+             * 「就参考首页的那个封面图，角标一样」
+             * ```
              *
-             * 跟剧集海报完全一致（见 Cards.kt 的 EpisodesRing）：
-             *  · 白圆底 = 没看的部分
-             *  · 灰扇形 = 已看进度（SeasonCard 走 watchedFraction，
-             *    服务端对 Season 也给 recursiveItemCount + unplayedItemCount）
-             *  · 数字 = **未看集数**
-             *
-             * 原来这里是「黑底 + 总集数」，看不出看到哪儿了。
+             * 直接照抄 Cards.kt 的 `EpisodesRing`：
+             * ```
+             * · 24dp 圆，白底 = 没看的部分
+             * · 灰扇形（#C3CBD9）= 已看比例，从 12 点顺时针
+             * · 圆内数字 = 未看集数（深蓝 #23306B）
+             * · 全部看完（未看 = 0）→ 白色对号，不显示数字
+             * ```
+             * 字号按位数缩放，并用 fontScale 反算，保证大字体下也不出格。
              */
             if (count > 0) {
-                val fraction = season.watchedFraction
                 val unplayed = season.userData.unplayedItemCount ?: 0
+                val fraction = season.watchedFraction
+                val allWatched = unplayed == 0 && fraction >= 0.999f
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
+                        .padding(6.dp)
                         .size(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2937,25 +2945,42 @@ private fun SeasonCard(
                             )
                         }
                     }
-                    /* 数字按位数缩放，保证 3-4 位数也不溢出（与 Cards.kt 同规则） */
-                    val text = unplayed.toString()
-                    val digitSp = when (text.length) {
-                        1 -> 15f
-                        2 -> 12.5f
-                        3 -> 9.5f
-                        else -> 7.5f
-                    }
-                    with(androidx.compose.ui.platform.LocalDensity.current) {
+                    if (allWatched) {
+                        /* 全看完 → 对号 */
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = "已看完",
+                            modifier = Modifier.size(13.dp),
+                            tint = Color(0xFF23306B),
+                        )
+                    } else {
+                        val text = unplayed.toString()
+                        val digits = text.length
+                        val baseDp = when {
+                            digits <= 1 -> 15f
+                            digits == 2 -> 12.5f
+                            digits == 3 -> 9.5f
+                            else -> 7.5f
+                        }
+                        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                            .coerceAtLeast(0.5f)
+                        val sz = baseDp / fontScale
                         Text(
                             text,
-                            color = Color(0xFF2B3A55),
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.sp,
+                            color = Color(0xFF23306B),
                             maxLines = 1,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = (digitSp / density).sp,
-                                lineHeight = (digitSp / density).sp,
+                            softWrap = false,
+                            textAlign = TextAlign.Center,
+                            style = androidx.compose.ui.text.TextStyle(
+                                fontSize = sz.sp,
+                                lineHeight = sz.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(
+                                    includeFontPadding = false,
+                                ),
                             ),
+                            modifier = Modifier.wrapContentSize(),
                         )
                     }
                 }
