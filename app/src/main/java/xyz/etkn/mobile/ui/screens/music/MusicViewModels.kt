@@ -322,7 +322,7 @@ class MusicListViewModel(
         val name = graph.app.getSharedPreferences("etkn_music_sort", android.content.Context.MODE_PRIVATE)
             .getString(sortPrefKey(), null)
         name?.let { MusicSort.valueOf(it) }
-    }.getOrNull() ?: MusicSort.AddedTime
+    }.getOrNull() ?: MusicSort.FirstLetter
 
     private fun saveSortPref(v: MusicSort) {
         runCatching {
