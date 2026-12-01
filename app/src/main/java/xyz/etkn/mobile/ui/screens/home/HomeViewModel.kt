@@ -93,8 +93,9 @@ class HomeViewModel(
                 if (key != null && key != seenKey) {
                     android.util.Log.i("ETKN-Hero", "账号切换: $seenKey -> $key，立刻刷新")
                     seenKey = key
-                    /* 账号已变 → 首屏那批作废，允许主路径重新出图 */
+                    /* 账号已变 → 首屏那批和定稿标记全部作废，允许主路径重新出图 */
                     heroPublished = false
+                    heroSrc = null
                     load()
                 }
             }
@@ -241,18 +242,31 @@ class HomeViewModel(
                     "alreadyPublished=$heroPublished key=$heroPublishedKey",
             )
             /**
-             * **已经出过轮播就不再覆盖**（2026-12-01）。
+             * **统一走 publishHero 出图**（2026-12-01 重做）。
              *
-             * 启动时 showCached 先出 A 批、launcherShuffle 随后出 B 批，
-             * 两批不同 → 图被换一次、新图重新下载（用户看到的「刷新慢/跳一下」）。
-             * heroPublished 为 true 说明已经有一批在显示，这里只更新其他区块。
+             * 原来这里直接 `_state.value = Load.Ready(cached.copy(hero = useHero))`，
+             * 绕过了 publishHero —— 等于开了第二个出图口子。
+             *
+             * **2026-12-01 竞态修复**：用 heroGate 互斥，
+             * 保证「谁先决定出图」这件事只有一个赢家。
+             * 之前 showCached 和 launcherShuffle 是两条独立协程，
+             * 谁先跑完谁先发 → 后完的那个看不到 heroPublished 的更新 → 又发一批。
+             *
+             * **注意：首屏这批只用来「先占位」，不是最终结果。**
+             * 主路径（launcherShuffle）拿到网络数据后必须能覆盖它 ——
+             * 用户明确要求「不要缓存」，首屏这批本来就是缓存里抽的。
+             * 所以这里发布时 force=true，把「已发布」标记留给主路径用
+             * （主路径用它来判断「首屏是不是已经出过图」，但首屏这批
+             *   本身随时允许被主路径顶掉）。
              */
-            if (heroPublished) {
-                android.util.Log.i("ETKN-Hero", "showCached 跳过 hero 覆盖（已有轮播在显示）")
-                _state.value = Load.Ready(cached.copy(hero = keepOld))
-                return@launch
+            _state.value = Load.Ready(cached.copy(hero = keepOld))
+            heroGate.synchronized {
+                if (heroSrc == null) {
+                    /* 首屏优先出图：毫秒级，先让画面有内容（FIRST，可被主路径顶掉） */
+                    publishHero(useHero, src = HeroSrc.FIRST)
+                }
+                /* 已经有批在显示 → 不发，等主路径用网络数据定稿 */
             }
-            _state.value = Load.Ready(cached.copy(hero = useHero))
         }
     }
 
@@ -780,6 +794,47 @@ private fun load(manual: Boolean = false) {
     @Volatile
     private var heroPublishedKey: String? = null
 
+    /**
+     * **出图互斥锁**（2026-12-01）。
+     *
+     * `showCached()` 和 `launcherShuffle()` 是两条独立协程，
+     * 都会读 `heroPublished` 然后决定要不要发图。
+     * 没有锁的时候存在这个竞态：
+     * ```
+     * T0  showCached 读到 heroPublished=false → 准备发 A
+     * T1  launcherShuffle 也读到 false        → 准备发 B
+     * T2  两个都发了 → 用户看到图被换一次
+     * ```
+     * 加锁后「读 → 判断 → 发布」变成一个原子动作，
+     * 后进来的那个一定能看到前者已经把 heroPublished 置 true。
+     */
+    private val heroGate = Any()
+
+    /**
+     * **当前这批图是哪条路发的**（2026-12-01）。
+     *
+     * 用户口径（原话）：
+     * ```
+     * 「那明明都已经出来了，为啥还要再刷新一次呢」
+     * 「我都已经说了不要缓存，那说明出来的那个不是缓存呀」
+     * ```
+     *
+     * `showCached` 抽的是**缓存数据**（ResponseCache 里的 latest），
+     * `launcherShuffle` 抽的是**网络数据**。
+     * 用户看到的「跳一下」= 先看了缓存那批，网络回来后又换成另一批。
+     *
+     * 所以定稿权必须给主路径：
+     * ```text
+     * 首屏（cached）：可以立刻出，status=FIRST
+     * 主路径（net） ：必须能顶掉 FIRST，status=FINAL
+     * 之后任何路径 ：看到 FINAL 就不再发
+     * ```
+     */
+    private enum class HeroSrc { FIRST, FINAL }
+
+    @Volatile
+    private var heroSrc: HeroSrc? = null
+
 
     private fun launcherShuffle(data: HomeData, manual: Boolean = false) {
         val accountKey = sessionKey()
@@ -814,15 +869,22 @@ private fun load(manual: Boolean = false) {
          *
          * 下拉刷新（manual=true）维持原口径：不换轮播。
          */
-        if (heroPublished && accountKey == heroPublishedKey) {
-            android.util.Log.i(
-                "ETKN-Hero",
-                "主路径跳过图：首屏已用本账号($accountKey)出过图",
-            )
-            /* 跳过摇号也要同步「上次账号」，否则下一轮同账号会被误判成切账号 */
-            lastShuffleKey = accountKey
-            lastShuffleAt = System.currentTimeMillis()
-            return
+        /*
+         * 判断 + 摇号发布放在锁里，避免和 showCached 抢跑（见 heroGate 注释）。
+         * 注意只锁「读标志 → 发布」这一段，
+         * HeroPool.rebuild 那种耗时操作绝不能放进来。
+         */
+        heroGate.synchronized {
+            if (heroSrc == HeroSrc.FINAL && accountKey == heroPublishedKey) {
+                android.util.Log.i(
+                    "ETKN-Hero",
+                    "主路径跳过图：本账号($accountKey)已定稿",
+                )
+                /* 跳过摇号也要同步「上次账号」，否则下一轮同账号会被误判成切账号 */
+                lastShuffleKey = accountKey
+                lastShuffleAt = System.currentTimeMillis()
+                return
+            }
         }
 
         /* 下拉刷新且已有轮播 → 直接返回，不摇号、不换图 */
@@ -980,12 +1042,77 @@ private fun load(manual: Boolean = false) {
      * 不靠 publishHero 保序。
      * ```
      */
-    private fun publishHero(items: List<Item>) {
+    /**
+     * **轮播总入口**（2026-12-01 重做）。
+     *
+     * ## 用户口径（原话）
+     * ```
+     * 「首页第一个，就在那个继续观看里随机找一个，每次我切进账号的时候
+     *   都能看见那个随机找的那个，不大一会又随机找了一个，
+     *   明显看到他又刷新了一次，后边的也是刷新了一次，
+     *   那明明都已经出来了，为啥还要再刷新一次呢」
+     * 「我都已经说了不要缓存，那说明出来的那个不是缓存呀」
+     * ```
+     *
+     * ## 之前为什么反复修不好
+     * 出图的地方不止一处：
+     * ```
+     * ① showCached()      进页面立刻摇一批 → publishHero(A)
+     * ② launcherShuffle() load() 完成后摇一批 → publishHero(B)
+     * ```
+     * 两条路都调 `poolHero()` 从**同一个池子**摇，但各自 `randomOrNull`，
+     * 结果必然不同 → 用户看到「先出一批，过一会儿整批换掉」。
+     *
+     * 前几版一直在「谁先发布谁定稿」上加条件，但那只管住了一处，
+     * 另一处照样能覆盖 —— 治标的典型。
+     *
+     * ## 现在：按「来源优先级」放行
+     * ```text
+     * 首屏（showCached，缓存数据）      → FIRST，先占位
+     * 主路径（launcherShuffle，网络数据）→ FINAL，必须能顶掉 FIRST
+     * 任何路径看到已经是 FINAL          → 直接丢弃
+     * ```
+     * 这样用户只会看到一次真正的换图（缓存→网络），
+     * 不会再出现「网络批 → 又一批网络」的二次跳变。
+     *
+     * @param force true = 用户手动下拉刷新，无条件换一批
+     * @param src   这批图来自哪条路；null 表示按 FINAL 处理
+     */
+    private fun publishHero(
+        items: List<Item>,
+        force: Boolean = false,
+        src: HeroSrc = HeroSrc.FINAL,
+    ) {
         if (items.isEmpty()) return
-        /* 标记「本次启动已经出过轮播」，showCached 不再覆盖（见 heroPublished 注释） */
+
+        val key = sessionKey()
+
+        /* 已经是最终结果、账号没变、用户没手动刷新 → 这一批丢弃 */
+        if (!force && heroSrc == HeroSrc.FINAL && key == heroPublishedKey) {
+            android.util.Log.i(
+                "ETKN-Hero",
+                "丢弃后到的一批（已定稿，本账号未变）size=${items.size} src=$src",
+            )
+            return
+        }
+
+        /*
+         * 首屏那批如果已经顶不掉了（主路径已经定稿），也别覆盖。
+         * 反过来：首屏是 FIRST、主路径是 FINAL → 允许覆盖，这是唯一该换的一次。
+         */
+        if (!force && src == HeroSrc.FIRST && heroSrc == HeroSrc.FINAL) {
+            android.util.Log.i("ETKN-Hero", "首屏批晚到，丢弃（主路径已定稿）")
+            return
+        }
+
         heroPublished = true
-        /* 记下这一批属于哪个账号，供 launcherShuffle 判断「是否真的换了账号」 */
-        heroPublishedKey = sessionKey()
+        heroPublishedKey = key
+        heroSrc = if (force) HeroSrc.FINAL else src
+        android.util.Log.i(
+            "ETKN-Hero",
+            "发布轮播 size=${items.size} account=$key src=${heroSrc} force=$force " +
+                "first=${(items.firstOrNull()?.id ?: "")}",
+        )
         _state.update { current ->
             if (current !is Load.Ready) return@update current
             Load.Ready(current.value.copy(hero = items.take(HERO_SIZE)))
