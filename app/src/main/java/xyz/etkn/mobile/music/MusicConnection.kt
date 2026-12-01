@@ -565,6 +565,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      * 注意：这里**只 prepare 不 play**，不会自己出声，用户点播放才播。
      */
     fun restoreForResumption() {
+        // DIG: 冷启动"抽一下"定位 —— 打出调用栈，确认谁触发了恢复
+        android.util.Log.i("ETKN-Diag", "restoreForResumption ENTER\n" + android.util.Log.getStackTraceString(Throwable()))
         android.util.Log.i(
             "ETKN-Music",
             "restore: remembered=${_remembered.value?.let { "id=${it.itemId} q=${it.queueIds.size} pos=${it.positionMs}" } ?: "NULL"}",
@@ -1040,6 +1042,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      *  · 位置用 `memory.positionMs` 续上
      */
     fun resumeRemembered() {
+        // DIG: 同上，打出调用栈
+        android.util.Log.i("ETKN-Diag", "resumeRemembered ENTER\n" + android.util.Log.getStackTraceString(Throwable()))
         /**
          * 用户主动要求播放 → 标记下来，让「唤醒卡片」那段不要把它暂停掉。
          * 见 `userTouchedPlayback` 的注释（#184 用户实测「播一下就停」）。
@@ -1460,6 +1464,12 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         /** 先立刻用现有数据起播（可能缺字段，但能显示歌名封面）。 */
         val start = index.coerceIn(0, tracks.lastIndex)
         val urls = graph.sessions.current?.let(graph::images)
+        // DIG: 记录这一次 setMediaItems 是谁要的、装了几首
+        android.util.Log.i(
+            "ETKN-Diag",
+            "play() setMediaItems tracks=${tracks.size} start=$start ctx=$contextKey stateBefore=${p.playbackState} isPlayingBefore=${p.isPlaying}\n" +
+                android.util.Log.getStackTraceString(Throwable()),
+        )
         p.setMediaItems(tracks.map { toMediaItem(it, urls) }, start, 0)
         p.prepare()
         p.play()

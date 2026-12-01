@@ -833,6 +833,14 @@ class MusicService : MediaSessionService() {
         }
         lastKeyStartAt = now
         android.util.Log.i("ETKN-Music", "onStartCommand: 未在播 + key=$pressed → 开始播放")
+        // DIG: 记录按下播放时播放器的真实状态
+        runCatching {
+            val dp = applicationContext.graph.music.player
+            android.util.Log.i(
+                "ETKN-Diag",
+                "onStartCommand 开始播放分支 count=${dp.mediaItemCount} state=${dp.playbackState} isPlaying=${dp.isPlaying} idx=${dp.currentMediaItemIndex}",
+            )
+        }
         applicationContext.graph.scope.launch {
             runCatching {
                 /** 冷启动要等两个前提，缺一个都会"起来了但没声音"。 */
