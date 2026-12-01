@@ -53,6 +53,19 @@ class HomeViewModel(
     /** 上一次算出 hero 的账号 key：用于判断切账号后不能沿用旧轮播。 */
     private var lastHeroAccountKey: String? = null
     private var lastLoad = 0L
+    /**
+     * **本账号的本地影片池**（2026-12-01）。
+     *
+     * 首屏和主路径都走这里，保证两批数据完全一致 ——
+     * 之前首屏用 `fallbackHero`（最新入库头 8 部）、主路径用池子随机，
+     * 两者必然不同 → 画面跳一次、图要重新下载。
+     */
+    private fun poolHero(data: HomeData): List<Item>? {
+        val pool = runCatching { HeroPool.read(context, sessionKey()) }
+            .getOrDefault(emptyList())
+        if (pool.isEmpty()) return null
+        return shuffleFromPool(data, pool)
+    }
 
     init {
         showCached()
@@ -144,12 +157,21 @@ class HomeViewModel(
              * 现在：**凑不满 10 个就不出这一帧**，直接等主路径一次 publish 满 10 个。
              * `keepOld` 那段会兜住「上一次已经在显示的 hero」，所以不会出现白闪。
              */
-            val base = fallbackHero(cached)
+            /**
+             * **优先用本地影片池摇**（2026-12-01）。
+             *
+             * 池子已有货时直接 `poolHero`（内部已含「第 1 位继续观看」），
+             * 不再走 `pickResumeFirst` 二次摇号 —— 那样会和主路径出的第一批不同。
+             * 池子为空（首次安装/新账号）才退回 `fallbackHero + pickResumeFirst`。
+             */
+            val pooled = poolHero(cached)
+            val base = pooled ?: fallbackHero(cached)
             /**
              * 每次都用当前时间当 seed —— 保证「每次进来都是新的一批」。
              */
             val seedNow = System.currentTimeMillis()
-            val hero = if (base.isEmpty()) base else pickResumeFirst(cached, base, seedNow)
+            val hero = if (pooled != null || base.isEmpty()) base
+            else pickResumeFirst(cached, base, seedNow)
             val enough = hero.size >= HERO_SIZE
             /**
              * 用户口径（2026-11-26）**绝不让 hero 变空**。
@@ -188,8 +210,21 @@ class HomeViewModel(
             android.util.Log.i(
                 "ETKN-Hero",
                 "showCached: snapshot=${fromSnapshot.size} hero=${hero.size} " +
-                    "enough=$enough keepOld=${keepOld.size} use=${useHero.size}",
+                    "enough=$enough keepOld=${keepOld.size} use=${useHero.size} " +
+                    "alreadyPublished=$heroPublished",
             )
+            /**
+             * **已经出过轮播就不再覆盖**（2026-12-01）。
+             *
+             * 启动时 showCached 先出 A 批、launcherShuffle 随后出 B 批，
+             * 两批不同 → 图被换一次、新图重新下载（用户看到的「刷新慢/跳一下」）。
+             * heroPublished 为 true 说明已经有一批在显示，这里只更新其他区块。
+             */
+            if (heroPublished) {
+                android.util.Log.i("ETKN-Hero", "showCached 跳过 hero 覆盖（已有轮播在显示）")
+                _state.value = Load.Ready(cached.copy(hero = keepOld))
+                return@launch
+            }
             _state.value = Load.Ready(cached.copy(hero = useHero))
         }
     }
@@ -672,9 +707,39 @@ private fun load(manual: Boolean = false) {
     private var lastShuffleAt = 0L
     private var lastShuffleKey: String? = null
 
+    /**
+     * **本次进首页是否已经发布过轮播**（2026-12-01）。
+     *
+     * 修「轮播先显示旧图、再跳成新图、图还得重新下载」：
+     * 启动有两条路各自发布 hero ——
+     * ① showCached()  用 ResponseCache 抽一批（A）
+     * ② launcherShuffle() 用 HeroPool 摇一批（B）
+     *
+     * A 和 B 必然不同 → 用户看到图被换掉一次，
+     * 而且新图的 id 变了 → pager 的 key 变化 → 整页重建 → 图片重新下载 →
+     * 「新标题先出来、图是空白、过一会儿才补上」。
+     *
+     * 现在：**谁先发布谁定稿**。launcherShuffle 发布后置 true，
+     * showCached 发现已发布就不再覆盖（反之亦然）。
+     * 这样启动只出一次图，不跳、也不重复下载。
+     */
+    @Volatile
+    private var heroPublished = false
+
+
     private fun launcherShuffle(data: HomeData, manual: Boolean = false) {
         val accountKey = sessionKey()
         val context = graph.app
+
+        /**
+         * 切账号 / 手动下拉刷新 → 允许重新出图（2026-12-01）。
+         *
+         * `heroPublished` 用来压掉「启动时 showCached 与 launcherShuffle 各发一次」，
+         * 但换账号和用户主动刷新必须能换新的一批，这里把它们重新打开。
+         */
+        if (manual || accountKey != lastShuffleKey) {
+            heroPublished = false
+        }
 
         /**
          * **摇号防抖**（2026-11-30，修「切换账号第一页刷新两次」）。
@@ -827,6 +892,8 @@ private fun load(manual: Boolean = false) {
      */
     private fun publishHero(items: List<Item>) {
         if (items.isEmpty()) return
+        /* 标记「本次启动已经出过轮播」，showCached 不再覆盖（见 heroPublished 注释） */
+        heroPublished = true
         _state.update { current ->
             if (current !is Load.Ready) return@update current
             Load.Ready(current.value.copy(hero = items.take(HERO_SIZE)))
