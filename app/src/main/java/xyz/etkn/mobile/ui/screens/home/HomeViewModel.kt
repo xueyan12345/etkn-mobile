@@ -260,7 +260,7 @@ class HomeViewModel(
              *   本身随时允许被主路径顶掉）。
              */
             _state.value = Load.Ready(cached.copy(hero = keepOld))
-            heroGate.synchronized {
+            synchronized(heroGate) {
                 if (heroSrc == null) {
                     /* 首屏优先出图：毫秒级，先让画面有内容（FIRST，可被主路径顶掉） */
                     publishHero(useHero, src = HeroSrc.FIRST)
@@ -874,7 +874,7 @@ private fun load(manual: Boolean = false) {
          * 注意只锁「读标志 → 发布」这一段，
          * HeroPool.rebuild 那种耗时操作绝不能放进来。
          */
-        heroGate.synchronized {
+        synchronized(heroGate) {
             if (heroSrc == HeroSrc.FINAL && accountKey == heroPublishedKey) {
                 android.util.Log.i(
                     "ETKN-Hero",
