@@ -125,3 +125,52 @@ jobs:
           name: fake-package-apk
           path: ${{ runner.temp }}/out/*-signed.apk
           retention-days: 14
+
+  # 2026-12-01：伪装版已转正（applicationId = com.netease.cloudmusic），
+  # 以后就是主力版本。之前这个工作流只产 artifact、不发布 Release，
+  # 导致 App 内「检查更新」看不到新版本。现在补齐：
+  # 手动触发时按输入的版本名建 tag 并发布 GitHub Release。
+  # 版本号已存在就跳过发布（避免重复跑失败）。
+  release:
+    name: Publish GitHub Release
+    needs: [build]
+    if: ${{ inputs.version_name != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: fake-package-apk
+          path: ${{ runner.temp }}/release
+      - name: Rename assets
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/release"
+          V="${{ inputs.version_name }}"
+          for f in *-signed.apk; do
+            abi=$(echo "$f" | sed -E 's/^app-(.*)-release-unsigned-signed\.apk$/\1/')
+            mv "$f" "ETKN-Mobile-${V}-${abi}.apk"
+          done
+          sha256sum *.apk > SHA256SUMS.txt
+          ls -la
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ inputs.version_name }}
+        shell: bash
+        run: |
+          TAG="v${V}"
+          NOTES="release_notes_${TAG}.md"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$TAG 已存在，改为上传/覆盖资产"
+            gh release upload "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --clobber
+          elif [ -f "$NOTES" ]; then
+            gh release create "$TAG" "$RUNNER_TEMP"/release/* \
+              --repo "$GITHUB_REPOSITORY" --title "ETKN Mobile $TAG" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" "$RUNNER_TEMP"/release/* \
+              --repo "$GITHUB_REPOSITORY" --title "ETKN Mobile $TAG" --generate-notes
+          fi
