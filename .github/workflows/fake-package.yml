@@ -73,18 +73,24 @@ jobs:
             :app:assembleRelease
           ls -la app/build/outputs/apk/release/
 
-      - name: Sign with dedicated debug key
+      - name: Sign with fixed keystore from secrets
         shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.FAKE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.FAKE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FAKE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.FAKE_KEY_PASSWORD }}
         run: |
+          # 2026-12-01：签名材料改为仓库 Secrets 里的固定密钥。
+          # 之前每次构建都用 keytool 现场生成，签名每次都不同，
+          # 导致新包无法覆盖安装旧包（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。
+          # 现在固定一份，跨版本可以连续覆盖升级。
           BT="$ANDROID_HOME/build-tools/35.0.0"
           [ -d "$BT" ] || BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          : "${KEYSTORE_B64:?Missing FAKE_KEYSTORE_BASE64 secret}"
           mkdir -p "$RUNNER_TEMP/sign"
-          # 固定的调试签名材料（只用于这个个人版本，不进正式流水线）
-          keytool -genkeypair -v \
-            -keystore "$RUNNER_TEMP/sign/fake.keystore" \
-            -storepass fakepass -keypass fakepass \
-            -alias fakekey -keyalg RSA -keysize 2048 -validity 10950 \
-            -dname "CN=ETKN Fake Package, O=Personal, C=CN" 2>/dev/null
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sign/fake.keystore"
+          test -s "$RUNNER_TEMP/sign/fake.keystore" || { echo "keystore decode failed" >&2; exit 1; }
           mkdir -p "$RUNNER_TEMP/out"
           shopt -s nullglob
           for apk in app/build/outputs/apk/release/*.apk; do
@@ -93,13 +99,15 @@ jobs:
               "$BT/zipalign" -f 4 "$apk" "$RUNNER_TEMP/out/$base-aligned.apk"
             "$BT/apksigner" sign \
               --ks "$RUNNER_TEMP/sign/fake.keystore" \
-              --ks-pass pass:fakepass --key-pass pass:fakepass --ks-key-alias fakekey \
+              --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEY_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
               --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
               --out "$RUNNER_TEMP/out/$base-signed.apk" \
               "$RUNNER_TEMP/out/$base-aligned.apk"
             "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/out/$base-signed.apk" | head -2
           done
           ls -la "$RUNNER_TEMP/out/"
+          rm -f "$RUNNER_TEMP/sign/fake.keystore"
 
       - name: Verify package id
         shell: bash
