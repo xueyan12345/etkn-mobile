@@ -136,7 +136,7 @@ fun ConnectScreen(onDone: (() -> Unit)? = null, onCancel: (() -> Unit)? = null) 
                 modifier = Modifier.size(76.dp).clip(RoundedCornerShape(19.dp)),
             )
             Spacer(Modifier.height(14.dp))
-            Text("ETKN", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = IosText)
+            Text("OSM", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = IosText)
             Spacer(Modifier.height(4.dp))
             Text(
                 when (val s = step) {

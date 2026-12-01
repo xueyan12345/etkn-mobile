@@ -140,9 +140,9 @@ class ApiClient(
      */
     private fun readable(detail: String): String = when {
         !detail.contains("urlopen error", ignoreCase = true) && !detail.startsWith("[Errno") -> detail
-        detail.contains("refused", ignoreCase = true) -> "ETKN 服务器连不上外部数据源（TMDb 或服务端网络代理拒绝连接）"
-        detail.contains("timed out", ignoreCase = true) -> "ETKN 服务器访问外部数据源超时"
-        else -> "ETKN 服务器访问外部数据源失败"
+        detail.contains("refused", ignoreCase = true) -> "服务器连不上外部数据源（TMDb 或服务端网络代理拒绝连接）"
+        detail.contains("timed out", ignoreCase = true) -> "服务器访问外部数据源超时"
+        else -> "服务器访问外部数据源失败"
     }
 
     companion object {

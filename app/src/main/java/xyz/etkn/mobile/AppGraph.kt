@@ -177,7 +177,7 @@ class AppGraph(val app: Application) {
     }
 
     companion object {
-        const val CLIENT_NAME = "ETKN Mobile"
+        const val CLIENT_NAME = "OSM"
 
         private fun deviceId(context: Context): String {
             val prefs = context.getSharedPreferences("etkn_device", Context.MODE_PRIVATE)

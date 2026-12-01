@@ -364,7 +364,7 @@ object Diagnostics {
 
     /** Device facts that explain playback failures: decoders, HDR, recent abnormal exits. */
     private fun header(context: Context, out: StringBuilder) = with(out) {
-        appendLine("ETKN Mobile ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        appendLine("OSM ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         append("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
         if (Build.VERSION.SDK_INT >= 31) append(" · ${Build.SOC_MODEL}")
         appendLine(" · HDR ${hdr(context)}")

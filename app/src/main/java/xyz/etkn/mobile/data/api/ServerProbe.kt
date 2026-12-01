@@ -26,7 +26,7 @@ class ServerProbe(private val http: OkHttpClient, private val userAgent: String)
         val original = identify(address)
         val connection = runCatching { read("$address/api/system/tv-discovery") }.getOrNull()
             ?: return original
-        if (connection.str("ProductName") != "ETKN") throw ProbeException("请先更新 ETKN 服务端")
+        if (connection.str("ProductName") != "ETKN") throw ProbeException("请先更新服务端")
         val entered = URI(address)
         val advertisedRaw = connection.str("MediaServerAddress")
         val advertised = advertisedRaw.takeIf { it.isNotEmpty() }?.let { runCatching { URI(normalize(it)) }.getOrNull() }
@@ -57,7 +57,7 @@ class ServerProbe(private val http: OkHttpClient, private val userAgent: String)
         } catch (error: Exception) {
             throw ProbeException("无法连接该地址，请检查地址与网络")
         }
-        if (health.str("status") != "ok") throw ProbeException("该地址不是可用的 ETKN")
+        if (health.str("status") != "ok") throw ProbeException("该地址不是可用的媒体服务器")
         val info = read("$address/api/tv/System/Info/Public")
         if (info.str("ProductName") != "ETKN" || info.int("TvApiVersion") != 1) {
             throw ProbeException("请先更新 ETKN 服务端以支持独立接口")
@@ -78,10 +78,10 @@ class ServerProbe(private val http: OkHttpClient, private val userAgent: String)
         fun normalize(input: String): String {
             var value = input.trim()
             if (!value.contains("://")) value = "http://$value"
-            val url = value.toHttpUrlOrNull() ?: throw ProbeException("请输入有效的 ETKN 地址")
+            val url = value.toHttpUrlOrNull() ?: throw ProbeException("请输入有效的服务器地址")
             val uri = URI(value)
             if (uri.userInfo != null || uri.query != null || uri.fragment != null || url.host.isEmpty()) {
-                throw ProbeException("请输入有效的 ETKN 地址")
+                throw ProbeException("请输入有效的服务器地址")
             }
             while (value.endsWith("/")) value = value.dropLast(1)
             return value
