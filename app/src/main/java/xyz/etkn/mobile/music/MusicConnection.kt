@@ -1085,8 +1085,53 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 }
             }
             val startIndex = ids.indexOf(memory.itemId).coerceAtLeast(0)
-            /** 一次性把整个队列装回播放器，再定位到上次的位置。 */
-            play(list, startIndex, memory.sourceId ?: "remembered")
+            /**
+             * 2026-12-01（#342）**冷启动点播放"抽一下"的真根因**。
+             *
+             * ## 实测日志（平板 OPD2515，v1.79.25-diag）
+             *
+             * ```
+             * 44.849  restoreForResumption ENTER      ← 路径A
+             * 44.860  resumeRemembered ENTER          ← 路径B（同时进来）
+             * 45.224  AudioTrack start(12160)         ← A 已经把声音播出来了
+             * 45.273  播放触发完成 isPlaying=true state=3
+             * 45.341  play() setMediaItems tracks=12 start=10 ctx=remembered
+             *         stateBefore=3 isPlayingBefore=true   ← 正在播的时候被重置
+             * 45.342  AudioTrack pause(12160)         ← 轨道被停
+             * 45.377  新建 AudioTrack 12161
+             * 45.413  start(12161)                    ← 重新播
+             * ```
+             *
+             * ## 为什么两条路会同时跑
+             *
+             * `restoreForResumption()`（Service 起来时恢复队列）**只 prepare 不 play**，
+             * 但媒体键 `KEYCODE_MEDIA_PLAY` 经 `onStartCommand` 也调了 `resumeRemembered()`。
+             * 后者要先 `graph.api.item(id)` 拉详情（约 480ms），等它走到 `play()` 时
+             * 前者已经把声音播出来了 —— `play()` 里的 `setMediaItems` 会重置播放器，
+             * 于是轨道 pause → 新建 → 重开，用户听到/看到就是"抽一下"。
+             *
+             * ## 修法
+             *
+             * 真正要播的曲目**已经在播/已就绪**时，不要再 `setMediaItems` 重建整个队列：
+             * 队列内容一样，重建纯属浪费且会打断声音。直接跳过，让当前播放继续。
+             */
+            val cur = _player
+            val alreadyOnIt = cur != null &&
+                cur.mediaItemCount > 0 &&
+                cur.currentMediaItem?.mediaId == memory.itemId &&
+                (cur.isPlaying || cur.playbackState == Player.STATE_READY ||
+                    cur.playbackState == Player.STATE_BUFFERING)
+            if (alreadyOnIt) {
+                android.util.Log.i(
+                    "ETKN-Music",
+                    "resumeRemembered: 当前已在播同一首(${memory.itemId})，" +
+                        "跳过 setMediaItems 重建（state=${cur?.playbackState} isPlaying=${cur?.isPlaying}）",
+                )
+                runCatching { cur?.play() }
+            } else {
+                /** 一次性把整个队列装回播放器，再定位到上次的位置。 */
+                play(list, startIndex, memory.sourceId ?: "remembered")
+            }
 
             /**
              * 用户口径（2026-11-27，#82）**恢复播放必须回到上次断开的位置**。
