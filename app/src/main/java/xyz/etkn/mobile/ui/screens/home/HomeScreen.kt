@@ -66,7 +66,39 @@ import androidx.compose.foundation.layout.asPaddingValues
 @Composable
 fun HomeScreen() {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val vm = graphViewModel { HomeViewModel(it, appContext) }
+    /**
+     * **固定 key，全局只用一个 HomeViewModel**（2026-12-01，轮播重复刷新的真正根因）。
+     *
+     * ## 为什么「修了好几版还是闪」
+     *
+     * `HomeScreen()` 在工程里有两个独立调用点：
+     * ```kotlin
+     * // NavGraph.kt
+     * page<HomeRoute> { HomeScreen() }              // ① 独立路由
+     * TabPage(TopLevel.Home) -> HomeScreen()        // ② 底部导航的首页
+     * ```
+     * 而 `graphViewModel` 不传 key 时，**每个调用点各自创建一个 ViewModel**。
+     *
+     * 于是进程里同时存在两个 HomeViewModel：
+     * ```text
+     * VM-A：init{ showCached(); load() }
+     * VM-B：init{ showCached(); load() }
+     * ```
+     * 两个实例各有独立的 `heroPublished` / `finalizedKey` / `launcherShuffle`：
+     * ```text
+     * A 的闸门拦不住 B 的发布 —— 因为标记根本不在同一个对象里
+     * ```
+     * 这正好解释日志里那些「同账号、相隔 200~400ms、两批 FINAL」：
+     * 不是同一份代码判了两次，是**两份代码各判了一次**。
+     *
+     * ## 现在
+     * 给一个固定 key，`viewModel(key=...)` 会在同一个 ViewModelStoreOwner 下复用，
+     * 两个入口拿到的是同一个实例，闸门才真正生效。
+     *
+     * key 用 `"home"` 常量，切账号不需要换 key ——
+     * 账号变化由内部的会话监听处理，换 key 反而会重建实例、丢掉闸门状态。
+     */
+    val vm = graphViewModel(key = "home") { HomeViewModel(it, appContext) }
     val state by vm.state.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }

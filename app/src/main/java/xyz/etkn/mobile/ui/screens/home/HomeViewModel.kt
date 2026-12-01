@@ -55,28 +55,51 @@ class HomeViewModel(
     private var lastLoad = 0L
 
     /**
-     * **出图互斥锁**（2026-12-01）。
+     * **进程级轮播闸门**（2026-12-01，轮播重复刷新的真正根因）。
      *
-     * ## 必须声明在 init 之前
-     * Kotlin 里属性初始化和 `init {}` 按**源码顺序**执行。
-     * 这个字段原本写在文件后半（约 811 行），而 `init { showCached() }` 在 70 行 ——
-     * 结果 `showCached` 里 `synchronized(heroGate)` 拿到的是 **null**：
-     * ```
-     * java.lang.NullPointerException: Null reference used for synchronization (monitor-enter)
-     * ```
-     * v1.79.8 一启动就闪退就是这个原因。
+     * ## 为什么前面几版全都没用
      *
-     * ## 作用
-     * `showCached()` 和 `launcherShuffle()` 是两条独立协程，
-     * 都会读 `heroPublished` 再决定要不要发图。没有锁时存在这个竞态：
+     * `HomeScreen()` 有两个独立调用点（NavGraph 的 page<HomeRoute> 和 TabPage），
+     * 而 `graphViewModel` 在不同 NavBackStackEntry 下会各自 new 一个 HomeViewModel：
+     * ```text
+     * VM-A: init{ showCached(); load() }    ← 自己的 heroPublished/finalizedKey
+     * VM-B: init{ showCached(); load() }    ← 另一套，互不可见
      * ```
-     * T0  showCached 读到 false → 准备发 A
-     * T1  launcherShuffle 也读到 false → 准备发 B
-     * T2  两个都发了 → 用户看到图被换一次
-     * ```
-     * 加锁后「读 → 判断 → 发布」变成原子动作。
+     * 于是「A 判定已定稿」对 B 完全无效，两边各发一批 → 相隔 200~400ms 的两次换图。
+     * 我把标记放在实例字段里，**天生就拦不住另一个实例**。
+     *
+     * ## 现在
+     * 闸门放到 companion object（进程级共享），所有实例看到的是同一份状态。
+     * 这样不管有几个 HomeViewModel，同一账号只会有一次 FINAL。
      */
-    private val heroGate = Any()
+    companion object {
+        private const val TAG_HERO = "ETKN-Hero"
+
+        /** 已定稿的账号 key；null = 还没定稿过。 */
+        @Volatile
+        private var finalizedKeyGlobal: String? = null
+
+        /** 已发布过的账号 key（FIRST 也算）。 */
+        @Volatile
+        private var publishedKeyGlobal: String? = null
+
+        /** 发布来源：true = 已定稿（FINAL 已发过）。 */
+        @Volatile
+        private var hasFinalGlobal = false
+
+        /** 锁对象本身也要共享。 */
+        private val heroGateGlobal = Any()
+
+        /** 账号变了就全清（由各实例的会话监听调用，幂等）。 */
+        internal fun resetHeroGate() {
+            synchronized(heroGateGlobal) {
+                finalizedKeyGlobal = null
+                publishedKeyGlobal = null
+                hasFinalGlobal = false
+            }
+        }
+    }
+
     /**
      * **本账号的本地影片池**（2026-12-01）。
      *
@@ -117,10 +140,10 @@ class HomeViewModel(
                 if (key != null && key != seenKey) {
                     android.util.Log.i("ETKN-Hero", "账号切换: $seenKey -> $key，立刻刷新")
                     seenKey = key
-                    /* 账号已变 → 首屏那批和定稿标记全部作废，允许主路径重新出图 */
+                    /* 账号已变 → 首屏那批和定稿标记全部作废（全局，所有实例同步） */
                     heroPublished = false
                     heroSrc = null
-                    finalizedKey = null
+                    resetHeroGate()
                     load()
                 }
             }
@@ -285,7 +308,7 @@ class HomeViewModel(
              *   本身随时允许被主路径顶掉）。
              */
             _state.value = Load.Ready(cached.copy(hero = keepOld))
-            synchronized(heroGate) {
+            synchronized(heroGateGlobal) {
                 if (heroSrc == null) {
                     /* 首屏优先出图：毫秒级，先让画面有内容（FIRST，可被主路径顶掉） */
                     publishHero(useHero, src = HeroSrc.FIRST)
@@ -837,18 +860,6 @@ class HomeViewModel(
     @Volatile
     private var heroPublished = false
 
-    /**
-     * **本账号已定稿的幂等键**（2026-12-01 第五次修）。
-     *
-     * 记录「这个账号的轮播已经最终定稿过了」。
-     * 同一个账号再来一批（不管是 showCached、launcherShuffle，
-     * 还是被重复触发的 load），一律丢弃。
-     *
-     * 只在账号真的变了时才清空 —— 这是唯一允许换图的时机。
-     */
-    @Volatile
-    private var finalizedKey: String? = null
-
     /** 首屏那批轮播属于哪个账号；null 表示还没发布过。 */
     @Volatile
     private var heroPublishedKey: String? = null
@@ -917,7 +928,7 @@ class HomeViewModel(
          * 注意只锁「读标志 → 发布」这一段，
          * HeroPool.rebuild 那种耗时操作绝不能放进来。
          */
-        synchronized(heroGate) {
+        synchronized(heroGateGlobal) {
             if (heroSrc == HeroSrc.FINAL && accountKey == heroPublishedKey) {
                 android.util.Log.i(
                     "ETKN-Hero",
@@ -1026,7 +1037,19 @@ class HomeViewModel(
             if (!hadPool && count > 0) {
                 val built = HeroPool.read(context, accountKey)
                 if (built.isNotEmpty()) {
-                    publishHero(shuffleFromPool(data, built))
+                    /**
+                     * **补摇也必须经过闸门**（2026-12-01）。
+                     *
+                     * 这里原来是直接 `publishHero(...)`，
+                     * 而 `publishHero` 里的 finalizedKey 用的是 `sessionKey()`。
+                     * 实践中这个补摇发生在「切账号后池子还没建好」的场景，
+                     * 此时第一批已经由 showCached 发布过（FIRST），
+                     * 补摇这批若不检查就会成为第二批图 → 用户看到又换一次。
+                     *
+                     * `publishHero` 本身已经有闸门，这里再显式传 src=FINAL，
+                     * 保证它和主路径是同一优先级，不会绕过判断。
+                     */
+                    publishHero(shuffleFromPool(data, built), src = HeroSrc.FINAL)
                 }
             }
         }
@@ -1152,40 +1175,27 @@ class HomeViewModel(
          * 整个判断 + 发布放进同一把锁里，后进来的那个一定能看到前者已经定稿。
          * 锁只包住「判断 + 写状态」，`items` 已经在外面算好了，不会拖慢。
          */
-        synchronized(heroGate) {
+        synchronized(heroGateGlobal) {
             /**
-             * **同一账号只允许定稿一次**（2026-12-01 第五次修，最终版）。
+             * **同一账号进程内只允许定稿一次**（2026-12-01 最终版）。
              *
-             * ## 为什么前几次都没拦住
-             *
-             * 日志（平板实测，每次切账号都复现）：
-             * ```
-             * 13:25:57.007  发布 FINAL  first=item-41013
-             * 13:25:57.415  发布 FINAL  first=item-37264   ← 408ms 后又一批
-             * ```
-             * 账号只切了一次（日志只有一条「账号切换」），
-             * 说明是 `load()` 被调了两次，各自走 `launcherShuffle` 各发一批。
-             *
-             * 试过的办法为什么不行：
-             * ```text
-             * ① 取消旧 loadJob      → cancel() 不中断已在执行的代码，它照样发图
-             * ② 判断 heroSrc==FINAL → 第二次进来时确实应该是 FINAL，但被 ③ 破坏
-             * ③ 账号监听重置标记     → 两个 load 中间恰好又收到一次会话状态，
-             *                          把 heroSrc 清成 null，闸门等于没关
-             * ```
-             *
-             * ## 现在：用「账号+结果」做幂等键
-             * 记录「这个账号已经定稿过哪一批」，同一个账号再来就不再接受。
-             * 这个标记只在**账号真的变了**时才清（由账号监听负责），
-             * 中间任何 load 重复触发都不会把它清掉。
+             * 用 companion object 里的全局标记，因为 HomeScreen 有两个入口、
+             * 会各自 new 一个 HomeViewModel，实例字段互相看不见。
              */
-            if (!force && key != null && finalizedKey == key) {
+            if (!force && key != null && finalizedKeyGlobal == key) {
                 android.util.Log.i(
                     "ETKN-Hero",
-                    "丢弃（本账号已定稿）size=${items.size} src=$src first=${items.firstOrNull()?.id}",
+                    "丢弃（本账号已定稿·全局）size=${items.size} src=$src first=${items.firstOrNull()?.id}",
                 )
                 return
             }
+
+            /* 诊断：真正放行时把状态打出来 */
+            android.util.Log.i(
+                "ETKN-Hero",
+                "闸门放行 key=$key globalFinal=$finalizedKeyGlobal src=$src " +
+                    "heroSrc=$heroSrc force=$force first=${items.firstOrNull()?.id}",
+            )
 
             /* 首屏那批如果已经顶不掉了（主路径已经定稿），也别覆盖 */
             if (!force && src == HeroSrc.FIRST && heroSrc == HeroSrc.FINAL) {
@@ -1196,9 +1206,11 @@ class HomeViewModel(
             heroPublished = true
             heroPublishedKey = key
             heroSrc = if (force) HeroSrc.FINAL else src
+            publishedKeyGlobal = key
             /* 只有 FINAL 才算定稿；FIRST 只是占位，允许后面被顶掉 */
             if (force || src == HeroSrc.FINAL) {
-                finalizedKey = key
+                finalizedKeyGlobal = key
+                hasFinalGlobal = true
             }
         }
         android.util.Log.i(
