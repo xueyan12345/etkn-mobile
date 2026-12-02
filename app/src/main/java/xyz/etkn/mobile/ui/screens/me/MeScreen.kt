@@ -113,7 +113,7 @@ fun MeScreen() {
     // Tablets: a readable centred column instead of edge-to-edge rows.
     Box(
         // #232：一级「我的」页背景统一成 iOS 分组灰，和二级设置页同一个底
-        Modifier.fillMaxSize().background(iosSettingsBackground()),
+        Modifier.fillMaxSize().background(IosSettingsBackground),
         contentAlignment = Alignment.TopCenter,
     ) {
     /**
@@ -437,7 +437,7 @@ fun AccountsScreen() {
     /** 长按/点更多时要弹出操作菜单的那个账号。 */
     var menuFor by remember { mutableStateOf<String?>(null) }
 
-    Box(Modifier.fillMaxSize().background(iosSettingsBackground())) {
+    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
         Column(
             Modifier
                 .fillMaxSize()

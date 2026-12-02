@@ -154,7 +154,7 @@ fun SettingsScreen(page: SettingsPage) {
     Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
         Column(
             Modifier.fillMaxSize()
-                .background(iosSettingsBackground())          // #228：iOS 分组灰底
+                .background(IosSettingsBackground)          // #228：iOS 分组灰底
                 .glassSource(haze)
                 .verticalScroll(rememberScrollState())
                 .padding(top = glassBarClearance()),

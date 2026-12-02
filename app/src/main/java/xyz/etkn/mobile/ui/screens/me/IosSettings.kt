@@ -349,7 +349,11 @@ internal fun <T> IosChoiceSheet(
 }
 
 /** 设置页背景色（iOS grouped background）。 */
-@Composable internal fun iosSettingsBackground(): Color = iosBgColor()
+/**
+ * 全 App 通用背景（首页/探索/连接页都在用，**不能改名**）。
+ * 深色主题下由 [IOSGroupBgLight] 换成更暗的值。
+ */
+internal val IosSettingsBackground = Color(0xFFF2F2F7)
 
 /**
  * 「我的」页用的行：彩色方块图标 + 标签 + 可选副标题 + ›。
