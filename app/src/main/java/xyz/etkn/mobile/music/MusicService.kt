@@ -567,9 +567,38 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                      * 队列既然是**我们补的整页**，起点就只有 0 有意义 —— 屏幕上第一首。
                      * 想从某首开始播，Car+ 走的是单曲播放路径（fixed.size == 1 且扩展失败）。
                      */
-                    val realStart = if (expanded) 0 else {
+                    /**
+                     * 2026-12-02（#344）**区分「播放全部」和「点某一首」**。
+                     *
+                     * ## 用户实测
+                     * 「点击想播放的音乐也是跟播放全部按钮一样，从第一个播放。
+                     *   相当于所有的播放按钮都变成了全部播放按钮」
+                     *
+                     * 上一版把起点一律设 0，把单曲播放也弄坏了。
+                     *
+                     * ## 判定依据
+                     * Car+ 点「播放全部」时传过来的 mediaId 是**列表第一首**；
+                     * 点某一首时传过来的是那首本身。所以：
+                     * ```
+                     * clickedId == ordered[0]  → 播放全部 → start = 0
+                     * 否则                      → 单曲播放 → start = 那首的下标
+                     * ```
+                     * 注意必须先**按缓存顺序**判断，不能用 Car+ 给的 startIndex
+                     * （它对两种情况都给 UNSET）。
+                     */
+                    val clickedId = fixed.first().mediaId
+                    val firstServerId = ordered.firstOrNull()?.mediaId
+                    val realStart = if (expanded) {
+                        if (clickedId == firstServerId) {
+                            0
+                        } else {
+                            val idx = ordered.indexOfFirst { it.mediaId == clickedId }
+                            if (idx < 0) 0 else idx
+                        }
+                    } else {
                         if (startIndex == androidx.media3.common.C.INDEX_UNSET) 0 else startIndex
                     }
+                    carLog("播放全部/单曲 判定：clicked=$clickedId 首位=$firstServerId start=$realStart")
                     carLog("播放全部：起点 idx=$realStart/${ordered.size}")
                     carLog("onSetMediaItems ${ordered.size} 条，补 URI 后 ${ordered.count { it.localConfiguration != null }} 条可播")
                     /**
