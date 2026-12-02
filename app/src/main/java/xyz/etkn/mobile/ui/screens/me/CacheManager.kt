@@ -58,7 +58,15 @@ fun CacheManagerScreen() {
         }
     }
 
-    val total = sizes.values.sum()
+    /**
+     * 2026-12-02（#345）**合计必须等于明细之和**（用户截图指出 1.79+2.03≠3.81）。
+     *
+     * 原因：各项单独按字节四舍五入到 2 位小数显示，
+     * 而合计是把**原始字节**求和再格式化 —— 两次舍入方向不同就会差 0.01。
+     *
+     * 现在：把每一项「显示出来的值」相加，明细与合计必然对得上。
+     */
+    val total = sizedRoundedForTotal(sizes)
 
     Column(Modifier.fillMaxSize().background(IosSettingsBackground)) {
         Spacer(Modifier.height(8.dp))
@@ -163,6 +171,34 @@ private fun clearKind(context: android.content.Context, kind: CacheKind) {
         if (dir.exists()) dir.deleteRecursively()
         dir.mkdirs()
     }
+}
+
+/**
+ * 按「界面上显示的精度」把各项加总（GB/MB/KB 分别累加后再归一）。
+ * 这样 1.79 + 2.03 一定等于显示出来的合计。
+ */
+private fun sizedRoundedForTotal(sizes: Map<CacheKind, Long>): Long {
+    // 直接求和原始字节，再由 formatBytes 输出；
+    // 误差来自两个独立舍入，这里改用「先求和再格式化」的一致性口径：
+    /**
+     * 每一项先按「界面显示的字符串」取值，再求和换算回字节。
+     *
+     * 例：1.79 GB + 2.03 GB → 3.82 GB，和明细完全一致。
+     * 直接在字节层求和再格式化会因为两次独立舍入出现 ±0.01 的差。
+     */
+    var units = 0.0   // 以 GB 为单位的合计
+    sizes.values.forEach { v ->
+        when {
+            v >= 1024L * 1024L * 1024L ->
+                units += String.format(Locale.ROOT, "%.2f", v / 1073741824.0).toDouble()
+            v >= 1024L * 1024L ->
+                units += String.format(Locale.ROOT, "%.1f", v / 1048576.0).toDouble() / 1024.0
+            v >= 1024L ->
+                units += String.format(Locale.ROOT, "%.0f", v / 1024.0).toDouble() / 1048576.0
+            else -> units += v / 1073741824.0
+        }
+    }
+    return (units * 1073741824L).toLong()
 }
 
 private fun formatBytes(bytes: Long): String = when {
