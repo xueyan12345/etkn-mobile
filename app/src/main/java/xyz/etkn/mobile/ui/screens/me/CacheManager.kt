@@ -166,12 +166,24 @@ fun CacheManagerScreen() {
 private enum class CacheKind(val label: String) {
     Video("视频缓存"),
     Music("音乐缓存"),
+    Artwork("图片缓存"),
     ApiCache("数据缓存"),
 }
 
 private fun dirOf(context: android.content.Context, kind: CacheKind): File? = when (kind) {
     CacheKind.Video -> File(context.filesDir, "videocache")
     CacheKind.Music -> File(context.filesDir, "musiccache")
+    /**
+     * 2026-12-02（#345）**图片缓存的真实目录是 `cacheDir/artwork`**。
+     *
+     * 之前我按参考截图猜成 `image_cache`，所以永远 0 B。
+     * 实际在 `EtknApp.newImageLoader()` 里配的：
+     * ```
+     * DiskCache.Builder().directory(cacheDir.resolve("artwork")).maxSizeBytes(384MB)
+     * ```
+     * Coil 的磁盘缓存 —— 删这个目录等于清空所有已下载的封面/海报。
+     */
+    CacheKind.Artwork -> File(context.cacheDir, "artwork")
     CacheKind.ApiCache -> File(context.cacheDir, "api")
 }
 
