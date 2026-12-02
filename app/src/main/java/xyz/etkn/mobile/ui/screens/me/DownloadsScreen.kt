@@ -111,6 +111,8 @@ fun DownloadsScreen() {
         }
     }
 
+    /** 下载列表用：外层作用域就能拿到，供分组卡片和单集行共用。 */
+    val urls = images()
     val groups = remember(entries, localProgress) { groupBySeries(entries, localProgress) }
     val opened = openedKey?.let { k -> groups.firstOrNull { it.key == k } }
 
@@ -124,6 +126,7 @@ fun DownloadsScreen() {
                 items(opened.entries.sortedBy { it.offlineItem().indexNumber ?: 0 }, key = { it.downloadId }) { entry ->
                     EpisodeDownloadRow(
                         entry = entry,
+                        urls = urls,
                         downloadProgress = progress[entry.downloadId],
                         local = localProgress[entry.itemId],
                         onPlay = { PlayerLauncher.playDownload(context, entry) },
@@ -247,15 +250,34 @@ private fun SeriesCard(group: DownloadGroup, onClick: () -> Unit) {
      * ```
      * tag 传空串 —— 服务端不校验 tag，只看 id 有没有图。
      */
+    /**
+     * 2026-12-02（#345）**下载列表封面必须是「剧集竖屏主图」，不是单集缩略图**。
+     *
+     * 用户原话：
+     * ```
+     * 「这个封面应该显示巨的竖屏主图，不应该显示集图」
+     * ```
+     *
+     * 原来第 ① 条 `urls.poster(first)` 取的是**第一集**自己的 Primary
+     * （分集的 Primary 是横屏剧照/缩略图），所以列表里显示的是集图。
+     *
+     * 现在顺序反过来：
+     * ```
+     * ① 剧集 SeriesId 的 Primary   ← 竖屏海报，这才是想要的
+     * ② 剧集 SeriesId 的 Thumb
+     * ③ 条目自己的 Primary/Thumb   ← 兜底（电影没有 seriesId 时）
+     * ④ Backdrop
+     * ```
+     */
     val candidates = buildList {
+        first.seriesId?.let { sid ->
+            runCatching { urls.image(sid, "Primary", 400, "") }.getOrNull()?.let(::add)
+            runCatching { urls.image(sid, "Thumb", 400, "") }.getOrNull()?.let(::add)
+        }
         urls.poster(first, 200)?.let(::add)
         rawItem?.let { runCatching { urls.poster(it, 200) }?.getOrNull() }?.let(::add)
         runCatching { urls.image(first.id, "Primary", 200, "") }.getOrNull()?.let(::add)
         runCatching { urls.image(first.id, "Thumb", 200, "") }.getOrNull()?.let(::add)
-        first.seriesId?.let { sid ->
-            runCatching { urls.image(sid, "Primary", 200, "") }.getOrNull()?.let(::add)
-            runCatching { urls.image(sid, "Thumb", 200, "") }.getOrNull()?.let(::add)
-        }
         rawItem?.let { runCatching { urls.backdrop(it, 400) }?.getOrNull() }?.let(::add)
     }
     val url = candidates.firstOrNull()
@@ -340,6 +362,7 @@ private fun SeriesCard(group: DownloadGroup, onClick: () -> Unit) {
 @Composable
 private fun EpisodeDownloadRow(
     entry: DownloadEntry,
+    urls: xyz.etkn.mobile.data.api.ImageUrls,
     downloadProgress: DownloadProgress?,
     local: LocalProgress.Entry?,
     onPlay: () -> Unit,
@@ -356,6 +379,22 @@ private fun EpisodeDownloadRow(
         ?: entry.subtitle.takeIf { it.isNotBlank() }
         ?: entry.title
     val label = item.episodeLabel
+    /**
+     * 2026-12-02（#345）**单集行要显示这一集自己的图（集图）**。
+     *
+     * 用户原话：「点进去实际下载的集上应该显示集图」
+     *
+     * 这里和外面的分组封面相反：**取这一集自己的 Primary/Thumb**，
+     * 不 fallback 到剧集海报（那会和列表页重复，看不出是哪一集）。
+     */
+    val episodeArt = remember(entry.itemId) {
+        val raw = runCatching { xyz.etkn.mobile.data.model.Item.from(entry.item) }.getOrNull()
+        buildList {
+            runCatching { urls.image(item.id, "Primary", 200, "") }.getOrNull()?.let(::add)
+            runCatching { urls.image(item.id, "Thumb", 200, "") }.getOrNull()?.let(::add)
+            raw?.let { r -> runCatching { urls.poster(r, 200) }.getOrNull()?.let(::add) }
+        }.firstOrNull()
+    }
 
     Row(
         Modifier
@@ -364,14 +403,24 @@ private fun EpisodeDownloadRow(
             .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        /** 左侧播放态图标：可播=蓝，未完成=浅灰 */
-        Icon(
-            Icons.Rounded.PlayCircle,
-            null,
-            Modifier.size(26.dp),
-            tint = if (done) Color(0xFF007AFF) else Color(0xFFC7C7CC),
-        )
-        Spacer(Modifier.width(10.dp))
+        /** 集图（横屏小图） */
+        if (episodeArt != null) {
+            Artwork(
+                episodeArt,
+                Modifier.size(width = 68.dp, height = 40.dp).clip(RoundedCornerShape(6.dp)),
+                episodeTitle,
+            )
+            Spacer(Modifier.width(10.dp))
+        } else {
+            /** 没图时退回播放态图标：可播=蓝，未完成=浅灰 */
+            Icon(
+                Icons.Rounded.PlayCircle,
+                null,
+                Modifier.size(26.dp),
+                tint = if (done) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+            )
+            Spacer(Modifier.width(10.dp))
+        }
         Column(Modifier.weight(1f)) {
             /**
              * 第一行：集号（小、灰）+ 剧集名（主、黑）

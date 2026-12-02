@@ -2393,6 +2393,22 @@ private fun DetailTopActions(
  * 列出该剧全部集，勾选后逐个入队下载。
  */
 @Composable
+/** 2026-12-02（#345）：下载选集弹窗里的季筛选胶囊。 */
+@Composable
+private fun SeasonChip(label: String, active: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        fontSize = 14.sp,
+        color = if (active) Color.White else Color(0xFF000000),
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (active) Color(0xFF007AFF) else Color(0xFFF2F2F7))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    )
+}
+
 private fun DownloadPicker(series: Item, onDismiss: () -> Unit) {
     val graph = LocalContext.current.graph
     val menu = LocalItemMenu.current
@@ -2402,13 +2418,38 @@ private fun DownloadPicker(series: Item, onDismiss: () -> Unit) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var loading by remember { mutableStateOf(true) }
     var working by remember { mutableStateOf(false) }
+    /** 2026-12-02（#345）**按季筛选**（蜡笔小新两千多集，不分季没法找）。 */
+    var seasons by remember { mutableStateOf<List<xyz.etkn.mobile.data.model.Item>>(emptyList()) }
+    var chosenSeason by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(series.id) {
-        val seasons = runCatching { graph.api.seasons(series.id) }.getOrDefault(emptyList())
+        val loadedSeasons = runCatching { graph.api.seasons(series.id) }.getOrDefault(emptyList())
+        seasons = loadedSeasons
         val all = ArrayList<Item>()
-        for (season in seasons) {
-            val page = runCatching { graph.api.episodePage(series.id, season.id, limit = 500) }.getOrNull()
-            if (page != null) all += page.items
+        /**
+         * 2026-12-02（#345）**分集必须翻页拉全，单页最多 80 条**。
+         *
+         * ## 用户实测
+         * 「蜡笔小新第一季四百多集，但是只显示到80」
+         *
+         * 根因：服务端 `EpisodePage` 单页硬上限 **80**（`Limit=500` 也只返 80），
+         * 原来每个季只请求一次 → 第 81 集往后全丢。
+         *
+         * 现在按 `nextStartIndex` 循环翻页，直到拿不满一页或达到 total 为止。
+         */
+        for (season in loadedSeasons) {
+            var start = 0
+            while (true) {
+                val page = runCatching {
+                    graph.api.episodePage(series.id, season.id, start = start, limit = 80)
+                }.getOrNull() ?: break
+                if (page.items.isEmpty()) break
+                all += page.items
+                val next = page.nextStartIndex
+                if (next <= start || page.items.size < 80) break
+                start = next
+                if (all.size > 20000) break   // 防御：异常数据不至于死循环
+            }
         }
         episodes = all
         loading = false
@@ -2448,26 +2489,49 @@ private fun DownloadPicker(series: Item, onDismiss: () -> Unit) {
         onDismiss = onDismiss,
     ) {
         if (!loading) {
+            /**
+             * 2026-12-02（#345）**季选择条**。
+             *
+             * 用户原话：「需要加一下季度的选项，要不那这个蜡笔小新来说，
+             * 两千多集，不按照季定位咋找啊」
+             */
+            if (seasons.size > 1) {
+                androidx.compose.foundation.lazy.LazyRow(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        SeasonChip("全部", chosenSeason == null) { chosenSeason = null }
+                    }
+                    items(seasons.size) { i ->
+                        val sd = seasons[i]
+                        SeasonChip(sd.name, chosenSeason == sd.id) { chosenSeason = sd.id }
+                    }
+                }
+            }
+            /** 当前筛选后的可见分集 */
+            val visible = if (chosenSeason == null) episodes
+            else episodes.filter { it.seasonId == chosenSeason }
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (selected.size == episodes.size) "取消全选" else "全选",
+                    if (selected.size == visible.size && visible.isNotEmpty()) "取消全选" else "全选",
                     fontSize = 15.sp,
                     color = Color(0xFF007AFF),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable {
-                            selected = if (selected.size == episodes.size) emptySet()
-                            else episodes.map { it.id }.toSet()
+                            selected = if (selected.size == visible.size) emptySet()
+                            else visible.map { it.id }.toSet()
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
             androidx.compose.foundation.lazy.LazyColumn(Modifier.height(300.dp)) {
-                items(episodes.size) { index ->
-                    val ep = episodes[index]
+                items(visible.size) { index ->
+                    val ep = visible[index]
                     val on = ep.id in selected
                     Row(
                         Modifier.fillMaxWidth()

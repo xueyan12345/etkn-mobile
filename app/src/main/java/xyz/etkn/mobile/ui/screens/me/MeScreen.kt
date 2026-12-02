@@ -273,6 +273,10 @@ fun MeScreen() {
                  *   · 播放器日志    → 播放页最后一张卡（见 SettingsScreens.kt Playback 分支）
                  *   · 弹幕          → 保持独立入口，位置不变
                  */
+                    /** 2026-12-02（#345）缓存管理（占位，内容后续做） */
+                    Entry(Icons.Rounded.Folder, "缓存管理") {
+                        nav.to(SettingsRoute(SettingsPage.CacheManager.name))
+                    }
                     Entry(Icons.Rounded.Info, "关于软件") {
                         nav.to(SettingsRoute(SettingsPage.Update.name))
                     }

@@ -643,6 +643,24 @@ class VideoSession(
             val current = source
             val position = player?.currentPosition ?: 0L
             // 用户口径（2026-11-27）：ISO 支持已移除，不再有「当成盘再试一次」的分支。
+            /**
+             * 2026-12-02（#345）**播放失败必须留证据**。
+             *
+             * 用户实测：Exo 偶发死锁（`QC2V4l2Decoder: Allocating output buffer timedout`），
+             * 有时会自动切到 mpv、有时两个内核都失败，但 logcat 缓冲区一冲就没，
+             * 事后完全查不到当时发生了什么。
+             *
+             * 这里把「哪个内核 / 什么错误码 / 卡在几分几秒 / 有无缓存」写进 logcat，
+             * 用户导出日志（设置 → 关于 → 导出日志）后可以直接定位。
+             */
+            Log.e(
+                TAG,
+                "PLAYBACK_ERROR engine=${engine?.label} code=${error.errorCodeName} " +
+                    "pos=${position / 1000}s dur=${(player?.duration ?: 0L) / 1000}s " +
+                    "cached=${xyz.etkn.mobile.player.cache.VideoCache.usedBytes() / 1048576}MB " +
+                    "item=${currentItem.id}",
+                error,
+            )
             Log.e(TAG, "playback error on ${engine?.label} ${error.errorCodeName}", error)
             if (engine == Engine.Exo && recoverAudio(error)) return
             // One core gave up: the other plays the same source from the same place.
@@ -671,6 +689,11 @@ class VideoSession(
             if (current != null && failed != null && failed != target && !discTried && autoSwitchAllowed) {
                 val other = if (failed == Engine.Exo) Engine.Mpv else Engine.Exo
                 forcedEngine = other
+                Log.i(
+                    TAG,
+                    "ENGINE_SWITCH ${failed.label} -> ${other.label} " +
+                        "code=${error.errorCodeName} resumeAt=${position / 1000}s",
+                )
                 showNotice("已切换到 ${other.label} 内核")
                 // After this callback returns: the failing core is released by the switch.
                 main.post { if (!released && source === current) playSource(current, position) }

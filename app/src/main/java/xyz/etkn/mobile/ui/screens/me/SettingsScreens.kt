@@ -123,6 +123,15 @@ enum class SettingsPage(val title: String) {
      * 枚举项名称保持 `Update` 不变 —— 路由/持久化/深链可能引用这个 name，
      * 改名会影响已有调用方；只把显示标题改成「关于」。
      */
+    /**
+     * 2026-12-02（#345）**缓存管理**（用户要求放在「关于软件」上方）。
+     *
+     * 用户原话：「在我的关于软件得上方加一个菜单名叫缓存管理，
+     * 具体里面的内容先不做，后续再做，你先把位置做出来」
+     *
+     * 现在只做入口占位，点进去是一张空状态卡。
+     */
+    CacheManager("缓存管理"),
     Update("关于软件"),
 }
 
@@ -389,6 +398,24 @@ fun SettingsScreen(page: SettingsPage) {
                         IosGroup { CacheSettings(settings, part = CachePart.Music) }
                     }
                     SettingsPage.Danmaku -> IosGroup { DanmakuControls(settings.danmaku) { scope.launch { graph.settings.setDanmaku(it) } } }
+                    /**
+                     * 2026-12-02（#345）**缓存管理**：先做占位页。
+                     *
+                     * 用户要求「内容先不做，后续再做，你先把位置做出来」。
+                     * 这里先给出入口 + 空状态，后续接真实清理/查看功能。
+                     */
+                    SettingsPage.CacheManager -> {
+                        IosGroupTitle("缓存管理")
+                        IosGroup {
+                            Text(
+                                "功能开发中",
+                                fontSize = 15.sp,
+                                color = Color(0xFF8E8E93),
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
+                    }
                     SettingsPage.Update -> AboutSettings(settings) { exportingLog = true }
                 }
             }
