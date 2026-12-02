@@ -670,13 +670,42 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             NODE_SONGS -> page("songs").also {
                 carLog("歌曲 -> ${it.size} 条")
             }
-            NODE_ARTISTS -> page("artists").also {
-                carLog("歌手 -> ${it.size} 条")
+            NODE_ARTISTS -> {
+                // 2026-12-02（#344）**歌手 / 歌单两栏改成真正的分组，不再直接铺歌**。
+                //
+                // ETKN 没有 MusicArtist / MusicAlbum 类型（实测 `IncludeItemTypes=MusicArtist`
+                // 返回 TotalRecordCount=0），全库音乐都是扁平的 `Type=Audio`。所以只能
+                // 从歌曲里按歌手/专辑名聚合出可展开的文件夹节点。
+                //
+                // 不这样做的话，Car+ 拿到的就是一列歌 → 顶部自动加「播放全部」按钮
+                // （用户明确不要：歌手和歌单都是分组，不是播放列表）。
+                val rows = kotlinx.coroutines.runBlocking {
+                    graph.api.musicList("", "artists", "", 0, 200).items
+                }
+                val byArtist = rows.groupBy { it.artistLine.ifEmpty { it.name } }
+                    .entries.sortedBy { it.key.lowercase() }
+                    .map { (artist, songs) -> groupNode("artist:${songs.first().id}", artist, songs.size) }
+                carLog("歌手分组 -> ${byArtist.size} 组")
+                ImmutableList.copyOf(byArtist)
             }
-            NODE_PLAYLISTS -> page("playlists").also {
-                carLog("歌单 -> ${it.size} 条")
+            NODE_PLAYLISTS -> {
+                val rows = kotlinx.coroutines.runBlocking {
+                    graph.api.playlistItems("", 200)
+                }
+                val byAlbum = rows.groupBy { it.album.ifEmpty { it.name } }
+                    .entries.sortedBy { it.key.lowercase() }
+                    .map { (album, songs) -> groupNode("album:${songs.first().id}", album, songs.size) }
+                carLog("歌单分组 -> ${byAlbum.size} 组")
+                ImmutableList.copyOf(byAlbum)
             }
-            else -> ImmutableList.of()
+            // 分组节点展开：`artist:<seedId>` / `album:<seedId>`，用种子歌反查同组歌曲。
+            else -> if (parentId.startsWith("artist:") || parentId.startsWith("album:")) {
+                val seed = parentId.substringAfter(':')
+                carLog("展开分组 $parentId")
+                pageOfSeed(seed, parentId.startsWith("artist:"))
+            } else {
+                ImmutableList.of()
+            }
         }
     } catch (e: Throwable) {
         carLog("childrenAsync($parentId) 失败: ${e}")
@@ -695,6 +724,53 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 .build(),
         )
         .build()
+
+    /**
+     * 2026-12-02（#344）**歌手 / 专辑分组节点**。
+     *
+     * 带 `MediaMetadata.MEDIA_TYPE_FOLDER_MIXED` + `IsPlayable=false`，
+     * Car+ 会把它渲染成可点进去的条目，顶部**不会**出现「播放全部」——
+     * 那个按钮只在返回的是「一列可播放歌曲」时出现（用户明确要求歌手/歌单两栏不要）。
+     */
+    private fun groupNode(id: String, title: String, count: Int): MediaItem = MediaItem.Builder()
+        .setMediaId(id)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setIsBrowsable(true)
+                .setIsPlayable(false)
+                .setTitle(title)
+                .setSubtitle("$count 首")
+                .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                .build(),
+        )
+        .build()
+
+    /**
+     * 展开分组：用种子歌（`artist:<seedId>` 里的 seedId）反查同组歌曲。
+     *
+     * ETKN 没有独立的歌手/专辑实体，只能拉一批歌再在本地按名过滤。
+     * 拉 200 首够覆盖大多数分组；找不到时退回空列表而不是抛异常。
+     */
+    private fun pageOfSeed(seedId: String, byArtist: Boolean): ImmutableList<MediaItem> = try {
+        val graph = applicationContext.graph
+        val urls = graph.sessions.current?.let(graph::images)
+        val all = kotlinx.coroutines.runBlocking {
+            graph.api.musicList("", if (byArtist) "artists" else "playlists", "", 0, 200).items
+        }
+        val seed = all.firstOrNull { it.id == seedId }
+        val key: (xyz.etkn.mobile.data.model.Item) -> String = if (byArtist) {
+            { it.artistLine.ifEmpty { it.name } }
+        } else {
+            { it.album.ifEmpty { it.name } }
+        }
+        val same = if (seed == null) emptyList() else all.filter { key(it) == key(seed) }
+        val out = same.mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
+        carLog("展开 $seedId -> ${out.size} 首")
+        ImmutableList.copyOf(out)
+    } catch (e: Throwable) {
+        carLog("pageOfSeed($seedId) 失败: ${e}")
+        ImmutableList.of()
+    }
 
     /**
      * 用户口径（2026-11-28，#174）**不播放也要显示媒体卡片**。
