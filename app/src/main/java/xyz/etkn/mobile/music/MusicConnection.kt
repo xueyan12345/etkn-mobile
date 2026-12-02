@@ -3085,22 +3085,35 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      * App 内用的就是这套占位 scheme，`MusicConnection.resolve()` 在 ExoPlayer 的
      * loader 线程上把它换成真实直链，所以点歌行为和 App 内完全一致。
      */
-    fun carItem(item: Item, urls: ImageUrls?): MediaItem = MediaItem.Builder()
-        .setMediaId(item.id)
-        .setUri("etkn-music://track/${item.id}")
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(item.name)
-                .setArtist(item.artistLine.ifEmpty { null })
-                .setAlbumTitle(item.album)
-                .setArtworkUri(urls?.music(item, 512)?.let(Uri::parse))
-                .setDurationMs(item.runtimeMs.takeIf { it > 0 })
-                .setIsPlayable(true)
-                .setIsBrowsable(false)
-                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-                .build(),
-        )
-        .build()
+    fun carItem(item: Item, urls: ImageUrls?): MediaItem {
+        // 2026-12-02（#344）**歌词不在这里拉**。
+        //
+        // 原来想直接在 carItem 里取歌词，但列表一次返回 60~200 条，
+        // 每条都发一个 HTTP 请求 → 车机列表要等几十秒才出得来。
+        // 歌词只在**真正播放**时才有意义，放到 `onMediaItemTransition` 那边补
+        // （见 MusicService 里的歌词补全逻辑）。
+        val extras = android.os.Bundle().apply {
+            // 不设 LYRICS_STATUS 时 getLong 默认返回 0，Car+ 就会去读歌词字段。
+            putLong("ucar.media.metadata.LYRICS_STATUS", 0L)
+        }
+        return MediaItem.Builder()
+            .setMediaId(item.id)
+            .setUri("etkn-music://track/${item.id}")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(item.name)
+                    .setArtist(item.artistLine.ifEmpty { null })
+                    .setAlbumTitle(item.album)
+                    .setArtworkUri(urls?.music(item, 512)?.let(Uri::parse))
+                    .setDurationMs(item.runtimeMs.takeIf { it > 0 })
+                    .setIsPlayable(true)
+                    .setIsBrowsable(false)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                    .setExtras(extras)
+                    .build(),
+            )
+            .build()
+    }
 
     private fun toMediaItem(item: Item, urls: ImageUrls?): MediaItem {
         val metadata = MediaMetadata.Builder()

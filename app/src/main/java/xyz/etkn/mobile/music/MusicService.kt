@@ -636,6 +636,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         graph.music.player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateMediaCard()
+                attachCarLyrics(mediaItem)
             }
             override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
                 updateMediaCard()
@@ -687,6 +688,77 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     .format(java.util.Date()) + " " + msg + "\n",
             )
         }
+    }
+
+    /**
+     * 2026-12-02（#344）**给车机补歌词**。
+     *
+     * Car+ 只从 `MediaMetadata` 的三个 extras 读歌词（反编译
+     * `UCarMediaBrowserController$MediaControllerCallback$onMetadataChanged$1:63-75`）：
+     * ```
+     * getLong("ucar.media.metadata.LYRICS_STATUS")   0 才读
+     * getString("ucar.media.metadata.LYRICS_WHOLE")  整段
+     * getString("ucar.media.metadata.LYRICS_LINE")   当前行（非空 → HAS_LYRICS）
+     * ```
+     * 只在**切到某首歌时**拉一次（不是列表里每条都拉，否则 60 条要 60 个请求）。
+     * `LyricsCache` 已按 itemId 落盘，同一首歌再播零请求。
+     */
+    private fun attachCarLyrics(mediaItem: MediaItem?) {
+        val id = mediaItem?.mediaId ?: return
+        // 只处理歌曲（item- 前缀），分组节点的 id 是 artist:/pl: 之类
+        if (!id.startsWith("item-")) return
+        Thread {
+            runCatching {
+                val lyric = kotlinx.coroutines.runBlocking {
+                    applicationContext.graph.api.lyrics(id, "")
+                }
+                if (lyric.isBlank()) {
+                    carLog("歌词 $id -> 空")
+                    return@runCatching
+                }
+                val lines = lyric.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+                // 逐行推进：Car+ 只认 LYRICS_LINE，跟着播放进度换行才像滚动歌词。
+                val timed = lines.mapNotNull { line ->
+                    val m = Regex("""^\[(\d{2}):(\d{2})[.:](\d{2,3})]""").find(line)
+                    if (m == null) {
+                        null
+                    } else {
+                        val min = m.groupValues[1].toInt()
+                        val sec = m.groupValues[2].toInt()
+                        val ms = m.groupValues[3].let {
+                            if (it.length == 2) it.toInt() * 10 else it.toInt()
+                        }
+                        val text = line.substring(m.range.last + 1).trim()
+                        Triple(min * 60_000L + sec * 1000L + ms, text, line)
+                    }
+                }
+                carLog("歌词 $id -> ${timed.size} 行")
+                if (timed.isEmpty()) return@runCatching
+
+                // 2026-12-02（#344）**不要把整段歌词塞进 LYRICS_LINE**。
+                //
+                // 车机那个位置是一行大字，塞整段会显示成一大坨。这里给第一句，
+                // 同时把整段放进 LYRICS_WHOLE（Car+ 自己会用它做滚动解析）。
+                // 之前想每秒 replaceMediaItem 换行，实测会打断播放，所以只设一次。
+                val extras = android.os.Bundle().apply {
+                    putLong("ucar.media.metadata.LYRICS_STATUS", 0L)
+                    putString("ucar.media.metadata.LYRICS_WHOLE", lyric)
+                    putString("ucar.media.metadata.LYRICS_LINE", timed.first().second)
+                }
+                carLog("歌词 $id 已挂到 metadata，首句=${timed.first().second.take(20)}")
+                runCatching {
+                    val player = applicationContext.graph.music.player
+                    val cur = player.currentMediaItem ?: return@runCatching
+                    if (cur.mediaId != id) return@runCatching
+                    player.replaceMediaItem(
+                        player.currentMediaItemIndex,
+                        cur.buildUpon()
+                            .setMediaMetadata(cur.mediaMetadata.buildUpon().setExtras(extras).build())
+                            .build(),
+                    )
+                }
+            }.onFailure { carLog("attachCarLyrics($id) 失败: $it") }
+        }.apply { isDaemon = true }.start()
     }
 
     /** 把 ETKN 的数据组装成 Car+ 要的 MediaItem 列表。 */
