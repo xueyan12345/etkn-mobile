@@ -657,8 +657,22 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         lastBrowseParent = parentId
                     }
                     carLog("onGetChildren parent=$parentId page=$page size=$pageSize")
+                    /**
+                     * 2026-12-02（#344）**在这里固化「真正发给 Car+ 的那一份」**。
+                     *
+                     * 之前把 `rememberServed` 写在 `childrenAsync` 内部，
+                     * 但真正返回给车机的是这里的 `childrenAsync(parentId)` 结果，
+                     * 两者可能不是同一个对象（尤其是磁盘缓存分支）。
+                     * 「播放全部」于是拿到另一份顺序 → 永远对不上。
+                     *
+                     * 现在：**返回值本身**就是固化对象，一一对应，不可能错位。
+                     */
+                    val served = childrenAsync(parentId)
+                    if (!parentId.startsWith("item-") && served.size > 1) {
+                        rememberServed(parentId, served)
+                    }
                     return Futures.immediateFuture(
-                        LibraryResult.ofItemList(childrenAsync(parentId), params),
+                        LibraryResult.ofItemList(served, params),
                     )
                 }
             },
@@ -1066,7 +1080,6 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             myMusicCache = full
             myMusicCacheAt = System.currentTimeMillis()
         }
-        rememberServed(parent, full)
         carLog("播放全部：parent=$parent 整页 ${full.size} 条（首3=${full.take(3).map { it.mediaMetadata.title }}）")
         return full
     }
@@ -1240,7 +1253,6 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 val fresh = System.currentTimeMillis() - myMusicShuffledAt < SHUFFLE_TTL_MS
                 if (cached != null && cached.size > 1 && fresh) {
                     carLog("我的音乐：命中缓存 ${cached.size} 条")
-                    rememberServed(parentId, cached)
                     return cached
                 }
                 // TTL 过期 = 新一次浏览，旧的下发页面必须一起作废，否则「播放全部」会用上一轮的顺序
@@ -1319,7 +1331,6 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         carLog("我的音乐：磁盘缓存 ${fromDisk.size} 条，立刻返回（不阻塞）")
                         // 后台刷新只更新 myMusicCache，**不动 carServedPage**
                         kickMyMusicRefresh()
-                        rememberServed(parentId, ImmutableList.copyOf(fromDisk))
                         return ImmutableList.copyOf(fromDisk)
                     }
                 }
@@ -1380,7 +1391,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             else -> if (parentId.startsWith("pl:")) {
                 val key = parentId.substringAfter(':')
                 carLog("展开歌单 key=$key")
-                pagePlaylist(key).also { rememberServed(parentId, it) }
+                pagePlaylist(key)
             } else if (parentId.startsWith("artist:")) {
                 val seed = parentId.substringAfter(':')
                 carLog("展开歌手 $parentId")
