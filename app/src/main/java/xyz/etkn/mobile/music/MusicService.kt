@@ -483,6 +483,38 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     )
                 }
 
+                /**
+                 * 2026-12-02（#344）**传统 playFromMediaId 的默认入口是 onAddMediaItems**。
+                 *
+                 * 实测崩溃栈（v1.79.38 仍崩）：
+                 * ```
+                 * NullPointerException: getClass() on a null object reference
+                 *   at bo0.createMediaSource
+                 *   at rc1.setMediaItems
+                 *   at gu2.onPlayFromMediaId     ← Car+ 走的这条
+                 *   at android.media.session.MediaSession$CallbackMessageHandler.handleMessage
+                 * ```
+                 * 且 `onSetMediaItems` 的日志一次都没出现 → media3 没走那个回调。
+                 * 传统 `playFromMediaId` 在 media3 里映射到 onAddMediaItems，所以补 URI 放这里。
+                 */
+                override fun onAddMediaItems(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaItems: MutableList<MediaItem>,
+                ): com.google.common.util.concurrent.ListenableFuture<MutableList<MediaItem>> {
+                    val fixed = mediaItems.map { item ->
+                        if (item.localConfiguration != null) {
+                            item
+                        } else {
+                            val id = item.mediaId
+                            carLog("onAddMediaItems 补 URI: id=$id title=${item.mediaMetadata.title}")
+                            item.buildUpon().setUri("etkn-music://track/$id").build()
+                        }
+                    }.toMutableList()
+                    carLog("onAddMediaItems ${mediaItems.size} 条 -> 可播 ${fixed.count { it.localConfiguration != null }} 条")
+                    return com.google.common.util.concurrent.Futures.immediateFuture(fixed)
+                }
+
                 override fun onGetChildren(
                     session: androidx.media3.session.MediaLibraryService.MediaLibrarySession,
                     browser: MediaSession.ControllerInfo,
