@@ -533,12 +533,44 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         ordered.indexOfFirst { it.mediaId == fixed.first().mediaId }.coerceAtLeast(0)
                     }
                     carLog("onSetMediaItems ${ordered.size} 条，补 URI 后 ${ordered.count { it.localConfiguration != null }} 条可播")
-                    // 2026-12-02（#344）**同步 App 的播放队列**（用户要求两边一致）。
-                    // 走 playFromCar() 而不是让 media3 直接 setMediaItems，
-                    // 这样手机 App 的播放列表会显示同一批歌。
-                    runCatching {
-                        applicationContext.graph.music.adoptCarQueue(ordered, realStart.coerceAtLeast(0))
-                    }.onFailure { carLog("adoptCarQueue 失败: $it") }
+                    /**
+                     * 2026-12-02（#344）**让 App 自己的 play() 接管队列**。
+                     *
+                     * ## 为什么不能靠返回值
+                     *
+                     * 用户实测对照：
+                     * ```
+                     * 手机上点「播放全部」→ 车机能同步看到完整队列  ✅
+                     * 车机上点「播放全部」→ 车机队列只有 1 首         ❌
+                     * ```
+                     * 差别在发起方：手机走 `MusicConnection.play()`（media3 原生
+                     * `setMediaItems`，完整发布 timeline）；车机走 `onSetMediaItems`
+                     * 的 legacy 桥接，media3 官方文档明确写「只给单个 media item」
+                     * 做 media1 兼容。
+                     *
+                     * ## 做法
+                     *
+                     * 在回调里直接调 `play(tracks, start, "car")`——
+                     * 走的是和手机完全相同的那条路，队列就会完整同步。
+                     * 然后**返回空列表**，避免 media3 再 `setMediaItems` 一遍把我们
+                     * 刚装好的队列覆盖掉（两遍会互相打断、播放抽一下）。
+                     */
+                    val tracks = carItemsToTracks(ordered)
+                    if (tracks.isNotEmpty()) {
+                        val startAt = realStart.coerceIn(0, tracks.lastIndex)
+                        carLog("改为走 App 队列：${tracks.size} 首 start=$startAt")
+                        runCatching {
+                            applicationContext.graph.music.play(tracks, startAt, "car")
+                        }.onFailure { carLog("play(tracks) 失败: $it") }
+                        // 返回空：队列已由 play() 装好，媒体3 不要再设一次
+                        return com.google.common.util.concurrent.Futures.immediateFuture(
+                            MediaSession.MediaItemsWithStartPosition(
+                                mutableListOf(),
+                                androidx.media3.common.C.INDEX_UNSET,
+                                startPositionMs,
+                            ),
+                        )
+                    }
                     return com.google.common.util.concurrent.Futures.immediateFuture(
                         MediaSession.MediaItemsWithStartPosition(
                             ordered,
@@ -767,6 +799,23 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
                     .format(java.util.Date()) + " " + msg + "\n",
             )
+        }
+    }
+
+    /**
+     * 2026-12-02（#344）**把车机送来的 MediaItem 还原成 Item 列表**。
+     *
+     * 只为让 `MusicConnection.play()` 能接管（它要 `List<Item>`）。
+     * 优先用 `items` map 里已登记的完整数据，没有就用播放器元数据拼个最小的。
+     */
+    private fun carItemsToTracks(
+        mediaItems: List<MediaItem>,
+    ): List<xyz.etkn.mobile.data.model.Item> {
+        val music = applicationContext.graph.music
+        return mediaItems.mapNotNull { mi ->
+            val id = mi.mediaId
+            if (id.isBlank()) return@mapNotNull null
+            music.carItemToTrack(mi)
         }
     }
 
