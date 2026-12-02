@@ -274,7 +274,15 @@ fun MeScreen() {
                  *   · 播放器日志    → 播放页最后一张卡（见 SettingsScreens.kt Playback 分支）
                  *   · 弹幕          → 保持独立入口，位置不变
                  */
-                    /** 2026-12-02（#345）缓存管理（占位，内容后续做） */
+                }
+                /**
+                 * 2026-12-02（#345）**「缓存管理」+「关于软件」独立成最后一块**。
+                 *
+                 * 用户原话：「把缓存管理和关于软件像它一样，放在最下边，单独开出一小块」
+                 * 参照截图：这两项在页面最底部，和上面的功能设置隔开一段距离。
+                 */
+                IosGroupTitle("其它")
+                IosGroup {
                     Entry(Icons.Rounded.FolderOpen, "缓存管理") {
                         nav.to(SettingsRoute(SettingsPage.CacheManager.name))
                     }

@@ -723,8 +723,23 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
         _state.update { s -> if (s is Load.Ready) Load.Ready(s.value.copy(selectedSource = index)) else s }
     }
 
-    fun toggleFavorite() = mutate { item ->
-        api.setFavorite(item.id, !item.userData.isFavorite).let(item::withUserData)
+    /**
+     * 2026-12-02（#345）**收藏支持「剧集」和「单集」两种对象**（用户要求可选）。
+     *
+     * 用户原话：
+     * 「剧集进的详情界面是单集，收藏只能收藏单集，不能收藏整个剧集…
+     *   我想都要，要我自己选，有的可能要单集，有的可能要剧集」
+     *
+     * @param wholeSeries true = 收藏整部剧（SeriesId），false = 只收藏当前这一集
+     *
+     * 服务端两种都支持（实测 `FavoriteItems/{seriesId}` 返回 200，
+     * 且收藏列表里 Series 和 Episode 都能查出来）。
+     */
+    fun toggleFavorite(wholeSeries: Boolean = false) = mutate { item ->
+        val targetId = if (wholeSeries) (item.seriesId ?: item.id) else item.id
+        // 用目标 id 去查当前状态（收藏剧集时看 Series 自己的 IsFavorite）
+        val current = if (targetId == item.id) item.userData.isFavorite else false
+        api.setFavorite(targetId, !current).let(item::withUserData)
             .let { if (it.userData.isFavorite == item.userData.isFavorite) it.copy(userData = it.userData.copy(isFavorite = !item.userData.isFavorite)) else it }
     }
 

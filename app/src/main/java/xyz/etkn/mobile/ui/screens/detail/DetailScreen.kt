@@ -2370,15 +2370,49 @@ private fun DetailTopActions(
         onGlass = onGlass,
         highlighted = item.userData.played,
     )
-    // 收藏（#365：已收藏 = 红色实心，未收藏 = 空心灰）
+    /**
+     * 2026-12-02（#345）**收藏：支持「收藏整部剧」和「收藏本集」两种**。
+     *
+     * 用户原话：
+     * 「我想都要，要我自己选，有的可能要单集，有的可能要剧集，
+     *   所以说需要你帮我弄出来一个选项功能」
+     *
+     * 交互：
+     *  · 单集详情（有 seriesId）：点红心弹一个二选一小菜单
+     *  · 电影/整剧详情（没有 seriesId）：直接收藏，不弹
+     */
+    var favChoice by remember { mutableStateOf(false) }
+    val favIcon = if (item.userData.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
     ArtworkIconButton(
-        if (item.userData.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+        favIcon,
         if (item.userData.isFavorite) "取消收藏" else "收藏",
-        { vm.toggleFavorite() },
+        {
+            if (item.seriesId != null && item.seriesId != item.id) {
+                favChoice = true
+            } else {
+                vm.toggleFavorite()
+            }
+        },
         onGlass = onGlass,
         highlighted = item.userData.isFavorite,
         highlightColor = Color(0xFFFF3B30),
     )
+    if (favChoice) {
+        xyz.etkn.mobile.ui.components.IosAlertDialog(
+            title = "收藏到哪里",
+            message = "选「整部剧」以后，这部剧的所有集都会出现在收藏里",
+            confirmText = "收藏整部剧",
+            dismissText = "只收本集",
+            onConfirm = {
+                favChoice = false
+                vm.toggleFavorite(wholeSeries = true)
+            },
+            onDismiss = {
+                favChoice = false
+                vm.toggleFavorite(wholeSeries = false)
+            },
+        ) {}
+    }
 
     showPicker?.let { series ->
         DownloadPicker(

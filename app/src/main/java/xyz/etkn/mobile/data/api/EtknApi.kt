@@ -228,10 +228,25 @@ class EtknApi(
         post("/api/tv/Items/${enc(libraryId)}/Scan")
     }
 
+    /**
+     * 2026-12-02（#345）**收藏列表必须走 `/Items`，不能用 `/Browse`**。
+     *
+     * ## 实测（同一账号、同一 Filters）
+     * ```
+     * /Users/{uid}/Browse?Filters=IsFavorite   → Total: 0    ← 收藏页一直是空的
+     * /Users/{uid}/Items?Recursive=true&Filters=IsFavorite → Total: 1  ✅
+     * ```
+     * ETKN 的 `Browse`（虚拟文件夹视图）不实现 `IsFavorite` 过滤，
+     * 传了也当没传，所以「我的 → 收藏」永远显示「这里还没有内容」。
+     *
+     * `/Items` 是通用条目查询，`Filters=IsFavorite` 是它的一等公民。
+     */
     suspend fun favorites(start: Int, limit: Int): ItemsPage {
         val path = query(
-            "${u()}/Browse",
-            "Limit" to limit, "StartIndex" to start, "SortBy" to "DateCreated", "SortOrder" to "Descending",
+            "${u()}/Items",
+            "Recursive" to true,
+            "Limit" to limit, "StartIndex" to start,
+            "SortBy" to "DateCreated", "SortOrder" to "Descending",
             "Filters" to "IsFavorite",
         )
         val result = get(path)

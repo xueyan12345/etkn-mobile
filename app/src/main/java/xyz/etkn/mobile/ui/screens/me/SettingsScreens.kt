@@ -404,18 +404,7 @@ fun SettingsScreen(page: SettingsPage) {
                      * 用户要求「内容先不做，后续再做，你先把位置做出来」。
                      * 这里先给出入口 + 空状态，后续接真实清理/查看功能。
                      */
-                    SettingsPage.CacheManager -> {
-                        IosGroupTitle("缓存管理")
-                        IosGroup {
-                            Text(
-                                "功能开发中",
-                                fontSize = 15.sp,
-                                color = Color(0xFF8E8E93),
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            )
-                        }
-                    }
+                    SettingsPage.CacheManager -> CacheManagerScreen()
                     SettingsPage.Update -> AboutSettings(settings) { exportingLog = true }
                 }
             }

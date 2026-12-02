@@ -127,27 +127,26 @@ private fun TabPager(tabs: List<TopLevel>, pager: PagerState, vertical: Boolean)
     val settle = androidx.compose.animation.core.tween<Float>(durationMillis = 120)
     BackHandler(enabled = pager.currentPage != 0) { scope.launch { pager.animateScrollToPage(0, animationSpec = spring) } }
     /**
-     * 用户口径（2026-11-26）**分页归位保护**。
+     * 2026-12-02（#345）**删掉「归位保护」整段逻辑**（用户口径）。
      *
-     * 只要 `currentPageOffsetFraction` 是非零、且状态稳定（不再被手势拖动），
-     * 就立刻把它滚回最近的整数页。
+     * ## 用户原话
+     * 「我觉得误划这个问题不应该加锁去解决，你直接把这整体的功能都删掉不就完了？
+     *   不让它有这个功能，还为什么要用锁呀」
      *
-     * 这样即使某个瞬间被外力带到 0.5（手势打断 / 转屏 / 动画取消），
-     * 也不会停在「两个页面各占一半」的状态 —— 那个状态就是用户看到的
-     * 「两页并排、中间一条线能左右拖」。
+     * ## 为什么删而不是修
+     * 这段代码本来就是为了兜「两页并排」那个历史 bug 加的，
+     * 而它自己写着写着变成了「offset 一非零就主动翻到相邻页」——
+     * 用户看到的「无意间滑到下一页」就是它干的。
      *
-     * 注意：`userScrollEnabled = false`，所以不存在「用户正在拖」的合法中间态，
-     * 任何非零偏移都是异常，归位是安全的。
+     * 既然功能目标本身是「页面不能左右滑动切换」，
+     * 那正确的做法是**不存在任何能改变页码的自发逻辑**：
+     * 页码只由两个地方改 —— 点 Dock（MainShell）、返回首页（上面那个 BackHandler）。
+     *
+     * 现在的配置已经足够：
+     *  · `HorizontalPager(userScrollEnabled = false)` → 用户滑不动
+     *  · `beyondViewportPageCount = 0` → 相邻页不预构建，不会再出现两页并排
+     *  · 没有归位逻辑 → 不存在「自己翻页」的路径
      */
-    LaunchedEffect(pager) {
-        snapshotFlow { pager.currentPageOffsetFraction to pager.isScrollInProgress }
-            .collect { (fraction, inProgress) ->
-                if (!inProgress && abs(fraction) > 0.02f) {
-                    val target = if (fraction > 0f) pager.currentPage + 1 else pager.currentPage - 1
-                    pager.animateScrollToPage(target.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0)), animationSpec = settle)
-                }
-            }
-    }
     val key = { page: Int -> tabs.getOrNull(page)?.name ?: page }
     val content: @Composable PagerScope.(Int) -> Unit = { page -> TabPage(tabs.getOrNull(page), pager.settledPage == page) }
     // Pages run the way the dock does. Beside a side dock they slide vertically and only the dock

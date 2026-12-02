@@ -98,6 +98,8 @@ fun DownloadsScreen() {
 
     var progress by remember { mutableStateOf<Map<Long, DownloadProgress>>(emptyMap()) }
     var deleting by remember { mutableStateOf<DownloadEntry?>(null) }
+    /** 2026-12-02（#345）**整部剧删除**：待确认的下载分组。 */
+    var deletingGroup by remember { mutableStateOf<DownloadGroup?>(null) }
     /** 本地进度：每秒刷一次（正在播的那集在变）。 */
     var localProgress by remember { mutableStateOf<Map<String, LocalProgress.Entry>>(emptyMap()) }
     /** 当前点开的剧；null = 一级列表。 */
@@ -139,7 +141,7 @@ fun DownloadsScreen() {
                 contentPadding = PaddingValues(top = glassBarClearance(), bottom = LocalBottomInset.current + 24.dp),
             ) {
                 items(groups, key = { it.key }) { group ->
-                    SeriesCard(group) { openedKey = group.key }
+                    SeriesCard(group, onClick = { openedKey = group.key }, onDeleteAll = { deletingGroup = group })
                 }
             }
         }
@@ -164,6 +166,31 @@ fun DownloadsScreen() {
                 scope.launch { graph.downloads.remove(entry) }
             },
             onDismiss = { deleting = null },
+        )
+    }
+
+    /**
+     * 2026-12-02（#345）**删除整部剧**。
+     *
+     * 用户原话：「下载界面给我加一个删除整部剧的功能，现在只能删除单集」
+     *
+     * 逐集调 `downloads.remove`，删完由 WhileStarted 的每秒轮询自动刷新列表。
+     */
+    deletingGroup?.let { group ->
+        xyz.etkn.mobile.ui.components.IosAlertDialog(
+            title = "删除整部剧",
+            message = "「${group.title}」的全部 ${group.entries.size} 集本地文件会被删除",
+            confirmText = "全部删除",
+            dismissText = "取消",
+            destructive = true,
+            onConfirm = {
+                val entries = group.entries
+                deletingGroup = null
+                scope.launch {
+                    entries.forEach { e -> runCatching { graph.downloads.remove(e) } }
+                }
+            },
+            onDismiss = { deletingGroup = null },
         )
     }
 }
@@ -213,7 +240,12 @@ private fun groupBySeries(
 
 /** 一级卡片：封面 + 剧名 + 已下载集数 + 本地播放进度。 */
 @Composable
-private fun SeriesCard(group: DownloadGroup, onClick: () -> Unit) {
+private fun SeriesCard(
+    group: DownloadGroup,
+    onClick: () -> Unit,
+    /** 2026-12-02（#345）整部剧删除。用户要「删除整部剧」，原来只能删单集。 */
+    onDeleteAll: (() -> Unit)? = null,
+) {
     val urls = images()
     val first = group.entries.first().offlineItem()
     /**
@@ -335,6 +367,24 @@ private fun SeriesCard(group: DownloadGroup, onClick: () -> Unit) {
                     )
                 }
             }
+        }
+        /**
+         * 2026-12-02（#345）**整部剧删除按钮**。
+         *
+         * 放在卡片右侧（「›」左边），点了先弹确认框再删，
+         * 不会和「点卡片进分集列表」冲突。
+         */
+        if (onDeleteAll != null) {
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                Icons.Rounded.Delete,
+                "删除整部剧",
+                Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .clickable { onDeleteAll() },
+                tint = Color(0xFFC7C7CC),
+            )
         }
         Spacer(Modifier.width(8.dp))
         Text("›", fontSize = 22.sp, color = Color(0xFFC7C7CC))
