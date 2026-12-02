@@ -477,7 +477,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     return com.google.common.util.concurrent.Futures.immediateFuture(
                         MediaSession.MediaItemsWithStartPosition(
                             fixed,
-                            if (startIndex == MediaSession.INDEX_UNSET) 0 else startIndex,
+                            if (startIndex == androidx.media3.common.C.INDEX_UNSET) 0 else startIndex,
                             startPositionMs,
                         ),
                     )
@@ -771,24 +771,6 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         }.getOrNull()
                         groupNode("pl:${pl.key}", pl.name, pl.count, cover)
                     },
-                )
-            }
-            // 2026-12-02（#344）**排行榜 = 按歌名升序的全库歌曲**（用户要求）。
-            NODE_RANK, "osm_rank_new", "osm_rank_hot", "rank", "RANK",
-            "排行榜", "飙升榜", "新歌榜", "热歌榜" -> {
-                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
-                var start = 0
-                while (all.size < 600) {
-                    val p = graph.api.musicList("", "songs", "", start, 200)
-                    if (p.items.isEmpty()) break
-                    all += p.items
-                    start += p.items.size
-                    if (p.items.size < 200) break
-                }
-                val sorted = all.sortedBy { it.name.lowercase() }.take(limit)
-                carLog("排行榜 -> ${sorted.size} 首（候选 ${all.size}）")
-                ImmutableList.copyOf(
-                    sorted.mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() },
                 )
             }
             // 分组节点展开：
