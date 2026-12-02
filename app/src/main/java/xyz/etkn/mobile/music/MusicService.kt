@@ -1035,11 +1035,32 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * `myMusicCache` 会被后台刷新覆盖（换了一批随机顺序），
          * 而 `carServedPage` 恒定是用户屏幕上看到的那一份。
          */
-        val cached: ImmutableList<MediaItem>? = when {
-            carServedParent == parent && !carServedPage.isNullOrEmpty() -> carServedPage
-            parent.startsWith("pl:") -> playlistCache[parent.substringAfter(':')]
-            parent == NODE_SONGS || parent == "recommend" || parent == "我的音乐" -> myMusicCache
-            else -> null
+        /**
+         * 2026-12-02（#344）**优先用「最近一次下发给 Car+ 的那一份」，不要求 parent 完全相等**。
+         *
+         * ## 实测（用户反馈）
+         * 「必须点两次全部播放，列表才正常」「第一次顺序不对」
+         *
+         * 原因：第一次点的时候 `carServedParent` 可能还停在别的节点
+         * （Car+ 点播放前会再问一次别的列表），`== parent` 匹配失败 →
+         * 落到 `myMusicCache` 分支 → 那份被后台刷新换过顺序 → 队列不对。
+         * 第二次点的时候 parent 才对齐 → 正常。
+         *
+         * 现在：只要「最近下发的那一份」里**确实包含目标歌**，就用它，
+         * 不再挑剔 parent 字符串。顺序天然 = 用户屏幕上那一份。
+         */
+        val servedHit = carServedPage?.takeIf { page ->
+            page.isNotEmpty() && page.any { it.mediaId == target.mediaId }
+        }
+        val cached: ImmutableList<MediaItem>? = if (servedHit != null) {
+            carLog("播放全部：用最近下发页面 ${servedHit.size} 条（parent=${carServedParent ?: "-"}）")
+            servedHit
+        } else {
+            when {
+                parent.startsWith("pl:") -> playlistCache[parent.substringAfter(':')]
+                parent == NODE_SONGS || parent == "recommend" || parent == "我的音乐" -> myMusicCache
+                else -> null
+            }
         }
         if (cached != null && cached.size > 1 && cached.any { it.mediaId == target.mediaId }) {
             carLog(
