@@ -447,77 +447,99 @@ private fun EpisodeDownloadRow(
         }.firstOrNull()
     }
 
+    /**
+     * 2026-12-02（#345）**单集行改成和上面剧集卡片同一套卡片样式**。
+     *
+     * 用户原话：「第一个界面还挺好，第二个界面就不行了，明显不好看」
+     *
+     * ## 原来为什么难看
+     * ```
+     * 68×40 的横图 + 13sp 灰集号 + 16sp 标题 + 状态 + 进度条 + 两个图标
+     * ```
+     * 全挤在一行里，横向塞了 6 种元素，视觉上没有主次；
+     * 而且每个单集是裸行（贴白底），和上面「白卡片 + 圆角 + 内边距」的剧集卡片
+     * 完全不是一个体系。
+     *
+     * ## 现在
+     * · 整行也是一张白卡片（12dp 圆角、10dp 内边距），和剧集卡片同语言
+     * · 左侧方图（56×56 圆角 8dp），比原来 68×40 的横条更像「一集」
+     * · 右侧两行：标题（17sp 半粗）在上，集号 · 状态（13sp 灰）在下
+     * · 播放进度条压在最底部，只在有过播放记录时出现
+     */
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White)
             .clickable(enabled = done, onClick = onPlay)
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        /** 集图（横屏小图） */
+        /** 集图（正方形，和剧集卡片的竖版封面呼应） */
         if (episodeArt != null) {
             Artwork(
                 episodeArt,
-                Modifier.size(width = 68.dp, height = 40.dp).clip(RoundedCornerShape(6.dp)),
+                Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
                 episodeTitle,
             )
-            Spacer(Modifier.width(10.dp))
         } else {
-            /** 没图时退回播放态图标：可播=蓝，未完成=浅灰 */
-            Icon(
-                Icons.Rounded.PlayCircle,
-                null,
-                Modifier.size(26.dp),
-                tint = if (done) Color(0xFF007AFF) else Color(0xFFC7C7CC),
-            )
-            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFF2F2F7)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.PlayCircle,
+                    null,
+                    Modifier.size(24.dp),
+                    tint = if (done) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+                )
+            }
         }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            /**
-             * 第一行：集号（小、灰）+ 剧集名（主、黑）
-             * 集号可能有也可能没有，用 `listOfNotNull` 拼，不会留空行。
-             */
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            /** 标题在上（主） */
+            Text(
+                episodeTitle,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF000000),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            /** 集号 + 状态在下（次） */
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
                 if (!label.isNullOrBlank()) {
-                    Text(
-                        label,
-                        fontSize = 13.sp,
-                        color = Color(0xFF8E8E93),
-                    )
-                    Spacer(Modifier.width(6.dp))
+                    Text(label, fontSize = 13.sp, color = Color(0xFF8E8E93))
+                    Text(" · ", fontSize = 13.sp, color = Color(0xFFC7C7CC))
+                }
+                val status = when (downloadProgress?.status) {
+                    null, DownloadProgress.Status.Waiting -> "等待中"
+                    DownloadProgress.Status.Running ->
+                        "${(downloadProgress.fraction * 100).toInt()}% · ${formatBytes(downloadProgress.done)} / ${formatBytes(downloadProgress.total)}"
+                    DownloadProgress.Status.Paused -> "已暂停，等待网络"
+                    DownloadProgress.Status.Done -> formatBytes(downloadProgress.total)
+                    DownloadProgress.Status.Failed -> "下载失败"
                 }
                 Text(
-                    episodeTitle,
-                    fontSize = 16.sp,
-                    color = Color(0xFF000000),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val status = when (downloadProgress?.status) {
-                null, DownloadProgress.Status.Waiting -> "等待中"
-                DownloadProgress.Status.Running ->
-                    "${(downloadProgress.fraction * 100).toInt()}% · ${formatBytes(downloadProgress.done)} / ${formatBytes(downloadProgress.total)}"
-                DownloadProgress.Status.Paused -> "已暂停，等待网络"
-                DownloadProgress.Status.Done -> formatBytes(downloadProgress.total)
-                DownloadProgress.Status.Failed -> "下载失败"
-            }
-            Text(
-                status,
-                fontSize = 13.sp,
-                color = if (downloadProgress?.status == DownloadProgress.Status.Failed) Color(0xFFFF3B30)
-                        else Color(0xFF8E8E93),
-                modifier = Modifier.padding(top = 2.dp),
-            )
-            /** 本地播放进度（#378 起的纯本地记录） */
-            if (local != null) {
-                Text(
-                    "看到 ${(local.fraction * 100).toInt()}%",
+                    status,
                     fontSize = 13.sp,
-                    color = Color(0xFF007AFF),
-                    modifier = Modifier.padding(top = 2.dp),
+                    color = if (downloadProgress?.status == DownloadProgress.Status.Failed) Color(0xFFFF3B30)
+                            else Color(0xFF8E8E93),
                 )
-                Spacer(Modifier.height(4.dp))
+                if (local != null) {
+                    Text(" · ", fontSize = 13.sp, color = Color(0xFFC7C7CC))
+                    Text(
+                        "看到 ${(local.fraction * 100).toInt()}%",
+                        fontSize = 13.sp,
+                        color = Color(0xFF007AFF),
+                    )
+                }
+            }
+            /** 本地播放进度条 */
+            if (local != null) {
+                Spacer(Modifier.height(6.dp))
                 Box(
                     Modifier.fillMaxWidth().height(3.dp)
                         .clip(RoundedCornerShape(2.dp))
@@ -531,7 +553,7 @@ private fun EpisodeDownloadRow(
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(4.dp))
         Box(
             Modifier.size(40.dp).clickable(onClick = onDelete),
             contentAlignment = Alignment.Center,
