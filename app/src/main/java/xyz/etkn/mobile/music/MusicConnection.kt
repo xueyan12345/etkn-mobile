@@ -1584,15 +1584,18 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         if (id.isBlank()) return null
         items[id]?.let { return it }
         val md = mi.mediaMetadata
+        // 2026-12-02（#344）封面 tag 从 extras 取回，否则手机端队列没封面
+        val tag = runCatching { md.extras?.getString("etkn.primaryTag") }.getOrNull()
+        val ticks = runCatching { md.extras?.getLong("etkn.runtimeTicks", 0L) ?: 0L }.getOrDefault(0L)
         return itemFromMemory(
             MusicMemory(
                 itemId = id,
                 name = md.title?.toString().orEmpty(),
                 artist = md.artist?.toString().orEmpty(),
                 album = md.albumTitle?.toString().orEmpty(),
-                primaryTag = null,
+                primaryTag = tag,
                 positionMs = 0L,
-                durationMs = 0L,
+                durationMs = (ticks / 10_000L).coerceAtLeast(0L),
                 sourceId = null,
             ),
         ).also { items[id] = it }
@@ -3229,6 +3232,21 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         val extras = android.os.Bundle().apply {
             // 不设 LYRICS_STATUS 时 getLong 默认返回 0，Car+ 就会去读歌词字段。
             putLong("ucar.media.metadata.LYRICS_STATUS", 0L)
+            /**
+             * 2026-12-02（#344）**把封面 tag 一起带上**。
+             *
+             * 用户实测：「播放队列在手机 app 上虽然也同步显示了，
+             *            但是手机上的播放队列看不到歌的封面图了」
+             *
+             * 根因：车机只回传 mediaId，`carItemToTrack()` 用
+             * `itemFromMemory(primaryTag = null)` 拼 Item，
+             * App 端列表按 `imageTags["Primary"]` 取图 → 空 → 没封面。
+             * 这里把 tag 塞进 extras，回传时取回来就能画出封面。
+             */
+            item.imageTags["Primary"]?.takeIf { it.isNotBlank() }?.let {
+                putString("etkn.primaryTag", it)
+            }
+            putLong("etkn.runtimeTicks", item.runTimeTicks)
         }
         return MediaItem.Builder()
             .setMediaId(item.id)

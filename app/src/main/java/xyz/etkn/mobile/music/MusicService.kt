@@ -838,7 +838,16 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
      * 缓存只为让同一次浏览（列列表 → 点播放全部）内顺序稳定，
      * 超时后重新洗牌，所以下次打开一定会变。
      */
-    private val SHUFFLE_TTL_MS = 10_000L
+    /**
+     * 随机列表缓存时长。
+     *
+     * 2026-12-02（#344）从 10 秒放宽到 5 分钟：用户可能翻看一会儿再点「播放全部」，
+     * 10 秒太短会让队列顺序和界面不一致（用户实测「加入播放队列时候好像又随机了一下」）。
+     *
+     * 5 分钟内重新进入同一节点仍然是同一顺序；超过就重新洗牌，
+     * 满足「每次打开都随机」。
+     */
+    private val SHUFFLE_TTL_MS = 300_000L
 
     /**
      * 2026-12-02（#344）**把单条扩展成整页**。
@@ -853,21 +862,39 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             carLog("播放全部：lastBrowseParent 为空，无法扩展")
             return emptyList()
         }
-        val page = childrenAsync(parent)
-        if (page.size <= 1) {
-            carLog("播放全部：parent=$parent 只返回 ${page.size} 条，无法扩展")
+        /**
+         * 2026-12-02（#344）**这里绝对不能调 `childrenAsync()`**。
+         *
+         * ## 用户实测
+         *
+         * 「歌单里面点击全部播放…但是问题是他不是按照当前看到的歌顺序加入到播放队列，
+         *   加入播放队列时候好像又随机了一下」
+         *
+         * 原因就是这里：`childrenAsync(parent)` 会**重新洗牌**，
+         * 拿到的是另一个随机顺序，跟用户屏幕上看到的不一样。
+         * 而且目标歌可能不在新列表里 → 扩展失败 → 只播 1 首
+         * （首页「播放全部」只播第一首就是这个）。
+         *
+         * ## 正确做法
+         *
+         * 只用**浏览时真正返回给 Car+ 的那份列表**（缓存），
+         * 保证队列顺序 ≡ 用户看到的顺序。
+         */
+        val cached: ImmutableList<MediaItem>? = when {
+            parent.startsWith("pl:") -> playlistCache[parent.substringAfter(':')]
+            parent == NODE_SONGS || parent == "recommend" || parent == "我的音乐" -> myMusicCache
+            else -> null
+        }
+        if (cached == null || cached.size <= 1) {
+            carLog("播放全部：parent=$parent 没有可用缓存（${cached?.size ?: 0} 条）")
             return emptyList()
         }
-        // 目标必须在这一页里，否则不扩展（避免点分组节点时误当歌曲）
-        if (page.none { it.mediaId == target.mediaId }) {
-            carLog(
-                "播放全部：parent=$parent 共 ${page.size} 条，但没有 ${target.mediaId}" +
-                    "（前3=${page.take(3).map { it.mediaId }}）",
-            )
+        if (cached.none { it.mediaId == target.mediaId }) {
+            carLog("播放全部：parent=$parent 缓存 ${cached.size} 条里没有 ${target.mediaId}")
             return emptyList()
         }
-        carLog("播放全部：parent=$parent 扩展成功 ${page.size} 条")
-        return page
+        carLog("播放全部：parent=$parent 用缓存 ${cached.size} 条（顺序与界面一致）")
+        return cached
     }
 
     /**
