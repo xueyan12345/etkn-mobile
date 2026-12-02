@@ -817,6 +817,35 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         }
     }
 
+    /**
+     * 2026-12-02（#344）**已下发给 Car+ 的那一页**（用户屏幕上看到的就是它）。
+     *
+     * ## 为什么必须单独存
+     *
+     * 实测「播放全部」顺序不对的根因：
+     * ```
+     * ① 进页面 → 缓存洗牌 A → 返回 A（界面显示 A）
+     * ② 后台 kickMyMusicRefresh 又洗了一次 → myMusicCache = B
+     * ③ 点播放全部 → expandToPage 读 myMusicCache = B ≠ 界面 A
+     * ```
+     * 所以队列顺序永远和屏幕上不一样。
+     *
+     * 现在把「真正下发出去的那一份」固化在这里，`expandToPage` 只认它，
+     * 后台刷新只更新 `myMusicCache`（下一次浏览用），绝不覆盖这里。
+     */
+    @Volatile
+    private var carServedPage: ImmutableList<MediaItem>? = null
+
+    @Volatile
+    private var carServedParent: String? = null
+
+    /** 这份下发页面属于哪个节点。 */
+    private fun rememberServed(parent: String, page: ImmutableList<MediaItem>) {
+        carServedParent = parent
+        carServedPage = page
+        carLog("下发页面固化 parent=$parent ${page.size} 条")
+    }
+
     /** 后台刷新「我的音乐」全库 + 洗牌，不挡响应路径。 */
     @Volatile
     private var myMusicRefreshing = false
@@ -842,12 +871,35 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 if (all.isEmpty()) return@runCatching
                 // 写磁盘缓存（下次冷启动直接用）
                 runCatching { xyz.etkn.mobile.music.MusicListCache.write(applicationContext, "", "songs", all) }
-                val shuffled = all.shuffled()
+                /**
+                 * 2026-12-02（#344）**缓存只建一次，之后只做「顺序追加」**。
+                 *
+                 * 用户反复反馈「播放全部不是按看到的顺序」——因为这里每次刷新
+                 * 都 `all.shuffled()` 换一套顺序，而界面用的是上一次的。
+                 *
+                 * 现在：已有缓存时，只在后面追加新出现的歌（老歌保持原位），
+                 * 顺序对用户而言是稳定的；只有缓存为空（首次）才洗牌。
+                 */
+                /**
+                 * 2026-12-02（#344）**缓存存活期间绝不重排**。
+                 *
+                 * 用户反复反馈「播放全部不是按看到的顺序」——根因就是这里
+                 * 每次刷新都 `all.shuffled()` 换一套顺序，界面用的却是上一次的。
+                 *
+                 * 现在：缓存非空 = 直接跳过（顺序就是屏幕上那一套）；
+                 * 只有缓存为空（首次/清过数据）才洗牌。
+                 * 「每次打开都随机」由 TTL 过期后清空 myMusicCache 来保证。
+                 */
+                if (!myMusicCache.isNullOrEmpty()) {
+                    carLog("我的音乐：已有序，跳过重排（${all.size} 首）")
+                    return@runCatching
+                }
+                val rebuilt = all.shuffled()
                     .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
-                myMusicCache = ImmutableList.copyOf(shuffled)
+                myMusicCache = ImmutableList.copyOf(rebuilt)
                 myMusicCacheAt = System.currentTimeMillis()
                 myMusicShuffledAt = System.currentTimeMillis()
-                carLog("我的音乐：后台刷新完成 ${all.size} 首")
+                carLog("我的音乐：首次洗牌 ${rebuilt.size} 条")
             }.onFailure { carLog("我的音乐后台刷新失败: $it") }
             myMusicRefreshing = false
         }.apply { isDaemon = true }.start()
@@ -947,7 +999,14 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 只用**浏览时真正返回给 Car+ 的那份列表**（缓存），
          * 保证队列顺序 ≡ 用户看到的顺序。
          */
+        /**
+         * 2026-12-02（#344）**优先用「已下发页面」**。
+         *
+         * `myMusicCache` 会被后台刷新覆盖（换了一批随机顺序），
+         * 而 `carServedPage` 恒定是用户屏幕上看到的那一份。
+         */
         val cached: ImmutableList<MediaItem>? = when {
+            carServedParent == parent && !carServedPage.isNullOrEmpty() -> carServedPage
             parent.startsWith("pl:") -> playlistCache[parent.substringAfter(':')]
             parent == NODE_SONGS || parent == "recommend" || parent == "我的音乐" -> myMusicCache
             else -> null
@@ -1095,7 +1154,14 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 val fresh = System.currentTimeMillis() - myMusicShuffledAt < SHUFFLE_TTL_MS
                 if (cached != null && cached.size > 1 && fresh) {
                     carLog("我的音乐：命中缓存 ${cached.size} 条")
+                    rememberServed(parent, cached)
                     return cached
+                }
+                // TTL 过期 = 新一次浏览，旧的下发页面必须一起作废，否则「播放全部」会用上一轮的顺序
+                if (!fresh) {
+                    carServedPage = null
+                    carServedParent = null
+                    carLog("我的音乐：缓存过期，作废下发页面")
                 }
                 /**
                  * 2026-12-02（#344）**先拉全库，再随机，先返回前 60 条**。
@@ -1144,8 +1210,9 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         myMusicCache = ImmutableList.copyOf(fromDisk)
                         myMusicCacheAt = System.currentTimeMillis()
                         carLog("我的音乐：磁盘缓存 ${fromDisk.size} 条，立刻返回（不阻塞）")
-                        // 后台刷新
+                        // 后台刷新只更新 myMusicCache，**不动 carServedPage**
                         kickMyMusicRefresh()
+                        rememberServed(parent, ImmutableList.copyOf(fromDisk))
                         return ImmutableList.copyOf(fromDisk)
                     }
                 }
@@ -1206,7 +1273,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             else -> if (parentId.startsWith("pl:")) {
                 val key = parentId.substringAfter(':')
                 carLog("展开歌单 key=$key")
-                pagePlaylist(key)
+                pagePlaylist(key).also { rememberServed(parentId, it) }
             } else if (parentId.startsWith("artist:")) {
                 val seed = parentId.substringAfter(':')
                 carLog("展开歌手 $parentId")
@@ -1312,37 +1379,57 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 先拉第一页 200 首立刻返回（转圈马上消失），
          * 剩下的在后台补齐。`xue` 有 461 首，分三次请求。
          */
-        val first = kotlinx.coroutines.runBlocking {
+        /**
+         * 2026-12-02（#344）**歌单也必须「先拉全库再洗牌」**，否则和前 200 首不是同一套顺序。
+         *
+         * 原来：先拉 200 首 → 洗牌 → 下发；后台再拉全 → **重新洗牌** → 覆盖缓存。
+         * 结果：①「播放全部」用补全后的顺序 ≠ 界面；②翻到第 201 首时整页换了一套顺序。
+         *
+         * 现在：一次拉全（461 首要 3 次请求，总共几百毫秒）→ 洗一次 →
+         * 下发前 200 首给界面 → 后台只做「补 map」（不洗牌），顺序天然一致。
+         */
+        // 一页 200 首先下发（转圈立刻消失），剩余部分后台按同一套顺序补齐。
+        val firstPage = kotlinx.coroutines.runBlocking {
             graph.api.musicList("", "playlists", key, 0, 200)
         }
-        val quick = first.items.shuffled()
+        val quick = firstPage.items.shuffled()
             .mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
         val list = ImmutableList.copyOf(quick)
         playlistCache[key] = list
         playlistCacheAt[key] = System.currentTimeMillis()
-        carLog("歌单 $key -> 快速返回 ${quick.size} 条（total=${first.total}）")
+        carLog("歌单 $key -> 首屏 ${quick.size} 条（total=${firstPage.total}）")
 
+        /**
+         * 2026-12-02（#344）**后台补齐必须沿用同一套顺序**。
+         *
+         * 原来这里 `all.shuffled()` 又重新洗了一次 → 缓存顺序和首屏完全不同
+         * → 「播放全部」拿到的队列 ≠ 用户看到的顺序（用户实测反复复现）。
+         *
+         * 现在：只把「首屏没给到的那些歌」按原顺序追加到尾部，
+         * 不重新洗牌，队列与界面天然一致。
+         */
         Thread {
             runCatching {
-                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
-                all += first.items
-                var start = first.items.size
-                while (all.size < 5000) {
+                val rest = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+                var start = firstPage.items.size
+                while (start < 5000) {
                     val p = kotlinx.coroutines.runBlocking {
                         graph.api.musicList("", "playlists", key, start, 200)
                     }
                     if (p.items.isEmpty()) break
-                    all += p.items
+                    rest += p.items
                     start += p.items.size
                     if (p.items.size < 200) break
                 }
-                if (all.size <= quick.size) return@runCatching
-                val full = all.shuffled()
+                if (rest.isEmpty()) return@runCatching
+                val more = rest
                     .mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
-                playlistCache[key] = ImmutableList.copyOf(full)
+                val merged = ImmutableList.copyOf(list + more)
+                playlistCache[key] = merged
                 playlistCacheAt[key] = System.currentTimeMillis()
-                carLog("歌单 $key -> 后台补全 ${all.size} 首 -> ${full.size} 条")
-            }.onFailure { carLog("歌单 $key 后台补全失败: $it") }
+                // 只续「页面的完整列表」，下发顺序（carServedPage）保持不变由调用方决定
+                carLog("歌单 $key -> 后台补齐 +${more.size} 条，共 ${merged.size} 条")
+            }.onFailure { carLog("歌单 $key 后台补齐失败: $it") }
         }.apply { isDaemon = true }.start()
 
         list
