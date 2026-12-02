@@ -52,28 +52,66 @@ import java.util.Locale
  * ```
  * 播放时本 App 的流量占绝对多数，全机口径足以反映真实下载速度。
  */
+/**
+ * 2026-12-02（#345）**改成 UID 口径 + 滑动平均**（用户实测「跟实际对不上」）。
+ *
+ * ## 实测数据（ADB 直采 wlan0，播放 4K 视频，`/tmp/netplay` 系列）
+ * ```
+ * 15:29:29  34,076 KB/s   ← 全机突发尖峰（别的进程在跑）
+ * 15:29:31  42,610 KB/s
+ * 15:29:33   8,526 KB/s
+ * 15:29:35   6,159 KB/s
+ * 15:29:38   4,269 KB/s   ← 播放器真实稳态
+ * ```
+ * 真实速度稳定在 4~5 MB/s，但 `getTotalRxBytes()` 是**整机**口径、
+ * 每秒只采一个点，正好撞上突发就显示 34~42 MB/s，和真实值差一个数量级。
+ *
+ * ## 改法
+ *
+ * ```
+ * TrafficStats.getUidRxBytes(Process.myUid())   // 只统计本 App
+ * 每 500ms 采一次，保留最近 6 个样本（3 秒窗口）取平均
+ * ```
+ * 滑动平均把突发摊平，读数稳定接近真实码率。
+ *
+ * **注意历史坑**：2026-11-28 曾改成 UID 口径但「一直显示 0」，原因是
+ * 单点采样 + 三级兜底把唯一生效路径挡死了（详见文件末尾注释）。
+ * 这里不做兜底分支，UID 值为空（-1）时才退回整机口径。
+ */
 @Composable
 fun rememberNetSpeed(): String {
     var speed by remember { mutableStateOf("0 B/s") }
     LaunchedEffect(Unit) {
+        val uid = android.os.Process.myUid()
+        val samples = ArrayDeque<Long>()   // 每次采样期间的字节增量
         var lastRx = 0L
+        var lastAt = 0L
         while (true) {
-            val rx = android.net.TrafficStats.getTotalRxBytes()
-            speed = when {
-                lastRx <= 0L || rx <= lastRx -> "0 B/s"
-                else -> {
-                    val bytes = rx - lastRx
-                    when {
-                        bytes >= 1024 * 1024 ->
-                            String.format(Locale.ROOT, "%.1f MB/s", bytes / 1048576f)
-                        bytes >= 1024 ->
-                            String.format(Locale.ROOT, "%.0f KB/s", bytes / 1024f)
-                        else -> "$bytes B/s"
-                    }
-                }
+            var rx = android.net.TrafficStats.getUidRxBytes(uid)
+            if (rx <= 0L) rx = android.net.TrafficStats.getTotalRxBytes()
+            val now = System.currentTimeMillis()
+            if (lastRx > 0L && lastAt > 0L && rx > lastRx) {
+                val elapsed = (now - lastAt).coerceAtLeast(1L)
+                // 换算成「每秒字节数」再入窗，采样间隔不齐也能平均
+                samples.addLast((rx - lastRx) * 1000L / elapsed)
+                while (samples.size > 6) samples.removeFirst()
             }
             lastRx = rx
-            kotlinx.coroutines.delay(1_000L)
+            lastAt = now
+
+            if (samples.isEmpty()) {
+                speed = "0 B/s"
+            } else {
+                val avg = samples.sum() / samples.size
+                speed = when {
+                    avg >= 1024L * 1024L ->
+                        String.format(Locale.ROOT, "%.1f MB/s", avg / 1048576f)
+                    avg >= 1024L ->
+                        String.format(Locale.ROOT, "%.0f KB/s", avg / 1024f)
+                    else -> "$avg B/s"
+                }
+            }
+            kotlinx.coroutines.delay(500L)
         }
     }
     return speed
