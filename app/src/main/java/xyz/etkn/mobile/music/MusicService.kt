@@ -514,24 +514,37 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                      * （歌单 / 我的音乐 / 分组），收到单条时把那一页全都带上，
                      * 起点设成被点的那首。
                      */
-                    val ordered: List<MediaItem> = if (fixed.size == 1) {
+                    /**
+                     * 2026-12-02（#344）**扩展成功与否用显式标志记录**。
+                     *
+                     * 原来用 `ordered === fixed` 比引用，扩展后列表内容已变但判断不可靠，
+                     * 实测起点算成 `idx=1`（用户点第一首却从第二首开始播）。
+                     */
+                    var expanded = false
+                    var ordered: List<MediaItem> = fixed
+                    if (fixed.size == 1) {
                         val one = fixed.first()
                         val more = runCatching { expandToPage(one) }.getOrDefault(emptyList())
                         if (more.size > 1) {
                             carLog("播放全部：单条扩展成 ${more.size} 首（当前=${one.mediaMetadata.title}）")
-                            more
+                            ordered = more
+                            expanded = true
                         } else {
-                            fixed
+                            carLog("播放全部：扩展失败，只播 1 首（${one.mediaMetadata.title}）")
                         }
-                    } else {
-                        fixed
                     }
-                    val realStart = if (ordered === fixed) {
+                    /**
+                     * 起点规则：
+                     * - **扩展成功**：定位到用户点的那首（它可能在第 250 位）
+                     * - **没扩展**（Car+ 本来就给了整页）：用 Car+ 指定的 startIndex
+                     */
+                    val realStart = if (expanded) {
+                        val idx = ordered.indexOfFirst { it.mediaId == fixed.first().mediaId }
+                        if (idx < 0) 0 else idx
+                    } else {
                         if (startIndex == androidx.media3.common.C.INDEX_UNSET) 0 else startIndex
-                    } else {
-                        // 扩展后要重新定位到用户点的那首
-                        ordered.indexOfFirst { it.mediaId == fixed.first().mediaId }.coerceAtLeast(0)
                     }
+                    carLog("播放全部：起点 idx=$realStart/${ordered.size}")
                     carLog("onSetMediaItems ${ordered.size} 条，补 URI 后 ${ordered.count { it.localConfiguration != null }} 条可播")
                     /**
                      * 2026-12-02（#344）**这里只返回完整队列，不要自己再 play()**。
