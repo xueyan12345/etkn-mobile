@@ -2381,46 +2381,38 @@ private fun DetailTopActions(
      *  · 单集详情（有 seriesId）：点红心弹一个二选一小菜单
      *  · 电影/整剧详情（没有 seriesId）：直接收藏，不弹
      */
-    var favChoice by remember { mutableStateOf(false) }
     val favIcon = if (item.userData.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
+    /**
+     * 2026-12-02（#345）**收藏不再问「整部剧还是本集」——一律收藏整部剧**。
+     *
+     * 用户原话：「那个收藏那个我想把刚才你加的那个收藏时候选集还是整个剧那个去掉，
+     *            就是只要收藏就是收藏整部剧，不要集」
+     *
+     * ## 原来
+     * ```
+     * 单集详情（有 seriesId）→ 弹二选一：收藏整部剧 / 只收本集
+     * 电影/整剧详情        → 直接收藏
+     * ```
+     * 二选一在手机上很别扭：用户点红心只是想「收藏这部剧」，
+     * 多一步选择、多一个误触机会（上一版还出过「点框外也触发收藏」的 bug）。
+     *
+     * ## 现在
+     * 单集页也直接走 `wholeSeries = true`：
+     * · 有 seriesId → 收藏整部剧（所有集都在收藏里出现）
+     * · 没有 seriesId（电影）→ 收藏它自己，`seriesId` 本身就是 null 时
+     *   `toggleFavorite(wholeSeries = true)` 内部会退回当前 item
+     */
     ArtworkIconButton(
         favIcon,
         if (item.userData.isFavorite) "取消收藏" else "收藏",
         {
-            if (item.seriesId != null && item.seriesId != item.id) {
-                favChoice = true
-            } else {
-                vm.toggleFavorite()
-            }
+            val hasSeries = item.seriesId != null && item.seriesId != item.id
+            vm.toggleFavorite(wholeSeries = hasSeries)
         },
         onGlass = onGlass,
         highlighted = item.userData.isFavorite,
         highlightColor = Color(0xFFFF3B30),
     )
-    if (favChoice) {
-        xyz.etkn.mobile.ui.components.IosAlertDialog(
-            title = "收藏到哪里",
-            message = "选「整部剧」以后，这部剧的所有集都会出现在收藏里",
-            confirmText = "收藏整部剧",
-            dismissText = "只收本集",
-            onConfirm = {
-                favChoice = false
-                vm.toggleFavorite(wholeSeries = true)
-            },
-            /**
-             * 2026-12-02（#345）**取消弹框 ≠ 选择「只收本集」**。
-             *
-             * 用户原话：
-             * 「如果我框里任何东西都不点，那个红心也被点上，
-             *   我觉得如果我不选框上那两个按钮，这个红心就不应该被触发，
-             *   反过来也一样，取消收藏也有这个问题」
-             *
-             * 这里只关弹框，不执行任何收藏动作。
-             * 真正的动作只有两个来源：确认按钮（整部剧）、取消按钮（本集）。
-             */
-            onDismiss = { favChoice = false },
-        ) {}
-    }
 
     showPicker?.let { series ->
         DownloadPicker(

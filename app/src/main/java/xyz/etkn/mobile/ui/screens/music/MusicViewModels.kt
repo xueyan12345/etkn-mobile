@@ -317,12 +317,21 @@ class MusicListViewModel(
      */
     private val _sort = MutableStateFlow(readSortPref())
 
+    /**
+     * 2026-12-02（#345）**随机排序的种子**。
+     *
+     * · 不持久化 —— 每次启动 App 重新洗一批，符合「随机」的直觉
+     * · 用户再点一次「随机排序」时换种子 → 立刻打乱一次
+     * · 排序期间种子不变 → 列表稳定，不会自己跳
+     */
+    private var shuffleSeed: Int = 0
+
     private fun sortPrefKey() = "music_sort_$tab"
     private fun readSortPref(): MusicSort = runCatching {
         val name = graph.app.getSharedPreferences("etkn_music_sort", android.content.Context.MODE_PRIVATE)
             .getString(sortPrefKey(), null)
         name?.let { MusicSort.valueOf(it) }
-    }.getOrNull() ?: MusicSort.FirstLetter
+    }.getOrNull() ?: MusicSort.Random
 
     private fun saveSortPref(v: MusicSort) {
         runCatching {
@@ -417,7 +426,7 @@ class MusicListViewModel(
                     xyz.etkn.mobile.music.MusicListCache.read(graph.app, parentId, tab)
                 }
                 if (cached.isNotEmpty()) {
-                    _sortedTracks.value = applySort(cached, _sort.value)
+                    _sortedTracks.value = applySort(cached, _sort.value, shuffleSeed)
                     _allLoaded.value = true
                 }
             }
@@ -426,7 +435,7 @@ class MusicListViewModel(
                 runCatching {
                     val all = loadEverything()
                     if (all.isNotEmpty()) {
-                        _sortedTracks.value = applySort(all, _sort.value)
+                        _sortedTracks.value = applySort(all, _sort.value, shuffleSeed)
                         _allLoaded.value = true
                         /** 写回缓存（下次进页面秒开）。 */
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -442,7 +451,7 @@ class MusicListViewModel(
             /** 其他 tab（专辑/歌手/歌单）：保持分页（本身就是分组卡片，不需要全量）。 */
             viewModelScope.launch {
                 combine(_sort, _paged) { sort, page ->
-                    applySort(page.items.filter { it.isAudio && !it.isMusicGroup }, sort)
+                    applySort(page.items.filter { it.isAudio && !it.isMusicGroup }, sort, shuffleSeed)
                 }.collect { _sortedTracks.value = it }
             }
         }
@@ -466,8 +475,20 @@ class MusicListViewModel(
      * 中途给 UI 一个 loading 标记，避免用户以为没反应。
      */
     fun setSort(value: MusicSort) {
-        if (_sort.value == value) return
-        _sort.value = value
+        /**
+         * 2026-12-02（#345）**重复点「随机排序」要重新洗一批**。
+         *
+         * 原来 `if (_sort.value == value) return` 会在重复点击时直接返回，
+         * 用户点十次「随机排序」看到的还是同一套顺序，会以为按钮坏了。
+         * 现在：同一个 Random 再点一次 = 换种子 + 重排；其它排序保持原逻辑。
+         */
+        if (_sort.value == value) {
+            if (value != MusicSort.Random) return
+            shuffleSeed = (shuffleSeed + 1) or (System.nanoTime().toInt() shl 1)
+        } else {
+            _sort.value = value
+            if (value == MusicSort.Random) shuffleSeed = System.nanoTime().toInt()
+        }
         saveSortPref(value)
         /** 全量拉取后重排（歌曲 tab / 歌单 / 歌手全部歌曲；其他 tab 本身就是分组卡片）。 */
         if (tab == "songs" || tab == "playlists" || tracksOnly) {
@@ -480,7 +501,7 @@ class MusicListViewModel(
                     } else {
                         loadEverything()
                     }
-                    _sortedTracks.value = applySort(all, value)
+                    _sortedTracks.value = applySort(all, value, shuffleSeed)
                     _allLoaded.value = true
                 }
                 _sortLoading.value = false
@@ -504,7 +525,7 @@ class MusicListViewModel(
         viewModelScope.launch {
             val all = loadEverything()
             /** 用户口径（#47）「播放全部」按当前排序整体进队列。 */
-            val ordered = applySort(all, _sort.value)
+            val ordered = applySort(all, _sort.value, shuffleSeed)
             if (ordered.isNotEmpty()) {
                 graph.music.play(ordered, 0, "$tab:$key")
                 onDone(ordered.size)
@@ -570,6 +591,19 @@ class MusicListViewModel(
  * 用户口径（2026-11-27，#34）**歌曲排序方式**（和参考图的四项一致）。
  */
 enum class MusicSort(val label: String) {
+    /**
+     * 2026-12-02（#345）**「随机排序」放第一位，且是默认排序**。
+     *
+     * 用户原话：
+     * ``` 「这个歌曲列表加个随机排序列表，还有那个歌单那快也加，
+     *      放在这几个排序的上方，第一个就是随机排序，
+     *      然后这个app打开默认就设置第一个味随机排序」
+     * ```
+     *
+     * 枚举顺序 = 菜单显示顺序（UI 用 `MusicSort.entries.forEach`），
+     * 所以 Random 声明在第一个，菜单里就排第一。
+     */
+    Random("随机排序"),
     AddedTime("按添加时间排序"),
     FirstLetter("按首字母排序"),
     ArtistLetter("按歌手首字母"),
@@ -612,7 +646,26 @@ private fun pinyinInitial(text: String): String {
     return result
 }
 
-private fun applySort(list: List<Item>, sort: MusicSort): List<Item> = when (sort) {
+/**
+ * 2026-12-02（#345）**随机排序必须「稳定」**。
+ *
+ * ## 为什么不能直接 `shuffled()`
+ * `applySort()` 每次排序被调用都会执行 —— 切 tab、刷新、翻页后重排都会调。
+ * 如果里面直接 `shuffled()`，同一批歌每调一次顺序就变一次：
+ * ```
+ * 用户看到的列表    A B C
+ * 后台重排一次      C A B   ← 列表自己跳动
+ * 点第 3 首         播的是别的歌
+ * ```
+ *
+ * ## 做法
+ * ``` 用 (歌曲 id + 种子) 的 hashCode 当排序键 ```
+ * · 同一个种子、同一批歌 → 每次都算出同一个顺序（稳定）
+ * · 用户重新点一次「随机排序」→ 换种子 → 整体打乱一次（可预期）
+ */
+private fun shuffleKeyOf(id: String, seed: Int): Int = (id + ":" + seed).hashCode()
+
+private fun applySort(list: List<Item>, sort: MusicSort, shuffleSeed: Int = 0): List<Item> = when (sort) {
     MusicSort.AddedTime -> list.sortedByDescending { it.dateCreated ?: "" }
     /**
      * 用户口径（#11/#13）**按首字母：纯字符串比较，从 A 开始**。
@@ -623,4 +676,5 @@ private fun applySort(list: List<Item>, sort: MusicSort): List<Item> = when (sor
     MusicSort.FirstLetter -> list.sortedBy { sortKeyOf(it.name) }
     MusicSort.ArtistLetter -> list.sortedBy { sortKeyOf(it.artistLine) + "\u0000" + it.name.lowercase() }
     MusicSort.PlayCount -> list.sortedByDescending { it.userData.playCount }
+    MusicSort.Random -> list.sortedBy { shuffleKeyOf(it.id, shuffleSeed) }
 }

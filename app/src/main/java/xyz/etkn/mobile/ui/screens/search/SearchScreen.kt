@@ -337,7 +337,16 @@ fun SearchScreen() {
                 .padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            SearchScope.entries.forEach { option ->
+            /**
+             * 2026-12-02（#345）**搜索页不再显示「MV」分类**。
+             *
+             * 用户原话：「搜索这个把mv这项去掉吧」
+             *
+             * 只过滤显示，枚举值 `SearchScope.MusicVideo` 保留 ——
+             * 它被 `SearchViewModel` 的 when 分支和 `searchMusicVideos()` 引用，
+             * 直接删枚举会让那些分支编译失败。功能留着，入口不露。
+             */
+            SearchScope.entries.filter { it != SearchScope.MusicVideo }.forEach { option ->
                 val sel = option == scope
                 Box(
                     Modifier.weight(1f)

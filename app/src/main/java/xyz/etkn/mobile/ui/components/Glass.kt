@@ -230,7 +230,30 @@ fun GlassBackBar(
                 Modifier.size(44.dp).clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
-                Canvas(Modifier.size(13.dp, 21.dp)) {
+                /**
+                 * 2026-12-02（#345）**返回箭头 13×21dp → 11×18dp，和右侧 20dp 图标同视觉高度**。
+                 *
+                 * 用户原话：「这个界面最上方的左边的返回键和中间的剧名你设计的是一样大的吗」
+                 * 接着：「你不要以我截图上的测量数据为准…你要按照代码当前的实际数据修改」
+                 *
+                 * ## 代码里的实际值（不是截图量的）
+                 * ```
+                 * 返回箭头  Canvas 21dp 高，路径 0.08h→0.92h  = 0.84 × 21 ≈ 17.6dp 可见
+                 * 右侧图标  Icon 20dp，Material 24 视口内含 ~2dp 留白 ≈ 16.7dp 可见
+                 * 剧名      17sp SemiBold，汉字字面高 ≈ 0.88em ≈ 15dp
+                 * ```
+                 * 三者 17.6 / 16.7 / 15 逐级递减，各用一套标准，所以看着不齐。
+                 *
+                 * ## 现在
+                 * ```
+                 * Canvas 18dp 高，路径 0.84 × 18 ≈ 15.1dp 可见
+                 * ```
+                 * 略小于图标的 16.7dp —— 视觉上 chevron 本来就该比实心图标「轻」一点，
+                 * 严格等值反而会让它显得笨重。线宽保持 2.2dp：尺寸缩小后线相对变粗，
+                 * 正好补回手绘描边比 Material 图标偏细的问题。
+                 * 点击区域仍是外层 44dp，不影响触控。
+                 */
+                Canvas(Modifier.size(11.dp, 18.dp)) {
                     val w = size.width
                     val h = size.height
                     val stroke = 2.2.dp.toPx()
