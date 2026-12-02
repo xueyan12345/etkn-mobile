@@ -871,8 +871,34 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             // 2026-12-02（#344）「我的音乐」占第一槽。第一槽 Car+ 认的 id 关键字是
             // `recommend`、标题「精彩推荐」，所以两种写法都认，避免匹配不上变空。
             // 原来单独的 NODE_RECOMMENDED 分支已合并到这里（两者 id 相同会重复分支编译失败）。
-            NODE_SONGS, "recommend", "RECOMMEND", "精彩推荐", "推荐", "我的音乐" ->
-                page("songs", shuffle = true).also { carLog("我的音乐($parentId) -> ${it.size} 条") }
+            NODE_SONGS, "recommend", "RECOMMEND", "精彩推荐", "推荐", "我的音乐" -> {
+                /**
+                 * 2026-12-02（#344）**全库随机**（用户明确要求）。
+                 *
+                 * 用户原话：「首页全部音乐的随机不是全库音乐随机」
+                 *
+                 * 原来调 `page("songs", shuffle = true)`，但它先取前 60 首
+                 * （`musicList("", tab, "", 0, 60)`）再打乱 ——
+                 * 永远只在这 60 首里换顺序，全库 601 首大部分根本出不来。
+                 *
+                 * 现在：翻页把全库拉完，打乱后整批交给车机。
+                 */
+                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+                var startIdx = 0
+                while (all.size < 3000) {
+                    val p = kotlinx.coroutines.runBlocking {
+                        graph.api.musicList("", "songs", "", startIdx, 200)
+                    }
+                    if (p.items.isEmpty()) break
+                    all += p.items
+                    startIdx += p.items.size
+                    if (p.items.size < 200) break
+                }
+                val shuffled = all.shuffled()
+                    .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
+                carLog("我的音乐：全库 ${all.size} 首 -> 随机 ${shuffled.size} 条")
+                ImmutableList.copyOf(shuffled)
+            }
             NODE_ARTISTS -> {
                 // 2026-12-02（#344）**歌手 / 歌单两栏改成真正的分组，不再直接铺歌**。
                 //

@@ -2792,7 +2792,39 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             }
         }
         val index = p.currentMediaItemIndex
-        val current = p.currentMediaItem?.mediaId?.let(items::get)
+        /**
+         * 2026-12-02（#344）**`current` 不能只靠 `items` map**。
+         *
+         * ## 实测（车机点歌，`ETKN-Lyric` 零输出）
+         *
+         * 车机点歌走 `onSetMediaItems` 塞进队列，**没有经过浏览列表的 `items` 登记**，
+         * 于是 `items::get` 返回 null → `current = null`
+         * → 下面 `current?.let { ... }` 整块跳过 → 歌词从来不去加载。
+         *
+         * 播放器里明明有歌在播（`resolve 回源` 日志也在打），
+         * 只是我们自己的 map 没登记。
+         *
+         * 修法：map 里没有再退回播放器的 MediaItem，自己拼一个最小 Item。
+         */
+        val current = p.currentMediaItem?.let { mi ->
+            items[mi.mediaId] ?: run {
+                val id = mi.mediaId
+                if (id.isBlank()) return@run null
+                val md = mi.mediaMetadata
+                itemFromMemory(
+                    MusicMemory(
+                        itemId = id,
+                        name = md.title?.toString().orEmpty(),
+                        artist = md.artist?.toString().orEmpty(),
+                        album = md.albumTitle?.toString().orEmpty(),
+                        primaryTag = null,
+                        positionMs = 0L,
+                        durationMs = 0L,
+                        sourceId = null,
+                    ),
+                ).also { items[id] = it }
+            }
+        }
         /**
          * 用户口径（2026-11-28，#193）**车机卡片要显示歌词**。
          *
