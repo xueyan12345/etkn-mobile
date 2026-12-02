@@ -431,6 +431,36 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     return Futures.immediateFuture(LibraryResult.ofItem(root, params))
                 }
 
+                /**
+                 * 2026-12-02（#344）**搜索入口在这里，不是 onPlayFromSearch**。
+                 *
+                 * media3 里没有独立的 `onPlayFromSearch`：Car+ 的搜索请求会被转换成
+                 * 一个带 `RequestMetadata.searchQuery` 的 MediaItem 走 `onSetMediaItems`。
+                 * 官方文档写明 legacy 的 `playFromSearch`/`prepareFromSearch` 都映射到这里。
+                 */
+                override fun onSetMediaItems(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    mediaItems: MutableList<MediaItem>,
+                    startIndex: Int,
+                    startPositionMs: Long,
+                ): com.google.common.util.concurrent.ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    val query = mediaItems.firstOrNull()
+                        ?.requestMetadata?.searchQuery
+                        ?.trim()
+                        .orEmpty()
+                    if (query.isEmpty()) {
+                        return com.google.common.util.concurrent.Futures.immediateFuture(
+                            MediaSession.MediaItemsWithStartPosition(mediaItems, startIndex, startPositionMs),
+                        )
+                    }
+                    carLog("onSetMediaItems 搜索: $query")
+                    val hits = searchSongs(query)
+                    return com.google.common.util.concurrent.Futures.immediateFuture(
+                        MediaSession.MediaItemsWithStartPosition(hits, 0, 0L),
+                    )
+                }
+
                 override fun onGetChildren(
                     session: androidx.media3.session.MediaLibraryService.MediaLibrarySession,
                     browser: MediaSession.ControllerInfo,
@@ -753,6 +783,25 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 .build(),
         )
         .build()
+
+    /**
+     * 2026-12-02（#344）**Car+ 搜索**。
+     *
+     * 走服务端搜索接口，命中后转成可播条目（带占位 URI，播放时由 resolve() 换直链）。
+     */
+    private fun searchSongs(query: String): MutableList<MediaItem> = try {
+        val graph = applicationContext.graph
+        val urls = graph.sessions.current?.let(graph::images)
+        val page = kotlinx.coroutines.runBlocking {
+            graph.api.musicList("", "songs", query, 0, 50)
+        }
+        val out = page.items.mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
+        carLog("搜索「$query」-> ${out.size} 首")
+        out.toMutableList()
+    } catch (e: Throwable) {
+        carLog("searchSongs($query) 失败: ${e}")
+        mutableListOf()
+    }
 
     /**
      * 2026-12-02（#344）**展开一个服务端歌单**。
