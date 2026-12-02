@@ -801,7 +801,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         val graph = applicationContext.graph
         val urls = graph.sessions.current?.let(graph::images)
         /** 拉一页音乐列表并转成 Car+ 的条目。块内阻塞调用在 worker 线程上跑。 */
-        fun page(tab: String, limit: Int = 60): ImmutableList<MediaItem> {
+        fun page(tab: String, limit: Int = 60, shuffle: Boolean = false): ImmutableList<MediaItem> {
             // 2026-12-01（#344）**三个 tab 各有各的键，不能都读 Items**：
             //   songs / artists → Items
             //   playlists       → Playlists
@@ -843,7 +843,13 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             val songs = rows.mapNotNull { item ->
                 runCatching { graph.music.carItem(item, urls) }.getOrNull()
             }
-            return ImmutableList.copyOf(songs)
+            /**
+             * 2026-12-02（#344）**「我的音乐」随机排序**（用户要求）。
+             *
+             * 用户原话：「这个界面的歌曲能默认让他把我所有的歌随机排序显示吗」
+             * 原来按服务端顺序（字母序）出，每次打开都是同一批。
+             */
+            return ImmutableList.copyOf(if (shuffle) songs.shuffled() else songs)
         }
 
         when (parentId) {
@@ -866,7 +872,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             // `recommend`、标题「精彩推荐」，所以两种写法都认，避免匹配不上变空。
             // 原来单独的 NODE_RECOMMENDED 分支已合并到这里（两者 id 相同会重复分支编译失败）。
             NODE_SONGS, "recommend", "RECOMMEND", "精彩推荐", "推荐", "我的音乐" ->
-                page("songs").also { carLog("我的音乐($parentId) -> ${it.size} 条") }
+                page("songs", shuffle = true).also { carLog("我的音乐($parentId) -> ${it.size} 条") }
             NODE_ARTISTS -> {
                 // 2026-12-02（#344）**歌手 / 歌单两栏改成真正的分组，不再直接铺歌**。
                 //
@@ -1002,11 +1008,29 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
     private fun pagePlaylist(key: String): ImmutableList<MediaItem> = try {
         val graph = applicationContext.graph
         val urls = graph.sessions.current?.let(graph::images)
-        val page = kotlinx.coroutines.runBlocking {
-            graph.api.musicList("", "playlists", key, 0, 200)
+        /**
+         * 2026-12-02（#344）**歌单要翻页拉全 + 随机排序**（用户要求）。
+         *
+         * 用户原话：「歌单那个我也想每次点进去都随机排序显示」
+         *
+         * 服务端单页上限 200（实测传 1000 也只回 200），
+         * 而 `xue` 有 461 首、`zhang` 有 140 首，
+         * 原来只拉第一页 → 后 261 首永远看不到。
+         */
+        val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+        var start = 0
+        while (all.size < 2000) {
+            val p = kotlinx.coroutines.runBlocking {
+                graph.api.musicList("", "playlists", key, start, 200)
+            }
+            if (p.items.isEmpty()) break
+            all += p.items
+            start += p.items.size
+            if (p.items.size < 200) break
         }
-        val out = page.items.mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
-        carLog("歌单 $key -> ${out.size} 首（total=${page.total}）")
+        val out = all.shuffled()
+            .mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
+        carLog("歌单 $key -> 拉全 ${all.size} 首，随机后 ${out.size} 条")
         ImmutableList.copyOf(out)
     } catch (e: Throwable) {
         carLog("pagePlaylist($key) 失败: ${e}")
