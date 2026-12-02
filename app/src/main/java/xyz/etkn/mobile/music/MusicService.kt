@@ -882,8 +882,11 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     if (p.items.size < 200) break
                 }
                 if (all.isEmpty()) return@runCatching
-                // 写磁盘缓存（下次冷启动直接用）
-                runCatching { xyz.etkn.mobile.music.MusicListCache.write(applicationContext, "", "songs", all) }
+                // 磁盘缓存写「已洗好的顺序」，下次冷启动原样复用，不再二次洗牌
+                val shuffledForDisk = all.shuffled()
+                runCatching {
+                    xyz.etkn.mobile.music.MusicListCache.write(applicationContext, "", "songs", shuffledForDisk)
+                }
                 /**
                  * 2026-12-02（#344）**缓存只建一次，之后只做「顺序追加」**。
                  *
@@ -907,7 +910,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     carLog("我的音乐：已有序，跳过重排（${all.size} 首）")
                     return@runCatching
                 }
-                val rebuilt = all.shuffled()
+                val rebuilt = shuffledForDisk
                     .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
                 myMusicCache = ImmutableList.copyOf(rebuilt)
                 myMusicCacheAt = System.currentTimeMillis()
@@ -1287,11 +1290,32 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 }.getOrNull()
                 if (!disk.isNullOrEmpty()) {
                     val urls2 = graph.sessions.current?.let(graph::images)
-                    val fromDisk = disk.shuffled()
+                    /**
+                     * 2026-12-02（#344）**磁盘缓存不再洗牌，原样用**。
+                     *
+                     * ## 实测（v1.79.57，`car_browse.log`）
+                     * ```
+                     * 13:43:38  下发页面固化 601 条       ← 第 1 次请求
+                     * 13:43:39  缓存过期，作废下发页面     ← 被作废
+                     * 13:43:39  下发页面固化 601 条       ← 第 2 次请求（另一套顺序）
+                     * ```
+                     * Car+ 1 秒内请求两次，`disk.shuffled()` 两次洗出不同结果 →
+                     * 界面用第 1 套、播放用第 2 套 → **永远对不上**。
+                     *
+                     * 磁盘里存的就该是「一次洗好后固定下来」的顺序，
+                     * 每次读出来原样用，要做新随机交给 TTL 过期后的后台刷新。
+                     */
+                    val fromDisk = disk
                         .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls2) }.getOrNull() }
                     if (fromDisk.size > 1) {
                         myMusicCache = ImmutableList.copyOf(fromDisk)
                         myMusicCacheAt = System.currentTimeMillis()
+                        /**
+                         * **必须同时置 `myMusicShuffledAt`**，否则是 0：
+                         * 下一次请求算 `now - 0 > TTL` → 判定「缓存过期」→
+                         * 把刚固化的下发页面作废 → Car+ 两次请求拿到两套顺序。
+                         */
+                        myMusicShuffledAt = System.currentTimeMillis()
                         carLog("我的音乐：磁盘缓存 ${fromDisk.size} 条，立刻返回（不阻塞）")
                         // 后台刷新只更新 myMusicCache，**不动 carServedPage**
                         kickMyMusicRefresh()
