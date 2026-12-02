@@ -1001,25 +1001,54 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     carLog("我的音乐：命中缓存 ${cached.size} 条")
                     return cached
                 }
-                carLog("我的音乐：重新洗牌（缓存过期=${!fresh}）")
-                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
-                var startIdx = 0
-                while (all.size < 3000) {
-                    val p = kotlinx.coroutines.runBlocking {
-                        graph.api.musicList("", "songs", "", startIdx, 200)
-                    }
-                    if (p.items.isEmpty()) break
-                    all += p.items
-                    startIdx += p.items.size
-                    if (p.items.size < 200) break
+                /**
+                 * 2026-12-02（#344）**先快后全**（用户要求）。
+                 *
+                 * 用户原话：
+                 * 「我希望转圈快，可以先返回60，然后后面...
+                 *   先显示60个，然后后边60个我肯定不会马上翻到61，
+                 *   你在后边继续加载，继续加载全库」
+                 *
+                 * 所以第一次只拉**前 200 首**（一次请求，几百毫秒），
+                 * 立刻随机返回，转圈马上消失；
+                 * 全库（601 首）在后台慢慢补齐，补好后下一次浏览就是完整随机。
+                 */
+                carLog("我的音乐：快速返回（先拉 200 首）")
+                val first = kotlinx.coroutines.runBlocking {
+                    graph.api.musicList("", "songs", "", 0, 200)
                 }
-                val shuffled = all.shuffled()
+                val quick = first.items.shuffled()
                     .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
-                val list = ImmutableList.copyOf(shuffled)
-                myMusicCache = list
+                val quickList = ImmutableList.copyOf(quick)
+                myMusicCache = quickList
                 myMusicCacheAt = System.currentTimeMillis()
-                carLog("我的音乐：全库 ${all.size} 首 -> 随机 ${shuffled.size} 条")
-                ImmutableList.copyOf(shuffled)
+                carLog("我的音乐：快速返回 ${quick.size} 条（total=${first.total}）")
+
+                // 后台补全库：补好后替换缓存，下次进来就是完整随机
+                Thread {
+                    runCatching {
+                        val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+                        all += first.items
+                        var startIdx = first.items.size
+                        while (all.size < 5000) {
+                            val p = kotlinx.coroutines.runBlocking {
+                                graph.api.musicList("", "songs", "", startIdx, 200)
+                            }
+                            if (p.items.isEmpty()) break
+                            all += p.items
+                            startIdx += p.items.size
+                            if (p.items.size < 200) break
+                        }
+                        if (all.size <= quick.size) return@runCatching
+                        val full = all.shuffled()
+                            .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
+                        myMusicCache = ImmutableList.copyOf(full)
+                        myMusicCacheAt = System.currentTimeMillis()
+                        carLog("我的音乐：后台补全 ${all.size} 首 -> ${full.size} 条")
+                    }.onFailure { carLog("我的音乐后台补全失败: $it") }
+                }.apply { isDaemon = true }.start()
+
+                quickList
             }
             NODE_ARTISTS -> {
                 // 2026-12-02（#344）**歌手 / 歌单两栏改成真正的分组，不再直接铺歌**。
@@ -1172,24 +1201,45 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 而 `xue` 有 461 首、`zhang` 有 140 首，
          * 原来只拉第一页 → 后 261 首永远看不到。
          */
-        val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
-        var start = 0
-        while (all.size < 2000) {
-            val p = kotlinx.coroutines.runBlocking {
-                graph.api.musicList("", "playlists", key, start, 200)
-            }
-            if (p.items.isEmpty()) break
-            all += p.items
-            start += p.items.size
-            if (p.items.size < 200) break
+        /**
+         * 2026-12-02（#344）**歌单也先快后全**（同「我的音乐」）。
+         *
+         * 先拉第一页 200 首立刻返回（转圈马上消失），
+         * 剩下的在后台补齐。`xue` 有 461 首，分三次请求。
+         */
+        val first = kotlinx.coroutines.runBlocking {
+            graph.api.musicList("", "playlists", key, 0, 200)
         }
-        val out = all.shuffled()
+        val quick = first.items.shuffled()
             .mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
-        val list = ImmutableList.copyOf(out)
-        // 同上：随机结果要稳定，否则「播放全部」补队列时找不到目标歌
+        val list = ImmutableList.copyOf(quick)
         playlistCache[key] = list
         playlistCacheAt[key] = System.currentTimeMillis()
-        carLog("歌单 $key -> 拉全 ${all.size} 首，随机后 ${out.size} 条")
+        carLog("歌单 $key -> 快速返回 ${quick.size} 条（total=${first.total}）")
+
+        Thread {
+            runCatching {
+                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+                all += first.items
+                var start = first.items.size
+                while (all.size < 5000) {
+                    val p = kotlinx.coroutines.runBlocking {
+                        graph.api.musicList("", "playlists", key, start, 200)
+                    }
+                    if (p.items.isEmpty()) break
+                    all += p.items
+                    start += p.items.size
+                    if (p.items.size < 200) break
+                }
+                if (all.size <= quick.size) return@runCatching
+                val full = all.shuffled()
+                    .mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
+                playlistCache[key] = ImmutableList.copyOf(full)
+                playlistCacheAt[key] = System.currentTimeMillis()
+                carLog("歌单 $key -> 后台补全 ${all.size} 首 -> ${full.size} 条")
+            }.onFailure { carLog("歌单 $key 后台补全失败: $it") }
+        }.apply { isDaemon = true }.start()
+
         list
     } catch (e: Throwable) {
         carLog("pagePlaylist($key) 失败: ${e}")
