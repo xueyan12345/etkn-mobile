@@ -817,6 +817,42 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         }
     }
 
+    /** 后台刷新「我的音乐」全库 + 洗牌，不挡响应路径。 */
+    @Volatile
+    private var myMusicRefreshing = false
+
+    private fun kickMyMusicRefresh() {
+        if (myMusicRefreshing) return
+        myMusicRefreshing = true
+        val graph = applicationContext.graph
+        Thread {
+            runCatching {
+                val urls = graph.sessions.current?.let { graph.images(it) }
+                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+                var startIdx = 0
+                while (all.size < 5000) {
+                    val p = kotlinx.coroutines.runBlocking {
+                        graph.api.musicList("", "songs", "", startIdx, 200)
+                    }
+                    if (p.items.isEmpty()) break
+                    all += p.items
+                    startIdx += p.items.size
+                    if (p.items.size < 200) break
+                }
+                if (all.isEmpty()) return@runCatching
+                // 写磁盘缓存（下次冷启动直接用）
+                runCatching { xyz.etkn.mobile.music.MusicListCache.write(applicationContext, "", "songs", all) }
+                val shuffled = all.shuffled()
+                    .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
+                myMusicCache = ImmutableList.copyOf(shuffled)
+                myMusicCacheAt = System.currentTimeMillis()
+                myMusicShuffledAt = System.currentTimeMillis()
+                carLog("我的音乐：后台刷新完成 ${all.size} 首")
+            }.onFailure { carLog("我的音乐后台刷新失败: $it") }
+            myMusicRefreshing = false
+        }.apply { isDaemon = true }.start()
+    }
+
     /**
      * 2026-12-02（#344）**把车机送来的队列登记进 App 状态**。
      *
@@ -1074,42 +1110,50 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                  * 现在：翻页拉完整个库 → 洗牌 → 先返回 60 条让界面立刻出来，
                  * 剩下的 541 条在后台补进缓存（下次进来就是完整的随机序列）。
                  */
-                carLog("我的音乐：开始拉全库")
-                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
-                var startIdx = 0
-                while (all.size < 5000) {
-                    val p = kotlinx.coroutines.runBlocking {
-                        graph.api.musicList("", "songs", "", startIdx, 200)
-                    }
-                    if (p.items.isEmpty()) break
-                    all += p.items
-                    startIdx += p.items.size
-                    if (p.items.size < 200) break
-                }
-                carLog("我的音乐：全库 ${all.size} 首，开始随机")
-                val shuffledAll = all.shuffled()
-                myMusicShuffledAt = System.currentTimeMillis()
-                // 先返回前 60 条（随机后的），界面立刻能显示
-                val first60 = shuffledAll.take(60)
-                    .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
-                val quickList = ImmutableList.copyOf(first60)
-                myMusicCache = quickList
-                myMusicCacheAt = System.currentTimeMillis()
-                carLog("我的音乐：全库随机后先返回 ${first60.size} 条（总 ${all.size}）")
-
-                // 后台补剩下部分（顺序沿用这次的洗牌结果）
-                Thread {
-                    runCatching {
-                        val rest = shuffledAll.drop(60)
-                            .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
-                        if (rest.isEmpty()) return@runCatching
-                        myMusicCache = ImmutableList.copyOf(first60 + rest)
+                /**
+                 * 2026-12-02（#344）**冷启动不再同步等全库**（用户要「转圈快」）。
+                 *
+                 * ## 实测时间线（冷启动，`/tmp/spin2.log`）
+                 *
+                 * ```
+                 * 12:57:17  onGetChildren(parent=recommend)   ← Car+ 来要数据，转圈开始
+                 * 12:57:17  我的音乐：开始拉全库
+                 * 12:57:19  全库 601 首，开始随机              ← 卡了 2 秒
+                 * 12:57:19  返回 60 条                        ← 转圈才消失
+                 * ```
+                 *
+                 * 这 2 秒就是两个转圈一直转的原因。
+                 *
+                 * ## 新策略
+                 *
+                 * ```
+                 * ① 内存缓存命中        → 立刻返回（0ms）
+                 * ② 磁盘缓存有内容      → 立刻返回上次的顺序（几十 ms）
+                 * ③ 都没有              → 先返回空，后台拉；拉完写缓存，下次进来就有了
+                 * ```
+                 * 后台拉全库 + 洗牌始终跑，但**不再挡在响应路径上**。
+                 */
+                val disk = runCatching {
+                    xyz.etkn.mobile.music.MusicListCache.read(applicationContext, "", "songs")
+                }.getOrNull()
+                if (!disk.isNullOrEmpty()) {
+                    val urls2 = graph.sessions.current?.let(graph::images)
+                    val fromDisk = disk.shuffled()
+                        .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls2) }.getOrNull() }
+                    if (fromDisk.size > 1) {
+                        myMusicCache = ImmutableList.copyOf(fromDisk)
                         myMusicCacheAt = System.currentTimeMillis()
-                        carLog("我的音乐：后台补全 ${first60.size + rest.size} 条")
-                    }.onFailure { carLog("我的音乐后台补全失败: $it") }
-                }.apply { isDaemon = true }.start()
+                        carLog("我的音乐：磁盘缓存 ${fromDisk.size} 条，立刻返回（不阻塞）")
+                        // 后台刷新
+                        kickMyMusicRefresh()
+                        return ImmutableList.copyOf(fromDisk)
+                    }
+                }
 
-                quickList
+                // 连磁盘缓存都没有（首次安装/清过数据）：先给空，后台拉
+                carLog("我的音乐：无可用缓存，先返回空，后台拉全库")
+                kickMyMusicRefresh()
+                ImmutableList.of()
             }
             NODE_ARTISTS -> {
                 // 2026-12-02（#344）**歌手 / 歌单两栏改成真正的分组，不再直接铺歌**。
