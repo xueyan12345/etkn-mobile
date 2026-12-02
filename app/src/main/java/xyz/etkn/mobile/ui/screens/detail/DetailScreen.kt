@@ -2404,6 +2404,10 @@ private fun SeasonChip(label: String, active: Boolean, onClick: () -> Unit) {
     )
 }
 
+/**
+ * 用户口径（2026-11-23）：剧集下载要能选集 —— 多选 + 全选。
+ */
+@Composable
 private fun DownloadPicker(series: Item, onDismiss: () -> Unit) {
     val graph = LocalContext.current.graph
     val menu = LocalItemMenu.current
