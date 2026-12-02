@@ -126,7 +126,7 @@ fun CacheManagerScreen() {
                 Text("一键清理", fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Medium)
             }
         }
-        Spacer(Modifier.height(LocalBottomInset.current + 24.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
