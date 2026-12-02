@@ -840,7 +840,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         val key: (xyz.etkn.mobile.data.model.Item) -> String = if (byArtist) {
             { it.artistLine.ifEmpty { it.name } }
         } else {
-            { it.album.ifEmpty { it.name } }
+            { it.album.orEmpty().ifEmpty { it.name } }
         }
         val same = if (seed == null) emptyList() else all.filter { key(it) == key(seed) }
         val out = same.mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
