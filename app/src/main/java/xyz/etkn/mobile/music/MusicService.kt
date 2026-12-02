@@ -715,27 +715,19 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             // id 关键字」去匹配四个格子（RECOMMEND / SECOND_COLUMN / MY_MUSIC / RANK）。
             // 网易云那套配置的 titles 是：["精彩推荐"] / ["我的音乐"] / ["歌单广场"] / 榜单三项。
             // 我们原来叫「推荐/歌曲/歌手/歌单」，四个全对不上 → 第一格永远空。
+            //
+            // 2026-12-02（#344）**用户要求只留「我的音乐」和「歌单广场」两个板块**。
+            // 但 Car+ 的四格是硬编码的，返回几个节点它都按四个槽渲染，
+            // 所以把这两个板块**同时占住前两个槽**，后两个槽不返回节点（大概率空着或隐藏）。
             ROOT_ID -> ImmutableList.of(
-                folderNode(NODE_RECOMMENDED, "精彩推荐"),
                 folderNode(NODE_SONGS, "我的音乐"),
-                // 2026-12-02（#344）**第 3 格「歌单广场」要放真歌单，不是歌手**。
-                // 原来这里错填了 NODE_ARTISTS，用户看到「歌单推荐里全是歌手」。
                 folderNode(NODE_PLAYLISTS, "歌单广场"),
-                // 2026-12-02（#344）**第 4 格「排行榜」放按歌名排序的歌曲**（用户要求）。
-                // Car+ 对第 4 格的标题列表是 ["飙升榜","新歌榜","热歌榜"]，
-                // 给三个同级节点就能匹配上；内容都一样（按歌名升序），
-                // 因为 ETKN 没有真实榜单数据。
-                folderNode(NODE_RANK, "飙升榜"),
-                folderNode("osm_rank_new", "新歌榜"),
-                folderNode("osm_rank_hot", "热歌榜"),
             )
-            // 2026-12-02（#344）第一格：Car+ 用 id 关键字 `recommend` 或标题「精彩推荐」匹配。
-            // 兜底把几种叫法都认，任何写法都能出内容。
-            NODE_RECOMMENDED, "recommended", "RECOMMEND", "精彩推荐", "推荐" ->
-                page("recommended").also { carLog("推荐($parentId) -> ${it.size} 条") }
-            NODE_SONGS -> page("songs").also {
-                carLog("歌曲 -> ${it.size} 条")
-            }
+            // 2026-12-02（#344）「我的音乐」占第一槽。第一槽 Car+ 认的 id 关键字是
+            // `recommend`、标题「精彩推荐」，所以两种写法都认，避免匹配不上变空。
+            // 原来单独的 NODE_RECOMMENDED 分支已合并到这里（两者 id 相同会重复分支编译失败）。
+            NODE_SONGS, "recommend", "RECOMMEND", "精彩推荐", "推荐", "我的音乐" ->
+                page("songs").also { carLog("我的音乐($parentId) -> ${it.size} 条") }
             NODE_ARTISTS -> {
                 // 2026-12-02（#344）**歌手 / 歌单两栏改成真正的分组，不再直接铺歌**。
                 //
