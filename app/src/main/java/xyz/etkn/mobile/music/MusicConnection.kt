@@ -1551,6 +1551,68 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         }
     }
 
+    /**
+     * 2026-12-02（#344）**车机点歌也走 App 的队列**。
+     *
+     * ## 用户要求
+     *
+     * 「两边同步：车机点歌后，手机 App 的播放列表显示同样的队列」
+     *
+     * ## 原来为什么不同步
+     *
+     * 车机点歌走 `MusicService.onSetMediaItems`，直接 `player.setMediaItems(...)`，
+     * 完全绕过了 `MusicConnection.play()`。而 App 的播放列表
+     * （`_state.queue`）是 `publish()` 从 `items` map + 播放器队列算出来的，
+     * 两条路各走各的，所以车机播 A、手机上还显示 B。
+     *
+     * ## 这个入口
+     *
+     * 把车机送来的 MediaItem 还原成 `Item`（够播放和显示），
+     * 先登记进 `items`，再调 `play()` —— 队列状态自然就同步了。
+     */
+    /**
+     * 2026-12-02（#344）**把车机送来的条目登记进 App 的队列状态**。
+     *
+     * ## 用户要求
+     *
+     * 「两边同步：车机点歌后，手机 App 的播放列表显示同样的队列」
+     *
+     * ## 为什么只登记、不播放
+     *
+     * 车机点歌的实际播放由 media3 的 `setMediaItems` 完成（在 `onSetMediaItems`
+     * 返回之后）。这里如果也调 `play()`，会把同一批歌 `setMediaItems` 第二遍
+     * —— 两遍互相打断，表现就是「播放抽一下/从头开始」。
+     *
+     * 所以这里只做两件事：
+     * ```
+     * ① 把 carItem 对应的 Item 重新填回 `items` map
+     *    （App 的播放列表从 map 里取名字/歌手/封面，map 没有就不显示）
+     * ② 主动 publish() 一次，让队列立刻反映出来
+     * ```
+     */
+    fun adoptCarQueue(carItems: List<MediaItem>, startIndex: Int) {
+        if (carItems.isEmpty()) return
+        carItems.forEach { mi ->
+            val id = mi.mediaId
+            if (id.isBlank() || items.containsKey(id)) return@forEach
+            val md = mi.mediaMetadata
+            items[id] = itemFromMemory(
+                MusicMemory(
+                    itemId = id,
+                    name = md.title?.toString().orEmpty(),
+                    artist = md.artist?.toString().orEmpty(),
+                    album = md.albumTitle?.toString().orEmpty(),
+                    primaryTag = null,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    sourceId = null,
+                ),
+            )
+        }
+        android.util.Log.i("ETKN-Music", "adoptCarQueue: ${carItems.size} 首 start=$startIndex")
+        runCatching { publish() }
+    }
+
     fun append(tracks: List<Item>) {
         val urls = graph.sessions.current?.let(graph::images)
         tracks.forEach { items[it.id] = it }

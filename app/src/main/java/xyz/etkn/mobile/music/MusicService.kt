@@ -533,6 +533,12 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         ordered.indexOfFirst { it.mediaId == fixed.first().mediaId }.coerceAtLeast(0)
                     }
                     carLog("onSetMediaItems ${ordered.size} 条，补 URI 后 ${ordered.count { it.localConfiguration != null }} 条可播")
+                    // 2026-12-02（#344）**同步 App 的播放队列**（用户要求两边一致）。
+                    // 走 playFromCar() 而不是让 media3 直接 setMediaItems，
+                    // 这样手机 App 的播放列表会显示同一批歌。
+                    runCatching {
+                        applicationContext.graph.music.adoptCarQueue(ordered, realStart.coerceAtLeast(0))
+                    }.onFailure { carLog("adoptCarQueue 失败: $it") }
                     return com.google.common.util.concurrent.Futures.immediateFuture(
                         MediaSession.MediaItemsWithStartPosition(
                             ordered,
