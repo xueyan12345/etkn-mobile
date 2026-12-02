@@ -658,7 +658,7 @@ class VideoSession(
                 "PLAYBACK_ERROR engine=${engine?.label} code=${error.errorCodeName} " +
                     "pos=${position / 1000}s dur=${(player?.duration ?: 0L) / 1000}s " +
                     "cached=${xyz.etkn.mobile.player.cache.VideoCache.usedBytes() / 1048576}MB " +
-                    "item=${currentItem.id}",
+                    "item=${item?.id}",
                 error,
             )
             Log.e(TAG, "playback error on ${engine?.label} ${error.errorCodeName}", error)

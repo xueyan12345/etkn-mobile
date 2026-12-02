@@ -2388,11 +2388,6 @@ private fun DetailTopActions(
     }
 }
 
-/**
- * 用户口径（2026-11-23）：剧集下载要能选集 —— 多选 + 全选。
- * 列出该剧全部集，勾选后逐个入队下载。
- */
-@Composable
 /** 2026-12-02（#345）：下载选集弹窗里的季筛选胶囊。 */
 @Composable
 private fun SeasonChip(label: String, active: Boolean, onClick: () -> Unit) {
