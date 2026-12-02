@@ -1154,7 +1154,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 val fresh = System.currentTimeMillis() - myMusicShuffledAt < SHUFFLE_TTL_MS
                 if (cached != null && cached.size > 1 && fresh) {
                     carLog("我的音乐：命中缓存 ${cached.size} 条")
-                    rememberServed(parent, cached)
+                    rememberServed(parentId, cached)
                     return cached
                 }
                 // TTL 过期 = 新一次浏览，旧的下发页面必须一起作废，否则「播放全部」会用上一轮的顺序
@@ -1212,7 +1212,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         carLog("我的音乐：磁盘缓存 ${fromDisk.size} 条，立刻返回（不阻塞）")
                         // 后台刷新只更新 myMusicCache，**不动 carServedPage**
                         kickMyMusicRefresh()
-                        rememberServed(parent, ImmutableList.copyOf(fromDisk))
+                        rememberServed(parentId, ImmutableList.copyOf(fromDisk))
                         return ImmutableList.copyOf(fromDisk)
                     }
                 }
