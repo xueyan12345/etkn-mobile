@@ -534,43 +534,36 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     }
                     carLog("onSetMediaItems ${ordered.size} 条，补 URI 后 ${ordered.count { it.localConfiguration != null }} 条可播")
                     /**
-                     * 2026-12-02（#344）**让 App 自己的 play() 接管队列**。
+                     * 2026-12-02（#344）**这里只返回完整队列，不要自己再 play()**。
                      *
-                     * ## 为什么不能靠返回值
+                     * ## 实测（v1.79.47，车机点「播放全部」）
                      *
-                     * 用户实测对照：
                      * ```
-                     * 手机上点「播放全部」→ 车机能同步看到完整队列  ✅
-                     * 车机上点「播放全部」→ 车机队列只有 1 首         ❌
+                     * 11:46:31  改为走 App 队列：461 首 start=0
+                     * 11:46:31  切歌 idx=0/461      ← play() 装好了 461 首
+                     * 11:46:32  切歌 idx=0/0        ← 被清空
+                     * 11:46:32  切歌 idx=0/1        ← 又变成 1 首
                      * ```
-                     * 差别在发起方：手机走 `MusicConnection.play()`（media3 原生
-                     * `setMediaItems`，完整发布 timeline）；车机走 `onSetMediaItems`
-                     * 的 legacy 桥接，media3 官方文档明确写「只给单个 media item」
-                     * 做 media1 兼容。
                      *
-                     * ## 做法
+                     * 原因：media3 在回调返回**之后**还会用返回值再 `setMediaItems` 一次。
+                     * 我们返回空列表 → media3 用它自己那条单曲设置 → 461 首被冲掉。
+                     * 而 `play()` 已经在同一时刻设过一次，两次互相覆盖。
                      *
-                     * 在回调里直接调 `play(tracks, start, "car")`——
-                     * 走的是和手机完全相同的那条路，队列就会完整同步。
-                     * 然后**返回空列表**，避免 media3 再 `setMediaItems` 一遍把我们
-                     * 刚装好的队列覆盖掉（两遍会互相打断、播放抽一下）。
+                     * ## 正确做法
+                     *
+                     * **只返回完整队列**，让 media3 设这一次就够。
+                     * 之前（1.79.46）走的就是这条路，日志显示播放器确实是 461 首
+                     * （`idx=0/461`、`idx=245/461`），说明队列没问题；
+                     * 只是 Car+ 的 legacy `getQueue()` 显示不出来（media3 的限制）。
+                     *
+                     * 所以：
+                     * - 队列完整性 → 靠返回值（已验证有效）
+                     * - Car+ 显示数量 → media3 legacy 限制，不归这里管
                      */
-                    val tracks = carItemsToTracks(ordered)
-                    if (tracks.isNotEmpty()) {
-                        val startAt = realStart.coerceIn(0, tracks.lastIndex)
-                        carLog("改为走 App 队列：${tracks.size} 首 start=$startAt")
-                        runCatching {
-                            applicationContext.graph.music.play(tracks, startAt, "car")
-                        }.onFailure { carLog("play(tracks) 失败: $it") }
-                        // 返回空：队列已由 play() 装好，媒体3 不要再设一次
-                        return com.google.common.util.concurrent.Futures.immediateFuture(
-                            MediaSession.MediaItemsWithStartPosition(
-                                mutableListOf(),
-                                androidx.media3.common.C.INDEX_UNSET,
-                                startPositionMs,
-                            ),
-                        )
-                    }
+                    // 把 Item 字段登记回 App 状态，让手机端播放列表也能看到同一批
+                    runCatching {
+                        applicationContext.graph.music.adoptCarTracks(ordered)
+                    }.onFailure { carLog("adoptCarTracks 失败: $it") }
                     return com.google.common.util.concurrent.Futures.immediateFuture(
                         MediaSession.MediaItemsWithStartPosition(
                             ordered,
@@ -803,19 +796,15 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
     }
 
     /**
-     * 2026-12-02（#344）**把车机送来的 MediaItem 还原成 Item 列表**。
+     * 2026-12-02（#344）**把车机送来的队列登记进 App 状态**。
      *
-     * 只为让 `MusicConnection.play()` 能接管（它要 `List<Item>`）。
-     * 优先用 `items` map 里已登记的完整数据，没有就用播放器元数据拼个最小的。
+     * 只登记、不播放 —— 播放由 media3 用 `onSetMediaItems` 的返回值完成。
+     * 登记的目的是让手机端播放列表能看到同一批歌（两边同步）。
      */
-    private fun carItemsToTracks(
-        mediaItems: List<MediaItem>,
-    ): List<xyz.etkn.mobile.data.model.Item> {
+    private fun adoptCarTracks(mediaItems: List<MediaItem>) {
         val music = applicationContext.graph.music
-        return mediaItems.mapNotNull { mi ->
-            val id = mi.mediaId
-            if (id.isBlank()) return@mapNotNull null
-            music.carItemToTrack(mi)
+        mediaItems.forEach { mi ->
+            runCatching { music.carItemToTrack(mi) }
         }
     }
 
