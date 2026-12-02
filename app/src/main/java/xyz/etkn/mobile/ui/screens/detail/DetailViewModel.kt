@@ -735,12 +735,57 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
      * 服务端两种都支持（实测 `FavoriteItems/{seriesId}` 返回 200，
      * 且收藏列表里 Series 和 Episode 都能查出来）。
      */
-    fun toggleFavorite(wholeSeries: Boolean = false) = mutate { item ->
+    fun toggleFavorite(wholeSeries: Boolean = false) {
+        val data = (_state.value as? Load.Ready)?.value ?: return
+        if (busy) return
+        val item = data.item
         val targetId = if (wholeSeries) (item.seriesId ?: item.id) else item.id
-        // 用目标 id 去查当前状态（收藏剧集时看 Series 自己的 IsFavorite）
-        val current = if (targetId == item.id) item.userData.isFavorite else false
-        api.setFavorite(targetId, !current).let(item::withUserData)
-            .let { if (it.userData.isFavorite == item.userData.isFavorite) it.copy(userData = it.userData.copy(isFavorite = !item.userData.isFavorite)) else it }
+        /**
+         * 2026-12-02（#345）**修「取消收藏取消不掉 / 红心点了不亮」**。
+         *
+         * ## 原来的 bug（两处）
+         * ```kotlin
+         * val current = if (targetId == item.id) item.userData.isFavorite else false
+         * ```
+         * 收藏整部剧时 `targetId` 是 seriesId、`item.id` 是这一集，
+         * 两者不等 → `current` **恒为 false** → 每次都发 post（收藏），
+         * 永远发不出 delete（取消）。用户点第二下取消，服务端收到的还是收藏。
+         *
+         * 第二处：只回写 `item`，而单集页的红心读的是 `seriesItem`
+         * → 收藏成功了界面也不亮（用户原话「明明已经收藏了，但是详情页小红心不亮」）。
+         *
+         * ## 现在
+         * · 当前状态从「真正被收藏的那条」读（整部剧读 seriesItem）
+         * · 回写同时改 item 和 seriesItem，谁读都能看到
+         */
+        val source = if (wholeSeries && item.seriesId != null && item.seriesId != item.id) {
+            data.seriesItem ?: item
+        } else {
+            item
+        }
+        val target = !source.userData.isFavorite
+        busy = true
+        viewModelScope.launch {
+            runCatching { api.setFavorite(targetId, target) }
+                .onSuccess {
+                    _state.update { st ->
+                        if (st !is Load.Ready) return@update st
+                        val v = st.value
+                        Load.Ready(
+                            v.copy(
+                                item = v.item.copy(userData = v.item.userData.copy(isFavorite = target)),
+                                seriesItem = v.seriesItem?.copy(
+                                    userData = v.seriesItem.userData.copy(isFavorite = target),
+                                ),
+                            ),
+                        )
+                    }
+                    notice = null
+                    if (item.isSeries || item.isSeason) runCatching { episodes.refresh() }
+                }
+                .onFailure { notice = it.message ?: "收藏失败" }
+            busy = false
+        }
     }
 
     /**

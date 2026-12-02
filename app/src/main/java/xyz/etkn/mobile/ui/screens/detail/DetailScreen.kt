@@ -2381,7 +2381,26 @@ private fun DetailTopActions(
      *  · 单集详情（有 seriesId）：点红心弹一个二选一小菜单
      *  · 电影/整剧详情（没有 seriesId）：直接收藏，不弹
      */
-    val favIcon = if (item.userData.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
+    /**
+     * 2026-12-02（#345）**红心状态：单集页必须看「剧集」的收藏状态，不是这一集的**。
+     *
+     * 用户原话：「明明已经收藏了，但是详情界面小红心不亮，还是空心的」
+     *
+     * ## 根因
+     * ```
+     * 点红心 → vm.toggleFavorite(wholeSeries = true) → 收藏的是 seriesId（整部剧）
+     * 显示状态 → item.userData.isFavorite → 读的是「这一集」
+     * ```
+     * 服务端里收藏落在 Series 上，Episode 自己的 `IsFavorite` 一直是 false，
+     * 所以收藏成功了、收藏列表里也有这部剧，但这个页面的红心永远是空心的。
+     *
+     * ## 现在
+     * 单集页（有 seriesItem）读 `seriesItem.userData.isFavorite`；
+     * 电影/剧集页（seriesItem 为 null）仍读 `item` 自己。
+     */
+    val favSource = seriesItem ?: item
+    val isFav = favSource.userData.isFavorite
+    val favIcon = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
     /**
      * 2026-12-02（#345）**收藏不再问「整部剧还是本集」——一律收藏整部剧**。
      *
@@ -2404,13 +2423,13 @@ private fun DetailTopActions(
      */
     ArtworkIconButton(
         favIcon,
-        if (item.userData.isFavorite) "取消收藏" else "收藏",
+        if (isFav) "取消收藏" else "收藏",
         {
             val hasSeries = item.seriesId != null && item.seriesId != item.id
             vm.toggleFavorite(wholeSeries = hasSeries)
         },
         onGlass = onGlass,
-        highlighted = item.userData.isFavorite,
+        highlighted = isFav,
         highlightColor = Color(0xFFFF3B30),
     )
 
