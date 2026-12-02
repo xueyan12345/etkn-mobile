@@ -476,16 +476,24 @@ private fun EpisodeDownloadRow(
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        /** 集图（正方形，和剧集卡片的竖版封面呼应） */
+        /**
+         * 2026-12-02（#345）**集图用横屏比例（16:9），不是正方形**。
+         *
+         * 用户原话：「这个图好像不是按照季的图尺寸做的，有点太方了」
+         *
+         * 分集的 Thumb 是视频截图，本来就是 16:9；
+         * 塞进 56×56 的方框里会被裁掉左右两侧（或上下留黑），
+         * 所以看着「太方」。改成 76×43（≈16:9），和视频画面同比例。
+         */
         if (episodeArt != null) {
             Artwork(
                 episodeArt,
-                Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
+                Modifier.size(width = 76.dp, height = 43.dp).clip(RoundedCornerShape(8.dp)),
                 episodeTitle,
             )
         } else {
             Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
+                Modifier.size(width = 76.dp, height = 43.dp).clip(RoundedCornerShape(8.dp))
                     .background(Color(0xFFF2F2F7)),
                 contentAlignment = Alignment.Center,
             ) {
