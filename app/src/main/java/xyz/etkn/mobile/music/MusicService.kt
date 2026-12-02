@@ -964,11 +964,17 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                  * 正确语义：**磁盘里的顺序就是唯一权威**，只有它不存在时才洗。
                  * 「每次打开都随机」由 TTL 过期后清磁盘来实现，不靠每次刷新重洗。
                  */
+                /**
+                 * 2026-12-02（#344）**只要磁盘里有顺序，后台就彻底不动**（既不洗也不写）。
+                 *
+                 * 首次路径已经把「下发给车机的那一套」写进磁盘了，
+                 * 这里再洗一套就必然和屏幕不一致（只有缓存空的冷启动才暴露，用户已复现）。
+                 */
                 val hasDisk = runCatching {
                     xyz.etkn.mobile.music.MusicListCache.read(applicationContext, "", "songs")
                 }.getOrNull()?.isNotEmpty() == true
-                if (hasDisk && !myMusicCache.isNullOrEmpty()) {
-                    carLog("我的音乐：磁盘已有固定顺序，后台不重洗（${all.size} 首）")
+                if (hasDisk) {
+                    carLog("我的音乐：磁盘已有固定顺序，后台不动（${all.size} 首）")
                     return@runCatching
                 }
                 val shuffledForDisk = all.shuffled()
@@ -1482,13 +1488,33 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     kickMyMusicRefresh()
                     return ImmutableList.of()
                 }
-                val built = firstItems.shuffled()
+                /**
+                 * 2026-12-02（#344）**首次下发的顺序必须原样落盘，不能交给后台重新洗。**
+                 *
+                 * ## 用户实测（缓存为空的冷启动才会复现）
+                 * ```
+                 * ① 这里 firstItems.shuffled() → A，下发给车机（屏幕显示 A）
+                 * ② 没写盘；kickMyMusicRefresh 里 all.shuffled() → B，写进磁盘
+                 * ③ 用户点「播放全部」→ 匹配到 A，但后台已把 myMusicCache 换成 B
+                 * ④ 第二次进页面：读磁盘 = B → 「屏幕上 B，队列 B」对上了
+                 * ```
+                 * 所以只有第一次错。修法：**A 就是权威顺序，立刻写盘并置时间戳**，
+                 * 后台刷新读到已有磁盘就直接返回，不再洗第二套。
+                 */
+                val orderedFirst = firstItems.shuffled()
+                runCatching {
+                    xyz.etkn.mobile.music.MusicListCache.write(
+                        applicationContext, "", "songs", orderedFirst,
+                    )
+                }
+                val built = orderedFirst
                     .mapNotNull { it2 -> runCatching { graphNow.music.carItem(it2, urlsNow) }.getOrNull() }
                 myMusicCache = ImmutableList.copyOf(built)
                 myMusicCacheAt = System.currentTimeMillis()
-                // 注意：这里不置 myMusicShuffledAt，让后台刷新去完成全库并落盘
-                carLog("我的音乐：首屏 ${built.size} 条下发，后台补全库")
-                kickMyMusicRefresh()
+                myMusicShuffledAt = System.currentTimeMillis()
+                carLog("我的音乐：首屏 ${built.size} 条下发并落盘（顺序即权威）")
+                carServedPage = ImmutableList.copyOf(built)
+                carServedParent = parentId
                 ImmutableList.copyOf(built)
             }
             NODE_ARTISTS -> {
