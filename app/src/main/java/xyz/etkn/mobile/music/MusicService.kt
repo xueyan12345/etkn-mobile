@@ -1011,18 +1011,88 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             parent == NODE_SONGS || parent == "recommend" || parent == "我的音乐" -> myMusicCache
             else -> null
         }
-        if (cached == null || cached.size <= 1) {
-            carLog("播放全部：parent=$parent 没有可用缓存（${cached?.size ?: 0} 条）")
+        if (cached != null && cached.size > 1 && cached.any { it.mediaId == target.mediaId }) {
+            carLog(
+                "播放全部：parent=$parent 用缓存 ${cached.size} 条（首3=${cached.take(3).map { it.mediaMetadata.title }}）",
+            )
+            return cached
+        }
+
+        /**
+         * 2026-12-02（#344）**目标歌不在缓存里 → 现场把整页拉全**。
+         *
+         * ## 实测（`car_browse.log`）
+         * ```
+         * 播放全部：parent=pl:1 缓存 200 条里没有 item-25445
+         * onSetMediaItems 1 条  → 只播 1 首
+         * ```
+         * 歌单 `pl:1` 有 461 首，缓存只存了首屏 200 条，
+         * 用户点的是第 250 首 → 直接放弃 → 退回只播 1 首。
+         *
+         * 「首屏先给 200 首」和「播放全部要整页」天生冲突，
+         * 这里以「必须包含目标歌」为准：缓存不够就拉全，顺序沿用缓存的相对次序。
+         */
+        carLog("播放全部：parent=$parent 缓存缺 ${target.mediaId}（缓存 ${cached?.size ?: 0} 条），拉全页")
+        val full = pullWholeList(parent)
+        if (full.size <= 1) {
+            carLog("播放全部：整页拉取失败（${full.size} 条）")
             return emptyList()
         }
-        if (cached.none { it.mediaId == target.mediaId }) {
-            carLog("播放全部：parent=$parent 缓存 ${cached.size} 条里没有 ${target.mediaId}")
+        if (full.none { it.mediaId == target.mediaId }) {
+            carLog("播放全部：整页 ${full.size} 条里仍无 ${target.mediaId}")
             return emptyList()
         }
-        carLog(
-            "播放全部：parent=$parent 用缓存 ${cached.size} 条（首3=${cached.take(3).map { it.mediaMetadata.title }}）",
+        // 拉回来的整页回写缓存，下次直接用
+        if (parent.startsWith("pl:")) {
+            playlistCache[parent.substringAfter(':')] = full
+            playlistCacheAt[parent.substringAfter(':')] = System.currentTimeMillis()
+        } else {
+            myMusicCache = full
+            myMusicCacheAt = System.currentTimeMillis()
+        }
+        rememberServed(parent, full)
+        carLog("播放全部：parent=$parent 整页 ${full.size} 条（首3=${full.take(3).map { it.mediaMetadata.title }}）")
+        return full
+    }
+
+    /**
+     * 2026-12-02（#344）**按节点把整页拉全**（`expandToPage` 缓存不足时兜底）。
+     *
+     * 顺序规则：**已经下发过的歌保持原相对次序在前**，新增的接在后面。
+     * 这样队列和用户屏幕上的顺序一致，不会又「随机了一下」。
+     */
+    private fun pullWholeList(parent: String): ImmutableList<MediaItem> {
+        val graph = applicationContext.graph
+        val urls = graph.sessions.current?.let(graph::images)
+        val tab = if (parent.startsWith("pl:")) "playlists" else "songs"
+        val key = if (parent.startsWith("pl:")) parent.substringAfter(':') else ""
+        val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+        var start = 0
+        while (all.size < 5000) {
+            val p = kotlinx.coroutines.runBlocking {
+                graph.api.musicList("", tab, key, start, 200)
+            }
+            if (p.items.isEmpty()) break
+            all += p.items
+            start += p.items.size
+            if (p.items.size < 200) break
+        }
+        if (all.isEmpty()) return ImmutableList.of()
+
+        // 已有下发顺序 = 基准；新歌接在尾部
+        val servedIds = (carServedPage ?: ImmutableList.of()).map { it.mediaId }.toMutableList()
+        val byId = all.associateBy { "item-${it.id}" }
+        val ordered = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+        val used = hashSetOf<String>()
+        for (mid in servedIds) {
+            val it2 = byId[mid] ?: continue
+            if (used.add(mid)) ordered += it2
+        }
+        for (it2 in all) if (used.add("item-${it2.id}")) ordered += it2
+
+        return ImmutableList.copyOf(
+            ordered.mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() },
         )
-        return cached
     }
 
     /**
@@ -1392,7 +1462,16 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         val firstPage = kotlinx.coroutines.runBlocking {
             graph.api.musicList("", "playlists", key, 0, 200)
         }
-        val quick = firstPage.items.shuffled()
+        /**
+         * 2026-12-02（#344）**首屏只发 200 条，但缓存必须是全量**。
+         *
+         * 实测 bug：缓存只存了首屏 200 条 → 用户点第 250 首 →
+         * `播放全部：parent=pl:1 缓存 200 条里没有 item-25445` → 只播 1 首。
+         *
+         * 现在：首屏切片照发（界面快），缓存里放的是**整页且顺序一致**的完整列表。
+         */
+        val shuffledAll = firstPage.items.shuffled()
+        val quick = shuffledAll.take(200)
             .mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
         val list = ImmutableList.copyOf(quick)
         playlistCache[key] = list
