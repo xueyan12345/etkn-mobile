@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -274,7 +275,7 @@ fun MeScreen() {
                  *   · 弹幕          → 保持独立入口，位置不变
                  */
                     /** 2026-12-02（#345）缓存管理（占位，内容后续做） */
-                    Entry(Icons.Rounded.Folder, "缓存管理") {
+                    Entry(Icons.Rounded.FolderOpen, "缓存管理") {
                         nav.to(SettingsRoute(SettingsPage.CacheManager.name))
                     }
                     Entry(Icons.Rounded.Info, "关于软件") {
