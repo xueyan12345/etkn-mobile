@@ -445,19 +445,39 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     startIndex: Int,
                     startPositionMs: Long,
                 ): com.google.common.util.concurrent.ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    // 先处理搜索（带 searchQuery，没有 mediaId）
                     val query = mediaItems.firstOrNull()
                         ?.requestMetadata?.searchQuery
                         ?.trim()
                         .orEmpty()
-                    if (query.isEmpty()) {
+                    if (query.isNotEmpty()) {
+                        carLog("onSetMediaItems 搜索: $query")
                         return com.google.common.util.concurrent.Futures.immediateFuture(
-                            MediaSession.MediaItemsWithStartPosition(mediaItems, startIndex, startPositionMs),
+                            MediaSession.MediaItemsWithStartPosition(searchSongs(query), 0, 0L),
                         )
                     }
-                    carLog("onSetMediaItems 搜索: $query")
-                    val hits = searchSongs(query)
+
+                    // 2026-12-02（#344）**Car+ 点歌走 playFromMediaId → 这里，
+                    // 传进来的 MediaItem 只有 mediaId、没有 LocalConfiguration**。
+                    // 如果原样返回，ExoPlayer 内部 `createMediaSource` 会因
+                    // localConfiguration == null 抛 NullPointerException：
+                    //   `Attempt to invoke virtual method 'Class Object.getClass()' on a null object reference`
+                    // 实测崩溃栈：gu2.onPlayFromMediaId → rc1.setMediaItems → bo0.createMediaSource。
+                    // 所以这里必须按 mediaId 补上占位 URI（播放时由 resolve() 换成真直链）。
+                    val fixed = mediaItems.map { item ->
+                        if (item.localConfiguration != null || item.mediaId.isEmpty()) {
+                            item
+                        } else {
+                            item.buildUpon().setUri("etkn-music://track/${item.mediaId}").build()
+                        }
+                    }
+                    carLog("onSetMediaItems ${fixed.size} 条，补 URI 后 ${fixed.count { it.localConfiguration != null }} 条可播")
                     return com.google.common.util.concurrent.Futures.immediateFuture(
-                        MediaSession.MediaItemsWithStartPosition(hits, 0, 0L),
+                        MediaSession.MediaItemsWithStartPosition(
+                            fixed,
+                            if (startIndex == MediaSession.INDEX_UNSET) 0 else startIndex,
+                            startPositionMs,
+                        ),
                     )
                 }
 
@@ -649,18 +669,24 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             val rows: List<xyz.etkn.mobile.data.model.Item> = kotlinx.coroutines.runBlocking {
                 when (tab) {
                     "recommended" -> {
-                        // musicList 只解 Items，推荐页要另取三组
-                        val rec = graph.api.recommendedMusic(limit).let { (latest, recent, frequent) ->
-                            latest + recent + frequent
+                        // 2026-12-02（#344）**首页推荐 = 全库随机歌曲**（用户明确要求）。
+                        //
+                        // 原来取服务端推荐三组（Latest/Recent/Frequent），但那三组是
+                        // 「最新 / 最近播放 / 常听」，内容重复且只覆盖 44 首。
+                        // 用户要的是随机听，所以拉全库再打乱。
+                        //
+                        // 全库 601 首、服务端单页上限 200，所以要翻页。
+                        val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+                        var start = 0
+                        while (all.size < 600) {
+                            val p = graph.api.musicList("", "songs", "", start, 200)
+                            if (p.items.isEmpty()) break
+                            all += p.items
+                            start += p.items.size
+                            if (p.items.size < 200) break
                         }
-                        carLog("推荐原始条数=${rec.size}")
-                        // 推荐页为空时退回全库歌曲，保证第一个图标有内容
-                        if (rec.isEmpty()) {
-                            carLog("推荐为空，退回 songs")
-                            graph.api.musicList("", "songs", "", 0, limit).items
-                        } else {
-                            rec
-                        }
+                        carLog("推荐候选 ${all.size} 首，随机取 $limit")
+                        all.shuffled().take(limit)
                     }
                     "playlists" -> graph.api.playlistItems("", limit)
                     else -> {
@@ -690,8 +716,10 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             ROOT_ID -> ImmutableList.of(
                 folderNode(NODE_RECOMMENDED, "精彩推荐"),
                 folderNode(NODE_SONGS, "我的音乐"),
-                folderNode(NODE_ARTISTS, "歌单广场"),
-                folderNode(NODE_PLAYLISTS, "播放历史"),
+                // 2026-12-02（#344）**第 3 格「歌单广场」要放真歌单，不是歌手**。
+                // 原来这里错填了 NODE_ARTISTS，用户看到「歌单推荐里全是歌手」。
+                folderNode(NODE_PLAYLISTS, "歌单广场"),
+                folderNode(NODE_ARTISTS, "播放历史"),
             )
             // 2026-12-02（#344）第一格：Car+ 用 id 关键字 `recommend` 或标题「精彩推荐」匹配。
             // 兜底把几种叫法都认，任何写法都能出内容。
@@ -714,7 +742,11 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 }
                 val byArtist = rows.groupBy { it.artistLine.ifEmpty { it.name } }
                     .entries.sortedBy { it.key.lowercase() }
-                    .map { (artist, songs) -> groupNode("artist:${songs.first().id}", artist, songs.size) }
+                    .map { (artist, songs) ->
+                        // 用该歌手第一首歌的封面当分组封面
+                        val cover = urls?.music(songs.first(), 512)?.let(android.net.Uri::parse)
+                        groupNode("artist:${songs.first().id}", artist, songs.size, cover)
+                    }
                 carLog("歌手分组 -> ${byArtist.size} 组")
                 ImmutableList.copyOf(byArtist)
             }
@@ -727,8 +759,18 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 // App 内点歌单走的就是 `MusicListRoute(..., tab="playlists", key=list.key, ...)`。
                 val lists = kotlinx.coroutines.runBlocking { graph.api.playlists("") }
                 carLog("歌单列表 -> ${lists.size} 个")
+                // 2026-12-02（#344）歌单封面：拿该歌单第一首的封面。
+                // 歌单本身没有图片字段，服务端只给 Key/Name/Count。
                 ImmutableList.copyOf(
-                    lists.map { groupNode("pl:${it.key}", it.name, it.count) },
+                    lists.map { pl ->
+                        val cover = runCatching {
+                            val first = kotlinx.coroutines.runBlocking {
+                                graph.api.musicList("", "playlists", pl.key, 0, 1)
+                            }.items.firstOrNull()
+                            first?.let { urls?.music(it, 512) }?.let(android.net.Uri::parse)
+                        }.getOrNull()
+                        groupNode("pl:${pl.key}", pl.name, pl.count, cover)
+                    },
                 )
             }
             // 分组节点展开：
@@ -771,7 +813,12 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
      * Car+ 会把它渲染成可点进去的条目，顶部**不会**出现「播放全部」——
      * 那个按钮只在返回的是「一列可播放歌曲」时出现（用户明确要求歌手/歌单两栏不要）。
      */
-    private fun groupNode(id: String, title: String, count: Int): MediaItem = MediaItem.Builder()
+    private fun groupNode(
+        id: String,
+        title: String,
+        count: Int,
+        artwork: android.net.Uri? = null,
+    ): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         .setMediaMetadata(
             MediaMetadata.Builder()
@@ -779,6 +826,9 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 .setIsPlayable(false)
                 .setTitle(title)
                 .setSubtitle("$count 首")
+                // 2026-12-02（#344）**分组也要有封面**：用户反馈「歌手和歌单不显示图了」。
+                // 原来没设 ArtworkUri，Car+ 就只能画一个占位灰框。
+                .setArtworkUri(artwork)
                 .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
                 .build(),
         )
