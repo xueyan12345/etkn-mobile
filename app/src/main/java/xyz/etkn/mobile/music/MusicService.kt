@@ -731,7 +731,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         val text = line.substring(m.range.last + 1).trim()
                         Triple(min * 60_000L + sec * 1000L + ms, text, line)
                     }
-                }).toList()
+                }.toList()
                 carLog("歌词 $id -> ${timed.size} 行")
                 if (timed.isEmpty()) return@runCatching
 
