@@ -708,6 +708,14 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         updateMediaCard()
         graph.music.player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // 2026-12-02（#344）车机播放列表要能定位当前歌 —— 打日志确认索引对得上
+                runCatching {
+                    val p = graph.music.player
+                    carLog(
+                        "切歌 idx=${p.currentMediaItemIndex}/${p.mediaItemCount} " +
+                            "id=${mediaItem?.mediaId} reason=$reason",
+                    )
+                }
                 updateMediaCard()
             }
             override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
