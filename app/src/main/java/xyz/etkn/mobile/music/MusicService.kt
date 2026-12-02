@@ -922,7 +922,26 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     if (p.items.size < 200) break
                 }
                 if (all.isEmpty()) return@runCatching
-                // 磁盘缓存写「已洗好的顺序」，下次冷启动原样复用，不再二次洗牌
+                /**
+                 * 2026-12-02（#344）**已经有磁盘缓存时，后台刷新绝不再洗牌、不重写磁盘**。
+                 *
+                 * ## 用户实测
+                 * 「第二次再点全部播放，他就是按照看到的顺序播放」
+                 *
+                 * 说明第 1 次和第 2 次拿到的顺序不同：第 1 次下发 A，
+                 * 但同一秒 `kickMyMusicRefresh` 洗出 B 覆盖了磁盘和 `myMusicCache`；
+                 * 第 2 次读磁盘就是 B，于是「屏幕 = B，队列 = B」对上了。
+                 *
+                 * 正确语义：**磁盘里的顺序就是唯一权威**，只有它不存在时才洗。
+                 * 「每次打开都随机」由 TTL 过期后清磁盘来实现，不靠每次刷新重洗。
+                 */
+                val hasDisk = runCatching {
+                    xyz.etkn.mobile.music.MusicListCache.read(applicationContext, "", "songs")
+                }.getOrNull()?.isNotEmpty() == true
+                if (hasDisk && !myMusicCache.isNullOrEmpty()) {
+                    carLog("我的音乐：磁盘已有固定顺序，后台不重洗（${all.size} 首）")
+                    return@runCatching
+                }
                 val shuffledForDisk = all.shuffled()
                 runCatching {
                     xyz.etkn.mobile.music.MusicListCache.write(applicationContext, "", "songs", shuffledForDisk)
@@ -1303,10 +1322,18 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     return cached
                 }
                 // TTL 过期 = 新一次浏览，旧的下发页面必须一起作废，否则「播放全部」会用上一轮的顺序
+                /**
+                 * TTL 过期 = 「每次打开都随机」的兑现点：
+                 * 必须**连磁盘一起清掉**，否则下次进来又读到旧顺序，永远不换。
+                 */
                 if (!fresh) {
                     carServedPage = null
                     carServedParent = null
-                    carLog("我的音乐：缓存过期，作废下发页面")
+                    myMusicCache = null
+                    runCatching {
+                        xyz.etkn.mobile.music.MusicListCache.clear(applicationContext, "", "songs")
+                    }
+                    carLog("我的音乐：缓存过期，清内存+磁盘，准备重新随机")
                 }
                 /**
                  * 2026-12-02（#344）**先拉全库，再随机，先返回前 60 条**。
