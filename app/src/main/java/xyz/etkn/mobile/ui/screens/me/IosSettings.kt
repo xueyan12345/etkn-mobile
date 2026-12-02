@@ -190,6 +190,8 @@ private fun IosRow(
      * ```
      */
     val base = Modifier.fillMaxWidth()
+    // drawBehind 的 lambda 不是 @Composable 上下文，颜色必须先取出来
+    val sepColor = iosSeparatorColor()
     Row(
         modifier = (if (onClick != null) base.clickable(onClick = onClick) else base)
             .then(
@@ -197,7 +199,7 @@ private fun IosRow(
                     Modifier.drawBehind {
                         val y = size.height - 0.5.dp.toPx()
                         drawLine(
-                            color = iosSeparatorColor(),
+                            color = sepColor,
                             start = Offset(16.dp.toPx(), y),
                             end = Offset(size.width, y),
                             strokeWidth = 0.5.dp.toPx(),
@@ -390,6 +392,8 @@ internal fun IosEntryRow(
     onClick: () -> Unit,
 ) {
     val chip = chipColor ?: IosChipColor(label)
+    // drawBehind 的 lambda 不是 @Composable 上下文，颜色必须先取出来
+    val sepColor2 = iosSeparatorColor()
     Row(
         // #316：行高按参考图 113px @2x = 56dp（原 44dp 偏挤）
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -399,7 +403,7 @@ internal fun IosEntryRow(
                 val y = size.height - 0.5.dp.toPx()
                 // 分隔线从图标右侧开始 —— 和 iOS 一致，不穿过彩色方块
                 drawLine(
-                    color = iosSeparatorColor(),
+                    color = sepColor2,
                     start = Offset(16.dp.toPx() + 36.dp.toPx() + 12.dp.toPx(), y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx(),
