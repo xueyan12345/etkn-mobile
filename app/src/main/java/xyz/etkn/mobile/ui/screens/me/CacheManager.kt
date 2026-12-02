@@ -187,15 +187,53 @@ private fun dirOf(context: android.content.Context, kind: CacheKind): File? = wh
     CacheKind.ApiCache -> File(context.cacheDir, "api")
 }
 
-private fun dirBytes(context: android.content.Context, kind: CacheKind): Long {
-    val dir = dirOf(context, kind) ?: return 0L
-    if (!dir.exists()) return 0L
-    return runCatching {
-        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-    }.getOrDefault(0L)
+/**
+ * 2026-12-02（#345）**视频/音乐用缓存库自己报的占用，不用目录扫描**。
+ *
+ * ## 为什么不能扫目录
+ * `SimpleCache` 目录里除了真实内容，还有：
+ * ```
+ * index      索引文件（几十 KB~几百 KB）
+ * .uid       uid 文件
+ * journal   写日志
+ * 稀疏文件   SimpleCache 会预分配 span，`length()` 比真实数据大
+ * ```
+ * 扫目录加起来 ≠ 用户理解的「缓存了多少片」。
+ * `cacheSpace` 是官方维护的真实使用量，和 Exo / mpv 自己判定的完全一致。
+ */
+private fun dirBytes(context: android.content.Context, kind: CacheKind): Long = when (kind) {
+    CacheKind.Video -> xyz.etkn.mobile.player.cache.VideoCache.usedBytes()
+    CacheKind.Music -> xyz.etkn.mobile.music.MusicCache.sizeBytes()
+    else -> {
+        val dir = dirOf(context, kind) ?: return 0L
+        if (!dir.exists()) 0L else runCatching {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
 }
 
+/**
+ * 2026-12-02（#345）**清理必须走各自的正规入口**，不能直接删目录。
+ *
+ * `SimpleCache` 是活着的对象，直接 `deleteRecursively()` 会让它拿着
+ * 已经不存在的索引继续写 → 下一次播放报错、甚至要重装才能恢复。
+ *
+ *  · 视频 → `VideoCache.clearAll()`（内含 release + 删目录 + 重建）
+ *  · 音乐 → `MusicCache.clear()`（逐个 removeResource）
+ *  · 其它 → 直接删目录（Coil 会自己重建，ResponseCache 同理）
+ */
 private fun clearKind(context: android.content.Context, kind: CacheKind) {
+    when (kind) {
+        CacheKind.Video -> {
+            runCatching { xyz.etkn.mobile.player.cache.VideoCache.clearAll(context) }
+            return
+        }
+        CacheKind.Music -> {
+            runCatching { xyz.etkn.mobile.music.MusicCache.clear() }
+            return
+        }
+        else -> Unit
+    }
     val dir = dirOf(context, kind) ?: return
     runCatching {
         if (dir.exists()) dir.deleteRecursively()
