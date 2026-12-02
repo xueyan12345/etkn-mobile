@@ -3077,15 +3077,17 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     /**
      * 2026-12-01（#344）**给 Car+ 浏览列表用的条目**。
      *
-     * 和 `toMediaItem` 的差别只有一个：**不设占位 URI**。
-     * 车机那边只是拿它来显示（歌名/歌手/封面），用户点某一首时
-     * 由 MediaController 下发播放请求，走的是正常的 `play()` 路径去解析真直链。
+     * 2026-12-02 修正：**必须带占位 URI** `etkn-music://track/<id>`。
+     * 原来注释里写「不设占位 URI 避免抽动」，实测结果是 Car+ 点歌完全放不了 ——
+     * 没有 LocalConfiguration 的 MediaItem 在 `onSetMediaItems` 里被当成无效条目丢了，
+     * 根本走不到 `play()`。
      *
-     * 如果这里也塞 `etkn-music://track/<id>`，车机会把它当成可播条目去 prepare，
-     * 又会出现「占位 URL 加载失败」那个抽动。
+     * App 内用的就是这套占位 scheme，`MusicConnection.resolve()` 在 ExoPlayer 的
+     * loader 线程上把它换成真实直链，所以点歌行为和 App 内完全一致。
      */
     fun carItem(item: Item, urls: ImageUrls?): MediaItem = MediaItem.Builder()
         .setMediaId(item.id)
+        .setUri("etkn-music://track/${item.id}")
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(item.name)
