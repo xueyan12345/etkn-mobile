@@ -72,12 +72,10 @@ internal fun iosSecondaryColor(): Color = if (iosDark()) Color(0xFF98989F) else 
 internal fun iosSeparatorColor(): Color = if (iosDark()) Color(0xFF38383A) else Color(0xFFE5E5EA)
 
 // ── iOS 系统色 ──
+/** 次要文字色（设置行右侧的值）。其它文件也在用，保留常量名。 */
+internal val IOSValue = Color(0xFF8A8A8E)
 private val IOSGroupBg = Color(0xFFF2F2F7)
 private val IOSCard = Color(0xFFFFFFFF)
-private val IOSLabel = Color(0xFF8A8A8E)
-internal val IOSValue = Color(0xFF8A8A8E)
-private val IOSChevron = Color(0xFFC7C7CC)
-internal val IOSSeparator = Color(0xFFE5E5EA)
 @Composable internal fun iosText(): Color = iosTextColor()
 private val IOSGreen = Color(0xFF34C759)
 private val IOSSwitchOff = Color(0xFFE9E9EB)
@@ -100,10 +98,19 @@ internal fun IosGroupTitle(
     Text(
         text = text,
         fontSize = 13.sp,
-        color = IOSLabel,
+        color = iosSecondaryColor(),
         modifier = Modifier.padding(horizontal = horizontal + 16.dp, vertical = 0.dp)
-            // #316：组间距按参考图从 18dp 提到 42dp（84px @2x）；首组仍留 9dp
-            .padding(top = if (first) 10.dp else 46.dp, bottom = 10.dp),
+            /**
+             * 2026-12-02（#345）**所有分组标题的上边距必须一致**（用户口径）。
+             *
+             * 用户原话：「这三处不一样大」（圈出「收藏」「设置」「其它」）
+             *
+             * 原来 `first` 走 10dp、其余走 46dp，差了 4 倍多 ——
+             * 截图上「收藏」几乎贴着搜索框，而「设置」「其它」离上一张卡片很远。
+             *
+             * 现在统一 18dp；`first` 参数保留（调用方还在传），但不再影响间距。
+             */
+            .padding(top = 18.dp, bottom = 10.dp),
     )
 }
 
@@ -190,7 +197,7 @@ private fun IosRow(
                     Modifier.drawBehind {
                         val y = size.height - 0.5.dp.toPx()
                         drawLine(
-                            color = IOSSeparator,
+                            color = iosSeparatorColor(),
                             start = Offset(16.dp.toPx(), y),
                             end = Offset(size.width, y),
                             strokeWidth = 0.5.dp.toPx(),
@@ -214,13 +221,13 @@ private fun RowScope.IosLabelText(text: String) {
 /** 右侧灰色数值。 */
 @Composable
 private fun IosValueText(text: String) {
-    Text(text, fontSize = 17.sp, color = IOSValue, maxLines = 1)
+    Text(text, fontSize = 17.sp, color = iosSecondaryColor(), maxLines = 1)
 }
 
 /** 右侧箭头。 */
 @Composable
 internal fun IosChevron() {
-    Text("›", fontSize = 22.sp, color = IOSChevron, modifier = Modifier.padding(start = 4.dp))
+    Text("›", fontSize = 22.sp, color = iosSecondaryColor(), modifier = Modifier.padding(start = 4.dp))
 }
 
 /** 分隔线（从文字列开始，缩进 16dp）。 */
@@ -228,7 +235,7 @@ internal fun IosChevron() {
 internal fun IosDivider() {
     Box(
         Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp)
-            .background(IOSSeparator),
+            .background(iosSeparatorColor()),
     )
 }
 
@@ -392,7 +399,7 @@ internal fun IosEntryRow(
                 val y = size.height - 0.5.dp.toPx()
                 // 分隔线从图标右侧开始 —— 和 iOS 一致，不穿过彩色方块
                 drawLine(
-                    color = IOSSeparator,
+                    color = iosSeparatorColor(),
                     start = Offset(16.dp.toPx() + 36.dp.toPx() + 12.dp.toPx(), y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx(),
@@ -457,7 +464,7 @@ internal fun IosEntryRow(
             // #283：危险操作（退出登录）用传入的红色，其余用标准黑
             Text(label, fontSize = 17.sp, color = textColor ?: iosText())
             if (summary != null) {
-                Text(summary, fontSize = 13.sp, color = IOSValue, maxLines = 1)
+                Text(summary, fontSize = 13.sp, color = iosSecondaryColor(), maxLines = 1)
             }
         }
         if (chevron) IosChevron()
