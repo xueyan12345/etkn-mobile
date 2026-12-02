@@ -562,7 +562,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                      */
                     // 把 Item 字段登记回 App 状态，让手机端播放列表也能看到同一批
                     runCatching {
-                        applicationContext.graph.music.adoptCarTracks(ordered)
+                        adoptCarTracks(ordered)
                     }.onFailure { carLog("adoptCarTracks 失败: $it") }
                     return com.google.common.util.concurrent.Futures.immediateFuture(
                         MediaSession.MediaItemsWithStartPosition(
