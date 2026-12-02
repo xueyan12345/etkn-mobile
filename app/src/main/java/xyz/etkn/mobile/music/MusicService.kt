@@ -1345,7 +1345,24 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                  * 翻页/重进时（`lastBrowseParent` 变化）才重新洗牌。
                  */
                 val cached = myMusicCache
-                val fresh = System.currentTimeMillis() - myMusicShuffledAt < SHUFFLE_TTL_MS
+                /**
+                 * 2026-12-02（#344）**`myMusicShuffledAt == 0` 表示「还没洗过」，不是「过期」。**
+                 *
+                 * ## 实测（`car_browse.log`，冷启动）
+                 * ```
+                 * 14:53:43 缓存过期，清内存+磁盘，准备重新随机   ← 0 值被当成过期
+                 * 14:53:43 无可用缓存，先返回空，后台拉全库
+                 * 14:53:43 缓存过期，清内存+磁盘               ← 第二次请求又清一遍
+                 * 14:53:43 无可用缓存，先返回空
+                 * ```
+                 * 结果：后台刚拉到的缓存被反复清空，列表永远返回空
+                 * → 车机一直显示「暂无歌曲」，必须手动点一下才触发重拉。
+                 *
+                 * `0L` 是「还没建立缓存」的哨兵值，判断为「不新鲜」即可，
+                 * 但**绝不能走清缓存分支**（那里会把并发中的后台任务成果清掉）。
+                 */
+                val fresh = myMusicShuffledAt != 0L &&
+                    System.currentTimeMillis() - myMusicShuffledAt < SHUFFLE_TTL_MS
                 if (cached != null && cached.size > 1 && fresh) {
                     carLog("我的音乐：命中缓存 ${cached.size} 条")
                     return cached
@@ -1355,7 +1372,8 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                  * TTL 过期 = 「每次打开都随机」的兑现点：
                  * 必须**连磁盘一起清掉**，否则下次进来又读到旧顺序，永远不换。
                  */
-                if (!fresh) {
+                // 只有「曾经建立过缓存且已过期」才清理；0L 是初始值，跳过
+                if (!fresh && myMusicShuffledAt != 0L) {
                     carServedPage = null
                     carServedParent = null
                     myMusicCache = null
@@ -1438,10 +1456,40 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     }
                 }
 
-                // 连磁盘缓存都没有（首次安装/清过数据）：先给空，后台拉
-                carLog("我的音乐：无可用缓存，先返回空，后台拉全库")
+                /**
+                 * 2026-12-02（#344）**没有缓存时必须同步拉，不能返回空**。
+                 *
+                 * ## 用户实测
+                 * 「我要是不点击屏幕她就一直显示暂无歌曲」
+                 *
+                 * 之前这里返回 `ImmutableList.of()`，指望后台拉完 Car+ 会自己刷新——
+                 * 但 Car+ 拿到空列表就画「暂无歌曲」，**我们没有任何接口能通知它重拉**，
+                 * 用户必须手动点一下屏幕才会重新请求。
+                 *
+                 * 宁可这一次多等 1~2 秒，也要给到真实数据。
+                 * 只有拉取失败（网络异常）才返回空。
+                 */
+                carLog("我的音乐：无缓存，同步拉首屏（宁可等 1 次请求，也不给空）")
+                val graphNow = applicationContext.graph
+                val urlsNow = graphNow.sessions.current?.let(graphNow::images)
+                // 只读第一页（200 首，一次请求几百毫秒），够画满屏幕；全库交给后台
+                val page1 = kotlinx.coroutines.runBlocking {
+                    runCatching { graphNow.api.musicList("", "songs", "", 0, 200) }.getOrNull()
+                }
+                val firstItems = page1?.items.orEmpty()
+                if (firstItems.isEmpty()) {
+                    carLog("我的音乐：首屏拉取失败，返回空")
+                    kickMyMusicRefresh()
+                    return ImmutableList.of()
+                }
+                val built = firstItems.shuffled()
+                    .mapNotNull { it2 -> runCatching { graphNow.music.carItem(it2, urlsNow) }.getOrNull() }
+                myMusicCache = ImmutableList.copyOf(built)
+                myMusicCacheAt = System.currentTimeMillis()
+                // 注意：这里不置 myMusicShuffledAt，让后台刷新去完成全库并落盘
+                carLog("我的音乐：首屏 ${built.size} 条下发，后台补全库")
                 kickMyMusicRefresh()
-                ImmutableList.of()
+                ImmutableList.copyOf(built)
             }
             NODE_ARTISTS -> {
                 // 2026-12-02（#344）**歌手 / 歌单两栏改成真正的分组，不再直接铺歌**。
