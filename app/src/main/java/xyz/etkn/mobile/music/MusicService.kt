@@ -629,17 +629,17 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                      * 同一个节点重复进（Car+ 经常反复问）沿用缓存，
                      * 避免每次重拉全库（601 首要好几秒）。
                      */
-                    if (!parentId.startsWith("item-") && parentId != lastBrowseParent) {
-                        myMusicCache = null
-                        playlistCache.clear()
-                        playlistCacheAt.clear()
-                    }
-                    // 同一节点重复进：缓存超过 TTL 也重新洗牌（保证「每次打开都随机」）
-                    if (!parentId.startsWith("item-") &&
-                        System.currentTimeMillis() - myMusicCacheAt > SHUFFLE_TTL_MS
-                    ) {
-                        myMusicCache = null
-                    }
+                    /**
+                     * 2026-12-02（#344）**清缓存的判断放到洗牌那一刻做**。
+                     *
+                     * 原来在这里清，问题很大：Car+ 点「播放全部」前会再请求一次
+                     * 同一个节点（`onGetChildren parent=osm_songs`），
+                     * 一清缓存 → 重新洗牌 → 队列顺序就和屏幕上看到的不一样了
+                     * （用户实测「好像在进播放列表之前，它又重新打乱排序了一遍」）。
+                     *
+                     * 现在：这里只记录「当前在哪个节点」，清不清缓存交给
+                     * `childrenAsync` 里用「节点名 + TTL」判断，语义更明确。
+                     */
                     if (!parentId.startsWith("item-")) {
                         lastBrowseParent = parentId
                     }
@@ -847,6 +847,15 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
     @Volatile
     private var myMusicCacheAt: Long = 0L
 
+    /**
+     * 2026-12-02（#344）「我的音乐」上一次真正洗牌的时间。
+     *
+     * 和 `myMusicCacheAt` 的区别：后台补全也会更新后者，
+     * 但「什么时候该重新洗牌」只看这个，避免补全把 TTL 续命。
+     */
+    @Volatile
+    private var myMusicShuffledAt: Long = 0L
+
     /** 2026-12-02（#344）歌单随机结果缓存，理由同上。 */
     private val playlistCache = java.util.concurrent.ConcurrentHashMap<String, ImmutableList<MediaItem>>()
 
@@ -915,7 +924,9 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             carLog("播放全部：parent=$parent 缓存 ${cached.size} 条里没有 ${target.mediaId}")
             return emptyList()
         }
-        carLog("播放全部：parent=$parent 用缓存 ${cached.size} 条（顺序与界面一致）")
+        carLog(
+            "播放全部：parent=$parent 用缓存 ${cached.size} 条（首3=${cached.take(3).map { it.mediaMetadata.title }}）",
+        )
         return cached
     }
 
@@ -1045,7 +1056,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                  * 翻页/重进时（`lastBrowseParent` 变化）才重新洗牌。
                  */
                 val cached = myMusicCache
-                val fresh = System.currentTimeMillis() - myMusicCacheAt < SHUFFLE_TTL_MS
+                val fresh = System.currentTimeMillis() - myMusicShuffledAt < SHUFFLE_TTL_MS
                 if (cached != null && cached.size > 1 && fresh) {
                     carLog("我的音乐：命中缓存 ${cached.size} 条")
                     return cached
@@ -1077,6 +1088,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 }
                 carLog("我的音乐：全库 ${all.size} 首，开始随机")
                 val shuffledAll = all.shuffled()
+                myMusicShuffledAt = System.currentTimeMillis()
                 // 先返回前 60 条（随机后的），界面立刻能显示
                 val first60 = shuffledAll.take(60)
                     .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
