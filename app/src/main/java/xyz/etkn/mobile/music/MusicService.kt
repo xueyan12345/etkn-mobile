@@ -84,6 +84,8 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         private const val NODE_SONGS = "osm_songs"
         private const val NODE_ARTISTS = "osm_artists"
         private const val NODE_PLAYLISTS = "osm_playlists"
+        /** 2026-12-02（#344）第 4 格「排行榜」：按歌名排序的全库歌曲。 */
+        private const val NODE_RANK = "osm_rank"
 
         /**
          * 服务实例是否存活。
@@ -719,7 +721,13 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 // 2026-12-02（#344）**第 3 格「歌单广场」要放真歌单，不是歌手**。
                 // 原来这里错填了 NODE_ARTISTS，用户看到「歌单推荐里全是歌手」。
                 folderNode(NODE_PLAYLISTS, "歌单广场"),
-                folderNode(NODE_ARTISTS, "播放历史"),
+                // 2026-12-02（#344）**第 4 格「排行榜」放按歌名排序的歌曲**（用户要求）。
+                // Car+ 对第 4 格的标题列表是 ["飙升榜","新歌榜","热歌榜"]，
+                // 给三个同级节点就能匹配上；内容都一样（按歌名升序），
+                // 因为 ETKN 没有真实榜单数据。
+                folderNode(NODE_RANK, "飙升榜"),
+                folderNode("osm_rank_new", "新歌榜"),
+                folderNode("osm_rank_hot", "热歌榜"),
             )
             // 2026-12-02（#344）第一格：Car+ 用 id 关键字 `recommend` 或标题「精彩推荐」匹配。
             // 兜底把几种叫法都认，任何写法都能出内容。
@@ -771,6 +779,24 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         }.getOrNull()
                         groupNode("pl:${pl.key}", pl.name, pl.count, cover)
                     },
+                )
+            }
+            // 2026-12-02（#344）**排行榜 = 按歌名升序的全库歌曲**（用户要求）。
+            NODE_RANK, "osm_rank_new", "osm_rank_hot", "rank", "RANK",
+            "排行榜", "飙升榜", "新歌榜", "热歌榜" -> {
+                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+                var start = 0
+                while (all.size < 600) {
+                    val p = graph.api.musicList("", "songs", "", start, 200)
+                    if (p.items.isEmpty()) break
+                    all += p.items
+                    start += p.items.size
+                    if (p.items.size < 200) break
+                }
+                val sorted = all.sortedBy { it.name.lowercase() }.take(limit)
+                carLog("排行榜 -> ${sorted.size} 首（候选 ${all.size}）")
+                ImmutableList.copyOf(
+                    sorted.mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() },
                 )
             }
             // 分组节点展开：
