@@ -732,6 +732,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         Triple(min * 60_000L + sec * 1000L + ms, text, line)
                     }
                 }).toList()
+                carLog("歌词 $id -> ${timed.size} 行")
                 if (timed.isEmpty()) return@runCatching
 
                 // 2026-12-02（#344）**不要把整段歌词塞进 LYRICS_LINE**。
