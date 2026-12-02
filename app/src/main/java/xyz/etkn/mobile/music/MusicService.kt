@@ -492,11 +492,51 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                             full ?: item.buildUpon().setUri("etkn-music://track/$id").build()
                         }
                     }
-                    carLog("onSetMediaItems ${fixed.size} 条，补 URI 后 ${fixed.count { it.localConfiguration != null }} 条可播")
+                    /**
+                     * 2026-12-02（#344）**「播放全部」只播第一首**。
+                     *
+                     * ## 实测
+                     *
+                     * 用户：「播放全部按钮不是播放整个页，就播放第一个，
+                     *        按理来说应该把整页加入播放列表」
+                     *
+                     * `car_browse.log` 每次都是：
+                     * ```
+                     * onSetMediaItems 补全 id=item-25100 ...
+                     * onSetMediaItems 1 条，补 URI 后 1 条可播   ← 只有 1 条
+                     * ```
+                     * Car+ 点「播放全部」时**只发一个 mediaId**过来，
+                     * 它指望我们把它所在的那一页整批塞进队列。
+                     *
+                     * ## 补队列
+                     *
+                     * 用 `lastBrowseParent` 记着上一次浏览的是哪个节点
+                     * （歌单 / 我的音乐 / 分组），收到单条时把那一页全都带上，
+                     * 起点设成被点的那首。
+                     */
+                    val ordered: List<MediaItem> = if (fixed.size == 1) {
+                        val one = fixed.first()
+                        val more = runCatching { expandToPage(one) }.getOrDefault(emptyList())
+                        if (more.size > 1) {
+                            carLog("播放全部：单条扩展成 ${more.size} 首（当前=${one.mediaMetadata.title}）")
+                            more
+                        } else {
+                            fixed
+                        }
+                    } else {
+                        fixed
+                    }
+                    val realStart = if (ordered === fixed) {
+                        if (startIndex == androidx.media3.common.C.INDEX_UNSET) 0 else startIndex
+                    } else {
+                        // 扩展后要重新定位到用户点的那首
+                        ordered.indexOfFirst { it.mediaId == fixed.first().mediaId }.coerceAtLeast(0)
+                    }
+                    carLog("onSetMediaItems ${ordered.size} 条，补 URI 后 ${ordered.count { it.localConfiguration != null }} 条可播")
                     return com.google.common.util.concurrent.Futures.immediateFuture(
                         MediaSession.MediaItemsWithStartPosition(
-                            fixed,
-                            if (startIndex == androidx.media3.common.C.INDEX_UNSET) 0 else startIndex,
+                            ordered,
+                            realStart,
                             startPositionMs,
                         ),
                     )
@@ -542,6 +582,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     pageSize: Int,
                     params: androidx.media3.session.MediaLibraryService.LibraryParams?,
                 ): com.google.common.util.concurrent.ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                    lastBrowseParent = parentId
                     carLog("onGetChildren parent=$parentId page=$page size=$pageSize")
                     return Futures.immediateFuture(
                         LibraryResult.ofItemList(childrenAsync(parentId), params),
@@ -706,6 +747,26 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     .format(java.util.Date()) + " " + msg + "\n",
             )
         }
+    }
+
+    /** 2026-12-02（#344）上一次浏览的节点 id，用于「播放全部」补队列。 */
+    @Volatile
+    private var lastBrowseParent: String? = null
+
+    /**
+     * 2026-12-02（#344）**把单条扩展成整页**。
+     *
+     * Car+ 点「播放全部」只发一个 mediaId，指望我们把它所在的整页塞进队列。
+     * 这里按 `lastBrowseParent` 重新拉一遍那个节点，找到目标歌的位置，
+     * 把整页都返回。
+     */
+    private fun expandToPage(target: MediaItem): List<MediaItem> {
+        val parent = lastBrowseParent ?: return emptyList()
+        val page = childrenAsync(parent)
+        if (page.size <= 1) return emptyList()
+        // 目标必须在这一页里，否则不扩展（避免点分组节点时误当歌曲）
+        if (page.none { it.mediaId == target.mediaId }) return emptyList()
+        return page
     }
 
     /**

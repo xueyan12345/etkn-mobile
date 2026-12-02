@@ -2013,11 +2013,46 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     "② 缓存 item=$itemId hit=${!raw.isNullOrBlank()} len=${raw?.length ?: 0}",
                 )
                 if (raw.isNullOrBlank()) {
-                    if (sourceId == null) {
-                        android.util.Log.i("ETKN-Music", "歌词：$itemId 无 sourceId，跳过回源")
-                        return@launch
+                    /**
+                     * 2026-12-02（#344）**没有 sourceId 也照样去拉**。
+                     *
+                     * ## 实测根因
+                     *
+                     * 车机点歌 → `onSetMediaItems` 补 URI → `publish()`
+                     * → `loadLyricsFor(id, sourceId=null)`，
+                     * 此时直链还没 `resolve()`，旧代码直接 `return` 放弃
+                     * → 之后没有任何重试机会 → 「加载中」闪一下就没了。
+                     * 日志里零 `ETKN-Lyric` 就是证据。
+                     *
+                     * 「之前播过的歌能显示歌词」= 缓存命中，绕过了这一步。
+                     *
+                     * ## 为什么不需要等
+                     *
+                     * `GET /api/tv/Music/{id}/Lyrics` **不传 `MediaSourceId` 也能返回全文**：
+                     * ```
+                     * curl ".../Music/item-25140/Lyrics"
+                     * → {"text":"[ti:泡沫]\n[ar:G.E.M. 邓紫棋]..."}
+                     * ```
+                     * 所以直接拉，拿不到再等 sourceId 兜底。
+                     */
+                    raw = runCatching { graph.api.lyrics(itemId, sourceId.orEmpty()) }
+                        .getOrDefault("")
+                    if (raw.isBlank() && sourceId.isNullOrBlank()) {
+                        val sid = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                            while (true) {
+                                val got = _state.value.sourceId
+                                    ?: resolved[itemId]?.sourceId
+                                    ?: _remembered.value?.sourceId
+                                if (!got.isNullOrBlank()) return@withTimeoutOrNull got
+                                kotlinx.coroutines.delay(300L)
+                            }
+                            @Suppress("UNREACHABLE_CODE")
+                            null
+                        }
+                        if (!sid.isNullOrBlank()) {
+                            raw = runCatching { graph.api.lyrics(itemId, sid) }.getOrDefault("")
+                        }
                     }
-                    raw = graph.api.lyrics(itemId, sourceId)
                     android.util.Log.i(
                         "ETKN-Lyric",
                         "③ 回源 item=$itemId sourceId=$sourceId bytes=${raw.length}",
@@ -2796,6 +2831,26 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     "① 换歌 item=${cur.id} sourceId=$sid（首次加载歌词）",
                 )
                 loadLyricsFor(cur.id, sid)
+            } else if (lyricLines.isNotEmpty()) {
+                /**
+                 * 2026-12-02（#344）**歌没换但歌词要重推**。
+                 *
+                 * ## 实测
+                 *
+                 * 用户：「刚才播放了一下之前放过的歌，刚才还能显示呢，这会又不显示了」
+                 *
+                 * 根因就是这里：`lyricForItemId` 一旦赋值就不会清，
+                 * 重播同一首歌时 `cur.id == lyricForItemId` → 整个分支跳过。
+                 * 但车机那边的 metadata 可能已经被系统重置成空
+                 * （实测日志见过「共2键 lyricKeys=[] LRC长度=null」），
+                 * 于是就永远推不上去了。
+                 *
+                 * 修法：歌没换、但内存里还有歌词行时，强制重推一次 metadata。
+                 * `refreshLyricMetadata()` 后面的 `runCatching` 也会跑，
+                 * 但它内部有「行号没变就 return」的保护，这里先清掉行号强制刷新。
+                 */
+                lastLyricIndex = -1
+                android.util.Log.i("ETKN-Lyric", "⑤ 重播同曲，强制重推 lyrics metadata item=${cur.id}")
             }
         }
         runCatching { refreshLyricMetadata() }
