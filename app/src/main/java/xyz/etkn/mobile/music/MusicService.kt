@@ -1029,49 +1029,49 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     return cached
                 }
                 /**
-                 * 2026-12-02（#344）**先快后全**（用户要求）。
+                 * 2026-12-02（#344）**先拉全库，再随机，先返回前 60 条**。
                  *
                  * 用户原话：
-                 * 「我希望转圈快，可以先返回60，然后后面...
-                 *   先显示60个，然后后边60个我肯定不会马上翻到61，
-                 *   你在后边继续加载，继续加载全库」
+                 * 「首页的列表随机显示这个有问题，还是应该把所有的全加载之后再随机，
+                 *   先加载60个，好像大部分全是之前排序的前60个」
                  *
-                 * 所以第一次只拉**前 200 首**（一次请求，几百毫秒），
-                 * 立刻随机返回，转圈马上消失；
-                 * 全库（601 首）在后台慢慢补齐，补好后下一次浏览就是完整随机。
+                 * 之前是「先取前 200 首 → 洗牌」，所以永远是字母序靠前的歌在轮换，
+                 * 全库 601 首里后 400 首根本出不来。
+                 *
+                 * 现在：翻页拉完整个库 → 洗牌 → 先返回 60 条让界面立刻出来，
+                 * 剩下的 541 条在后台补进缓存（下次进来就是完整的随机序列）。
                  */
-                carLog("我的音乐：快速返回（先拉 200 首）")
-                val first = kotlinx.coroutines.runBlocking {
-                    graph.api.musicList("", "songs", "", 0, 200)
+                carLog("我的音乐：开始拉全库")
+                val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+                var startIdx = 0
+                while (all.size < 5000) {
+                    val p = kotlinx.coroutines.runBlocking {
+                        graph.api.musicList("", "songs", "", startIdx, 200)
+                    }
+                    if (p.items.isEmpty()) break
+                    all += p.items
+                    startIdx += p.items.size
+                    if (p.items.size < 200) break
                 }
-                val quick = first.items.shuffled()
+                carLog("我的音乐：全库 ${all.size} 首，开始随机")
+                val shuffledAll = all.shuffled()
+                // 先返回前 60 条（随机后的），界面立刻能显示
+                val first60 = shuffledAll.take(60)
                     .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
-                val quickList = ImmutableList.copyOf(quick)
+                val quickList = ImmutableList.copyOf(first60)
                 myMusicCache = quickList
                 myMusicCacheAt = System.currentTimeMillis()
-                carLog("我的音乐：快速返回 ${quick.size} 条（total=${first.total}）")
+                carLog("我的音乐：全库随机后先返回 ${first60.size} 条（总 ${all.size}）")
 
-                // 后台补全库：补好后替换缓存，下次进来就是完整随机
+                // 后台补剩下部分（顺序沿用这次的洗牌结果）
                 Thread {
                     runCatching {
-                        val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
-                        all += first.items
-                        var startIdx = first.items.size
-                        while (all.size < 5000) {
-                            val p = kotlinx.coroutines.runBlocking {
-                                graph.api.musicList("", "songs", "", startIdx, 200)
-                            }
-                            if (p.items.isEmpty()) break
-                            all += p.items
-                            startIdx += p.items.size
-                            if (p.items.size < 200) break
-                        }
-                        if (all.size <= quick.size) return@runCatching
-                        val full = all.shuffled()
+                        val rest = shuffledAll.drop(60)
                             .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
-                        myMusicCache = ImmutableList.copyOf(full)
+                        if (rest.isEmpty()) return@runCatching
+                        myMusicCache = ImmutableList.copyOf(first60 + rest)
                         myMusicCacheAt = System.currentTimeMillis()
-                        carLog("我的音乐：后台补全 ${all.size} 首 -> ${full.size} 条")
+                        carLog("我的音乐：后台补全 ${first60.size + rest.size} 条")
                     }.onFailure { carLog("我的音乐后台补全失败: $it") }
                 }.apply { isDaemon = true }.start()
 
