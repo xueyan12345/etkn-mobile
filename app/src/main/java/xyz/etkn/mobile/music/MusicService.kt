@@ -582,6 +582,13 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     pageSize: Int,
                     params: androidx.media3.session.MediaLibraryService.LibraryParams?,
                 ): com.google.common.util.concurrent.ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                    // 2026-12-02（#344）**每次进来重新洗牌**（用户要求「每次打开都随机」），
+                    // 但同一次浏览会话内保持稳定，否则「播放全部」补队列时找不回目标歌。
+                    // 判断依据：父节点变了 = 用户点了别的地方 = 新一轮浏览。
+                    if (parentId != lastBrowseParent) {
+                        myMusicCache = null
+                        playlistCache.clear()
+                    }
                     lastBrowseParent = parentId
                     carLog("onGetChildren parent=$parentId page=$page size=$pageSize")
                     return Futures.immediateFuture(
@@ -754,6 +761,34 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
     private var lastBrowseParent: String? = null
 
     /**
+     * 2026-12-02（#344）「我的音乐」随机结果的缓存。
+     *
+     * 随机列表必须稳定：Car+ 点「播放全部」后会再调一次 `childrenAsync`
+     * 来补队列，如果每次重新洗牌，目标歌就不在新列表里，扩展必然失败。
+     */
+    @Volatile
+    private var myMusicCache: ImmutableList<MediaItem>? = null
+
+    /** 缓存的建立时间。超过 [SHUFFLE_TTL_MS] 视为新一次浏览，重新洗牌。 */
+    @Volatile
+    private var myMusicCacheAt: Long = 0L
+
+    /** 2026-12-02（#344）歌单随机结果缓存，理由同上。 */
+    private val playlistCache = java.util.concurrent.ConcurrentHashMap<String, ImmutableList<MediaItem>>()
+
+    /** 歌单缓存时间戳。 */
+    private val playlistCacheAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * 随机列表缓存 10 秒。
+     *
+     * 用户口径：「我就是要每次打开都随机」。
+     * 缓存只为让同一次浏览（列列表 → 点播放全部）内顺序稳定，
+     * 超时后重新洗牌，所以下次打开一定会变。
+     */
+    private val SHUFFLE_TTL_MS = 10_000L
+
+    /**
      * 2026-12-02（#344）**把单条扩展成整页**。
      *
      * Car+ 点「播放全部」只发一个 mediaId，指望我们把它所在的整页塞进队列。
@@ -761,11 +796,25 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
      * 把整页都返回。
      */
     private fun expandToPage(target: MediaItem): List<MediaItem> {
-        val parent = lastBrowseParent ?: return emptyList()
+        val parent = lastBrowseParent
+        if (parent.isNullOrBlank()) {
+            carLog("播放全部：lastBrowseParent 为空，无法扩展")
+            return emptyList()
+        }
         val page = childrenAsync(parent)
-        if (page.size <= 1) return emptyList()
+        if (page.size <= 1) {
+            carLog("播放全部：parent=$parent 只返回 ${page.size} 条，无法扩展")
+            return emptyList()
+        }
         // 目标必须在这一页里，否则不扩展（避免点分组节点时误当歌曲）
-        if (page.none { it.mediaId == target.mediaId }) return emptyList()
+        if (page.none { it.mediaId == target.mediaId }) {
+            carLog(
+                "播放全部：parent=$parent 共 ${page.size} 条，但没有 ${target.mediaId}" +
+                    "（前3=${page.take(3).map { it.mediaId }}）",
+            )
+            return emptyList()
+        }
+        carLog("播放全部：parent=$parent 扩展成功 ${page.size} 条")
         return page
     }
 
@@ -883,6 +932,24 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                  *
                  * 现在：翻页把全库拉完，打乱后整批交给车机。
                  */
+                /**
+                 * 2026-12-02（#344）**随机结果要缓存住**。
+                 *
+                 * 用户点「播放全部」→ Car+ 只发一个 mediaId → 我们调
+                 * `expandToPage()` 重新 `childrenAsync(parent)`。
+                 * 如果每次都重新 `shuffled()`，第二次的顺序和第一次完全不同，
+                 * 目标歌根本不在新列表里 → 扩展失败 → 退回只播 1 首。
+                 *
+                 * 所以「我的音乐」这一页的结果缓存在 `myMusicCache`，
+                 * 翻页/重进时（`lastBrowseParent` 变化）才重新洗牌。
+                 */
+                val cached = myMusicCache
+                val fresh = System.currentTimeMillis() - myMusicCacheAt < SHUFFLE_TTL_MS
+                if (cached != null && cached.size > 1 && fresh) {
+                    carLog("我的音乐：命中缓存 ${cached.size} 条")
+                    return cached
+                }
+                carLog("我的音乐：重新洗牌（缓存过期=${!fresh}）")
                 val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
                 var startIdx = 0
                 while (all.size < 3000) {
@@ -896,6 +963,9 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 }
                 val shuffled = all.shuffled()
                     .mapNotNull { it2 -> runCatching { graph.music.carItem(it2, urls) }.getOrNull() }
+                val list = ImmutableList.copyOf(shuffled)
+                myMusicCache = list
+                myMusicCacheAt = System.currentTimeMillis()
                 carLog("我的音乐：全库 ${all.size} 首 -> 随机 ${shuffled.size} 条")
                 ImmutableList.copyOf(shuffled)
             }
@@ -1032,6 +1102,13 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
      * 名字当 Key 传只会命中 3 条模糊匹配（那是搜索语义）。
      */
     private fun pagePlaylist(key: String): ImmutableList<MediaItem> = try {
+        // 随机结果必须稳定：Car+「播放全部」会再调一次来补队列
+        val hit = playlistCache[key]
+        val hitFresh = System.currentTimeMillis() - (playlistCacheAt[key] ?: 0L) < SHUFFLE_TTL_MS
+        if (hit != null && hitFresh) {
+            carLog("歌单 $key 命中缓存 ${hit.size} 条")
+            return hit
+        }
         val graph = applicationContext.graph
         val urls = graph.sessions.current?.let(graph::images)
         /**
@@ -1056,8 +1133,12 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         }
         val out = all.shuffled()
             .mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
+        val list = ImmutableList.copyOf(out)
+        // 同上：随机结果要稳定，否则「播放全部」补队列时找不到目标歌
+        playlistCache[key] = list
+        playlistCacheAt[key] = System.currentTimeMillis()
         carLog("歌单 $key -> 拉全 ${all.size} 首，随机后 ${out.size} 条")
-        ImmutableList.copyOf(out)
+        list
     } catch (e: Throwable) {
         carLog("pagePlaylist($key) 失败: ${e}")
         ImmutableList.of()
