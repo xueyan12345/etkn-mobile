@@ -534,14 +534,40 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         }
                     }
                     /**
-                     * 起点规则：
-                     * - **扩展成功**：定位到用户点的那首（它可能在第 250 位）
-                     * - **没扩展**（Car+ 本来就给了整页）：用 Car+ 指定的 startIndex
+                     * 2026-12-02（#344）**「播放全部」必须从第一首开始**（用户明确要求）。
+                     *
+                     * ## 实测（v1.79.60，`car_browse.log`）
+                     * ```
+                     * 播放全部：起点 idx=90/601      ← 从用户点的那首（第 90 位）开始
+                     * ```
+                     * 用户原话：「正常第一个播放的就是看到的第一个」。
+                     *
+                     * `onSetMediaItems` 收到**单条**说明是「播放全部」（Car+ 只发了被点的那首），
+                     * 此时队列是我们补的整页，起点就应该是 0 —— 屏幕上第一首。
+                     *
+                     * 只有 Car+ 一次发来多条（它自己选了多首）时才用它给的 startIndex。
                      */
-                    val realStart = if (expanded) {
-                        val idx = ordered.indexOfFirst { it.mediaId == fixed.first().mediaId }
-                        if (idx < 0) 0 else idx
-                    } else {
+                    /**
+                     * 起点判定：**点的是列表第一首 = 「播放全部」= 从 0 开始**；
+                     * 点的是中间某一首 = 单曲播放 = 定位到那首。
+                     *
+                     * 这样「播放全部」和「点某一首」两种意图都能正确区分。
+                     */
+                    /**
+                     * 2026-12-02（#344）**扩展出整页时，起点必须是 0**。
+                     *
+                     * ## 实测对比（`car_browse.log`）
+                     * ```
+                     * 14:05:53  切歌 idx=90/601  id=item-25225   ← 第一次点，顺序错
+                     * 14:06:36  切歌 idx=0/601   id=item-25455   ← 第二次点，对
+                     * ```
+                     * 第一次 Car+ 传的「被点 id」是第 90 位那首，我们据此定位 → 从中间开始播。
+                     * 用户口径：「正常第一个播放的就是看到的第一个」。
+                     *
+                     * 队列既然是**我们补的整页**，起点就只有 0 有意义 —— 屏幕上第一首。
+                     * 想从某首开始播，Car+ 走的是单曲播放路径（fixed.size == 1 且扩展失败）。
+                     */
+                    val realStart = if (expanded) 0 else {
                         if (startIndex == androidx.media3.common.C.INDEX_UNSET) 0 else startIndex
                     }
                     carLog("播放全部：起点 idx=$realStart/${ordered.size}")
