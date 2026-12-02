@@ -613,14 +613,36 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     pageSize: Int,
                     params: androidx.media3.session.MediaLibraryService.LibraryParams?,
                 ): com.google.common.util.concurrent.ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-                    // 2026-12-02（#344）**每次进来重新洗牌**（用户要求「每次打开都随机」），
-                    // 但同一次浏览会话内保持稳定，否则「播放全部」补队列时找不回目标歌。
-                    // 判断依据：父节点变了 = 用户点了别的地方 = 新一轮浏览。
-                    if (parentId != lastBrowseParent) {
+                    /**
+                     * 2026-12-02（#344）**只记录真正的列表节点，不记录歌曲 id**。
+                     *
+                     * 实测（车机点「播放全部」）：
+                     * ```
+                     * onGetChildren parent=item-25666     ← Car+ 把每首歌都当节点问一次
+                     * onGetChildren parent=item-25609
+                     * onGetChildren parent=item-25683     ← lastBrowseParent 被覆盖成歌曲 id
+                     * 播放全部：parent=item-25683 没有可用缓存（0 条）  → 只播 1 首
+                     * ```
+                     * 所以 `item-` 开头的不能记，否则「播放全部」永远找不到列表。
+                     *
+                     * 清缓存的时机：**只有从别的节点切过来**（真的换了一页）才清，
+                     * 同一个节点重复进（Car+ 经常反复问）沿用缓存，
+                     * 避免每次重拉全库（601 首要好几秒）。
+                     */
+                    if (!parentId.startsWith("item-") && parentId != lastBrowseParent) {
                         myMusicCache = null
                         playlistCache.clear()
+                        playlistCacheAt.clear()
                     }
-                    lastBrowseParent = parentId
+                    // 同一节点重复进：缓存超过 TTL 也重新洗牌（保证「每次打开都随机」）
+                    if (!parentId.startsWith("item-") &&
+                        System.currentTimeMillis() - myMusicCacheAt > SHUFFLE_TTL_MS
+                    ) {
+                        myMusicCache = null
+                    }
+                    if (!parentId.startsWith("item-")) {
+                        lastBrowseParent = parentId
+                    }
                     carLog("onGetChildren parent=$parentId page=$page size=$pageSize")
                     return Futures.immediateFuture(
                         LibraryResult.ofItemList(childrenAsync(parentId), params),
