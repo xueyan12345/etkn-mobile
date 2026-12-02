@@ -138,23 +138,41 @@ fun CacheManagerScreen() {
     }
 }
 
-/** 五类缓存的真实落盘位置。 */
+/**
+ * 2026-12-02（#345）**只列真实存在的缓存**（用户反馈「依旧啥都没有」）。
+ *
+ * ## 之前的错误
+ * 我按参考截图硬凑了 6 项：视频 / 音乐 / 图片 / 字幕 / 媒体库 / 临时。
+ * grep 完整代码后发现后 4 项**根本没有实现** ——
+ * `image_cache` / `subtitlecache` / `library` / `tmp` 这几个目录名
+ * 只在这个文件里出现过，没有任何地方往里写东西：
+ *
+ * ```
+ * grep '"image_cache"'    → 只有 CacheManager.kt 自己
+ * grep '"subtitlecache"'  → 只有 CacheManager.kt 自己
+ * grep '"library"'        → 只有 CacheManager.kt 自己
+ * grep '"tmp"'            → 只有 CacheManager.kt 自己
+ * ```
+ * 所以永远显示 0 B，用户点也没反应。
+ *
+ * ## 现在只保留三项真实落盘的
+ * ```
+ * filesDir/videocache   VideoCache(SimpleCache)   视频
+ * filesDir/musiccache   MusicCache(SimpleCache)   音乐
+ * cacheDir/api          ResponseCache             接口列表缓存
+ * ```
+ * 想加图片/字幕缓存，得先在写图/写字幕的地方真的写盘，再做清理入口。
+ */
 private enum class CacheKind(val label: String) {
     Video("视频缓存"),
     Music("音乐缓存"),
-    Image("图片缓存"),
-    Subtitle("字幕缓存"),
-    Library("媒体库缓存"),
-    Temp("临时缓存"),
+    ApiCache("数据缓存"),
 }
 
 private fun dirOf(context: android.content.Context, kind: CacheKind): File? = when (kind) {
     CacheKind.Video -> File(context.filesDir, "videocache")
     CacheKind.Music -> File(context.filesDir, "musiccache")
-    CacheKind.Image -> File(context.cacheDir, "image_cache")
-    CacheKind.Subtitle -> File(context.filesDir, "subtitlecache")
-    CacheKind.Library -> File(context.cacheDir, "library")
-    CacheKind.Temp -> File(context.cacheDir, "tmp")
+    CacheKind.ApiCache -> File(context.cacheDir, "api")
 }
 
 private fun dirBytes(context: android.content.Context, kind: CacheKind): Long {
