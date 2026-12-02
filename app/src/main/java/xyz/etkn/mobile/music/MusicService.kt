@@ -689,20 +689,29 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 ImmutableList.copyOf(byArtist)
             }
             NODE_PLAYLISTS -> {
-                val rows = kotlinx.coroutines.runBlocking {
-                    graph.api.playlistItems("", 200)
-                }
-                val byAlbum = rows.groupBy { it.album.ifEmpty { it.name } }
-                    .entries.sortedBy { it.key.lowercase() }
-                    .map { (album, songs) -> groupNode("album:${songs.first().id}", album, songs.size) }
-                carLog("歌单分组 -> ${byAlbum.size} 组")
-                ImmutableList.copyOf(byAlbum)
+                // 2026-12-02（#344）**歌单用真实的 Playlists 列表 + 数字 key 展开**。
+                //
+                // 之前误判「服务端没接口」：我拿歌单**名字**去试 `Key=xue` 只捞到 3 条模糊匹配，
+                // 就下了结论。实际 `Key` 是歌单的数字 id：
+                // `Tab=playlists&Key=1` → TotalRecordCount=461，歌曲正常返回。
+                // App 内点歌单走的就是 `MusicListRoute(..., tab="playlists", key=list.key, ...)`。
+                val lists = kotlinx.coroutines.runBlocking { graph.api.playlists("") }
+                carLog("歌单列表 -> ${lists.size} 个")
+                ImmutableList.copyOf(
+                    lists.map { groupNode("pl:${it.key}", it.name, it.count) },
+                )
             }
-            // 分组节点展开：`artist:<seedId>` / `album:<seedId>`，用种子歌反查同组歌曲。
-            else -> if (parentId.startsWith("artist:") || parentId.startsWith("album:")) {
+            // 分组节点展开：
+            //   `pl:<key>`     → 该歌单内的歌（真实服务端歌单）
+            //   `artist:<id>`  → 同歌手的歌（本地按名聚合）
+            else -> if (parentId.startsWith("pl:")) {
+                val key = parentId.substringAfter(':')
+                carLog("展开歌单 key=$key")
+                pagePlaylist(key)
+            } else if (parentId.startsWith("artist:")) {
                 val seed = parentId.substringAfter(':')
-                carLog("展开分组 $parentId")
-                pageOfSeed(seed, parentId.startsWith("artist:"))
+                carLog("展开歌手 $parentId")
+                pageOfSeed(seed, true)
             } else {
                 ImmutableList.of()
             }
@@ -744,6 +753,27 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 .build(),
         )
         .build()
+
+    /**
+     * 2026-12-02（#344）**展开一个服务端歌单**。
+     *
+     * `Key` 是歌单的数字 id（`Playlists` 数组里的 `Key` 字段），不是名字。
+     * 实测 `Tab=playlists&Key=1` → TotalRecordCount=461。
+     * 名字当 Key 传只会命中 3 条模糊匹配（那是搜索语义）。
+     */
+    private fun pagePlaylist(key: String): ImmutableList<MediaItem> = try {
+        val graph = applicationContext.graph
+        val urls = graph.sessions.current?.let(graph::images)
+        val page = kotlinx.coroutines.runBlocking {
+            graph.api.musicList("", "playlists", key, 0, 200)
+        }
+        val out = page.items.mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
+        carLog("歌单 $key -> ${out.size} 首（total=${page.total}）")
+        ImmutableList.copyOf(out)
+    } catch (e: Throwable) {
+        carLog("pagePlaylist($key) 失败: ${e}")
+        ImmutableList.of()
+    }
 
     /**
      * 展开分组：用种子歌（`artist:<seedId>` 里的 seedId）反查同组歌曲。
