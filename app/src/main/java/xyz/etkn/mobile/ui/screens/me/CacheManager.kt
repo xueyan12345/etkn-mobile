@@ -60,7 +60,7 @@ fun CacheManagerScreen() {
 
     val total = sizes.values.sum()
 
-    Column(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+    Column(Modifier.fillMaxSize().background(iosSettingsBackground())) {
         Spacer(Modifier.height(8.dp))
         IosGroupTitle("缓存管理", first = true)
         IosGroup {

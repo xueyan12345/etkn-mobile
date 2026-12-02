@@ -154,7 +154,7 @@ fun SettingsScreen(page: SettingsPage) {
     Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
         Column(
             Modifier.fillMaxSize()
-                .background(IosSettingsBackground)          // #228：iOS 分组灰底
+                .background(iosSettingsBackground())          // #228：iOS 分组灰底
                 .glassSource(haze)
                 .verticalScroll(rememberScrollState())
                 .padding(top = glassBarClearance()),
@@ -197,18 +197,14 @@ fun SettingsScreen(page: SettingsPage) {
                  *
                  * 标题文字取 [SettingsPage] 的显示名（就是「我的」页里那一行的字）。
                  */
-                Text(
-                    page.title,
-                    Modifier.padding(
-                        start = Etkn.space.screen,
-                        end = Etkn.space.screen,
-                        top = 8.dp,
-                        bottom = 2.dp,
-                    ),
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                /**
+                 * 2026-12-02（#345）**删掉设置页顶部 34sp 大标题**（用户口径）。
+                 *
+                 * 用户原话：「所有的设置里面这个画圈的标题都是多余的」
+                 *
+                 * 顶部毛玻璃返回栏已经有页面名了，下面再来一个 34sp 大字就是重复。
+                 */
+                Spacer(Modifier.height(4.dp))
                 when (page) {
                     SettingsPage.Appearance -> {
                         IosGroupTitle("主题", first = true)
@@ -711,42 +707,12 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
     SwitchRow("播完清空", settings.cacheClearOnFinish, showDivider = false) {
         scope.launch { graph.settings.setCacheClearOnFinish(it) }
     }
-    IosDivider()
     /**
-     * 2026-11-29（#342）**清空按钮改成 iOS 行**。
+     * 2026-12-02（#345）**删除「清空磁盘缓存」这一行**（用户口径）。
      *
-     * 用户原话：「那个清空磁盘缓存效果不好不好看，还有点像安卓风似的」
-     *
-     * ## 原来为什么安卓风
-     * ```
-     * Material TextButton：自带最小宽度、内边距、涟漪、主题蓝色，
-     * 在一张纯白 iOS 卡片里单独占一行，明显是另一个设计体系的东西。
-     * ```
-     * ## 现在
-     * ```
-     * 和 [IosValueRow] 一模一样的一行：
-     * 左「清空磁盘缓存」17sp 黑、右「4.4 GB」17sp 灰，
-     * 整行可点，无涟漪以外的按钮外框，与上下行同高同字号。
-     * 清空是破坏性操作，点击后仍走原来的 clearAll（逻辑未改）。
-     * ```
+     * 用户原话：「这两个清空缓存跟那个重复了，可以删了」
+     * 缓存清理统一收在「我的 → 缓存管理」里，播放设置只负责配置配额。
      */
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable {
-                /**
-                 * 用户口径（2026-11-27）**清空要真的清官方缓存**。
-                 * 之前清的是旧目录 mediafiles/，用户的 620MB 一点没动。
-                 */
-                xyz.etkn.mobile.player.cache.VideoCache.clearAll(context)
-                xyz.etkn.mobile.player.PlaybackCache.clearDisk(context)
-                usage = xyz.etkn.mobile.player.cache.VideoCache.usedBytes()
-            }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("清空磁盘缓存", fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
-        Text(formatBytes(usage), fontSize = 17.sp, color = Color(0xFF8E8E93))
-    }
 
     /**
      * 用户口径（2026-11-27，#39）**音乐缓存单独一项**。
@@ -889,40 +855,10 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
             musicUsage = xyz.etkn.mobile.music.MusicCache.sizeBytes()
         }
     }
-    IosDivider()
     /**
-     * #344：**和视频卡的「清空磁盘缓存」同一套行**。
-     *
-     * 原来这里是 Material `TextButton` + `bodyMedium`，与视频卡改完的样式不一致；
-     * 现在左「清空音乐缓存」17sp 黑、右「0 B」17sp 灰，整行可点。
+     * 2026-12-02（#345）**删除「清空音乐缓存」这一行**（用户口径，与磁盘缓存重复）。
+     * 清理统一在「我的 → 缓存管理」里做。
      */
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable {
-                xyz.etkn.mobile.music.MusicCache.clear()
-                musicUsage = xyz.etkn.mobile.music.MusicCache.sizeBytes()
-            }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("清空音乐缓存", fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
-        /**
-     * #382（待办 6）：**这里的占用也统一成 G**。
-     *
-     * 用户原话：
-     * ```
-     * 「还有清空音乐缓存那个也没转换」
-     * ```
-     *
-     * `formatBytes` 在 <1GB 时会给「418 MB」，与其他设置项的 G 单位不一致。
-     * 音乐缓存整块都用 GB 读法（0.4 GB），保留一位小数。
-     */
-    Text(
-        "%.1f GB".format(musicUsage / 1024.0 / 1024 / 1024),
-        fontSize = 17.sp,
-        color = Color(0xFF8E8E93),
-    )
-    }
     }  // end part == Music
 }
 
@@ -1073,7 +1009,7 @@ internal fun WifiExitSettings(settings: Settings) {
             Text(
                 "离开此 WiFi 时退出",
                 fontSize = 17.sp,
-                color = IOSText,
+                color = iosText(),
                 modifier = Modifier.weight(1f),
             )
             Switch(
@@ -1101,7 +1037,7 @@ internal fun WifiExitSettings(settings: Settings) {
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("目标 WiFi", fontSize = 17.sp, color = IOSText, modifier = Modifier.weight(1f))
+            Text("目标 WiFi", fontSize = 17.sp, color = iosText(), modifier = Modifier.weight(1f))
             val armed = settings.wifiExitArmed && settings.wifiExitEnabled
             Text(
                 when {

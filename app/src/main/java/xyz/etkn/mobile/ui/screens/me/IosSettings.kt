@@ -42,6 +42,35 @@ import androidx.compose.ui.draw.clip
  * 这些都是**换掉组件实现**就能全局生效的，页面代码基本不动。
  */
 
+/**
+ * 2026-12-02（#345）**深色主题适配**（用户口径：「主题显示这两个功能都不好使」）。
+ *
+ * 根因：设置页所有颜色都是写死的浅色常量（0xFFF2F2F7 / 0xFFFFFFFF / 0xFF000000），
+ * 切到深色后 `EtknTheme` 换了配色方案，但这里仍用常量画背景和文字 → 整页还是白的。
+ *
+ * 下面几个 `@Composable` 函数按当前深浅返回对应色；渲染入口
+ * （IosGroup / IosNavRow 等）改成调用它们即可，其它页面不用动。
+ */
+@Composable
+internal fun iosDark(): Boolean = xyz.etkn.mobile.ui.theme.isAppDark(
+    xyz.etkn.mobile.ui.theme.LocalSettings.current,
+)
+
+@Composable
+internal fun iosBgColor(): Color = if (iosDark()) Color(0xFF000000) else Color(0xFFF2F2F7)
+
+@Composable
+internal fun iosCardColor(): Color = if (iosDark()) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+
+@Composable
+internal fun iosTextColor(): Color = if (iosDark()) Color(0xFFFFFFFF) else Color(0xFF000000)
+
+@Composable
+internal fun iosSecondaryColor(): Color = if (iosDark()) Color(0xFF98989F) else Color(0xFF8A8A8E)
+
+@Composable
+internal fun iosSeparatorColor(): Color = if (iosDark()) Color(0xFF38383A) else Color(0xFFE5E5EA)
+
 // ── iOS 系统色 ──
 private val IOSGroupBg = Color(0xFFF2F2F7)
 private val IOSCard = Color(0xFFFFFFFF)
@@ -49,7 +78,7 @@ private val IOSLabel = Color(0xFF8A8A8E)
 internal val IOSValue = Color(0xFF8A8A8E)
 private val IOSChevron = Color(0xFFC7C7CC)
 internal val IOSSeparator = Color(0xFFE5E5EA)
-internal val IOSText = Color(0xFF000000)
+@Composable internal fun iosText(): Color = iosTextColor()
 private val IOSGreen = Color(0xFF34C759)
 private val IOSSwitchOff = Color(0xFFE9E9EB)
 
@@ -102,7 +131,7 @@ internal fun IosGroup(
          */
         // #316：参考图量出卡片圆角 44px @2x = 22dp；原 10dp 偏小，看着生硬
         shape = RoundedCornerShape(22.dp),
-        color = IOSCard,
+        color = iosCardColor(),
         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontal).clip(RoundedCornerShape(22.dp)),
     ) {
         Column(content = content)
@@ -179,7 +208,7 @@ private fun IosRow(
 /** 行标签。 */
 @Composable
 private fun RowScope.IosLabelText(text: String) {
-    Text(text, fontSize = 17.sp, color = IOSText, modifier = Modifier.weight(1f))
+    Text(text, fontSize = 17.sp, color = iosText(), modifier = Modifier.weight(1f))
 }
 
 /** 右侧灰色数值。 */
@@ -320,7 +349,7 @@ internal fun <T> IosChoiceSheet(
 }
 
 /** 设置页背景色（iOS grouped background）。 */
-internal val IosSettingsBackground = IOSGroupBg
+@Composable internal fun iosSettingsBackground(): Color = iosBgColor()
 
 /**
  * 「我的」页用的行：彩色方块图标 + 标签 + 可选副标题 + ›。
@@ -422,7 +451,7 @@ internal fun IosEntryRow(
         }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             // #283：危险操作（退出登录）用传入的红色，其余用标准黑
-            Text(label, fontSize = 17.sp, color = textColor ?: IOSText)
+            Text(label, fontSize = 17.sp, color = textColor ?: iosText())
             if (summary != null) {
                 Text(summary, fontSize = 13.sp, color = IOSValue, maxLines = 1)
             }

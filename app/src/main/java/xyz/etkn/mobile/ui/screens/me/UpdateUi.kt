@@ -117,7 +117,7 @@ internal fun AboutSettings(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("当前版本", fontSize = 17.sp, color = IOSText, modifier = Modifier.weight(1f))
+            Text("当前版本", fontSize = 17.sp, color = iosText(), modifier = Modifier.weight(1f))
             Text(
                 "v${BuildConfig.VERSION_NAME}" + when {
                     state.upToDate -> " · 已是最新"
@@ -138,7 +138,7 @@ internal fun AboutSettings(
         ) {
             Text(
                 "检查更新", fontSize = 17.sp,
-                color = if (state.checking) IOSValue else IOSText,
+                color = if (state.checking) IOSValue else iosText(),
                 modifier = Modifier.weight(1f),
             )
             if (state.checking) {

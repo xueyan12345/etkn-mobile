@@ -2407,10 +2407,18 @@ private fun DetailTopActions(
                 favChoice = false
                 vm.toggleFavorite(wholeSeries = true)
             },
-            onDismiss = {
-                favChoice = false
-                vm.toggleFavorite(wholeSeries = false)
-            },
+            /**
+             * 2026-12-02（#345）**取消弹框 ≠ 选择「只收本集」**。
+             *
+             * 用户原话：
+             * 「如果我框里任何东西都不点，那个红心也被点上，
+             *   我觉得如果我不选框上那两个按钮，这个红心就不应该被触发，
+             *   反过来也一样，取消收藏也有这个问题」
+             *
+             * 这里只关弹框，不执行任何收藏动作。
+             * 真正的动作只有两个来源：确认按钮（整部剧）、取消按钮（本集）。
+             */
+            onDismiss = { favChoice = false },
         ) {}
     }
 

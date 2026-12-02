@@ -119,7 +119,7 @@ fun DownloadsScreen() {
     val groups = remember(entries, localProgress) { groupBySeries(entries, localProgress) }
     val opened = openedKey?.let { k -> groups.firstOrNull { it.key == k } }
 
-    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+    Box(Modifier.fillMaxSize().background(iosSettingsBackground())) {
         when {
             entries.isEmpty() -> MessageState("还没有下载内容", icon = Icons.Rounded.Download)
             opened != null -> LazyColumn(
