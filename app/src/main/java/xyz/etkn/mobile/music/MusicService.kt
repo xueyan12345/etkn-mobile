@@ -1609,58 +1609,34 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 现在：一次拉全（461 首要 3 次请求，总共几百毫秒）→ 洗一次 →
          * 下发前 200 首给界面 → 后台只做「补 map」（不洗牌），顺序天然一致。
          */
-        // 一页 200 首先下发（转圈立刻消失），剩余部分后台按同一套顺序补齐。
-        val firstPage = kotlinx.coroutines.runBlocking {
-            graph.api.musicList("", "playlists", key, 0, 200)
-        }
         /**
-         * 2026-12-02（#344）**首屏只发 200 条，但缓存必须是全量**。
+         * 2026-12-02（#344）**歌单必须一次给全，不能只给 200 首**。
          *
-         * 实测 bug：缓存只存了首屏 200 条 → 用户点第 250 首 →
-         * `播放全部：parent=pl:1 缓存 200 条里没有 item-25445` → 只播 1 首。
+         * ## 用户实测
+         * 「播放歌单，他给出的列表起200首，不是全部」
          *
-         * 现在：首屏切片照发（界面快），缓存里放的是**整页且顺序一致**的完整列表。
+         * 之前为了首屏快只发第一页，后台补齐的 261 首只写进缓存、没重发给 Car+，
+         * 于是列表永远停在 200 首（461 首的歌单少了 261 首）。
+         *
+         * 歌单请求很快（461 首 = 3 次 200 条，几百毫秒），直接拉全再一次性下发。
          */
-        val shuffledAll = firstPage.items.shuffled()
-        val quick = shuffledAll.take(200)
+        val all = mutableListOf<xyz.etkn.mobile.data.model.Item>()
+        var pageStart = 0
+        while (all.size < 5000) {
+            val p = kotlinx.coroutines.runBlocking {
+                graph.api.musicList("", "playlists", key, pageStart, 200)
+            }
+            if (p.items.isEmpty()) break
+            all += p.items
+            pageStart += p.items.size
+            if (p.items.size < 200) break
+        }
+        val full = all.shuffled()
             .mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
-        val list = ImmutableList.copyOf(quick)
+        val list = ImmutableList.copyOf(full)
         playlistCache[key] = list
         playlistCacheAt[key] = System.currentTimeMillis()
-        carLog("歌单 $key -> 首屏 ${quick.size} 条（total=${firstPage.total}）")
-
-        /**
-         * 2026-12-02（#344）**后台补齐必须沿用同一套顺序**。
-         *
-         * 原来这里 `all.shuffled()` 又重新洗了一次 → 缓存顺序和首屏完全不同
-         * → 「播放全部」拿到的队列 ≠ 用户看到的顺序（用户实测反复复现）。
-         *
-         * 现在：只把「首屏没给到的那些歌」按原顺序追加到尾部，
-         * 不重新洗牌，队列与界面天然一致。
-         */
-        Thread {
-            runCatching {
-                val rest = mutableListOf<xyz.etkn.mobile.data.model.Item>()
-                var start = firstPage.items.size
-                while (start < 5000) {
-                    val p = kotlinx.coroutines.runBlocking {
-                        graph.api.musicList("", "playlists", key, start, 200)
-                    }
-                    if (p.items.isEmpty()) break
-                    rest += p.items
-                    start += p.items.size
-                    if (p.items.size < 200) break
-                }
-                if (rest.isEmpty()) return@runCatching
-                val more = rest
-                    .mapNotNull { runCatching { graph.music.carItem(it, urls) }.getOrNull() }
-                val merged = ImmutableList.copyOf(list + more)
-                playlistCache[key] = merged
-                playlistCacheAt[key] = System.currentTimeMillis()
-                // 只续「页面的完整列表」，下发顺序（carServedPage）保持不变由调用方决定
-                carLog("歌单 $key -> 后台补齐 +${more.size} 条，共 ${merged.size} 条")
-            }.onFailure { carLog("歌单 $key 后台补齐失败: $it") }
-        }.apply { isDaemon = true }.start()
+        carLog("歌单 $key -> 拉全 ${all.size} 首，下发 ${full.size} 条")
 
         list
     } catch (e: Throwable) {
