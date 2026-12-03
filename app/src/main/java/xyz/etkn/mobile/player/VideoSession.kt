@@ -232,6 +232,17 @@ class VideoSession(
         }.getOrElse { kotlinx.coroutines.flow.flowOf(PlayerEngine.Auto) }
 
     private var loadStartedAt = 0L
+
+    /**
+     * 2026-12-03（#345）**磁盘预缓存的启动延迟**。
+     *
+     * 起播后这段时间内只让播放器自己拉数据（`CacheDataSource`），
+     * 不走 `preloadAhead` 那条「额外 400MB 下载器」，避免两条流抢带宽。
+     *
+     * 依据：日志里最慢一次起播 3.4 秒，加上点开、看片头，
+     * 30 秒足够覆盖「刚点开」这段敏感期；之后用户已在正常观看，感受不到竞争。
+     */
+    private val PRELOAD_DELAY_MS = 30_000L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     /** Tracks of the current source as last reported (the player clears them on an error). */
     private var lastTracks: Tracks = Tracks.EMPTY
@@ -1773,8 +1784,26 @@ class VideoSession(
          * 内存缓冲已在 PlayerFactory 固定 32MB（不跟设置走，避免 OOM）；
          * 这里负责的是磁盘：主动下载到 400MB，写入 SimpleCache，内存占用恒定。
          */
+        /**
+         * 2026-12-03（#345）**磁盘预缓存延后启动，别和起播抢带宽**。
+         *
+         * ## 问题（日志实证）
+         * ```
+         * 07:58:45.549  起播（播放器 CacheDataSource 开始拉这一集）
+         * 07:58:47.585  preload start item=item-53610 target=400MB   ← 同一集！
+         * 07:58:47.239  ready after 1797ms
+         * ```
+         * 播放器的 `CacheDataSource` 已经在拉这一集，`preloadAhead` 又对**同一个 URL**
+         * 起一条独立写入流（每轮 8MB），两条流分带宽。
+         * 出首帧那段（`engine=` 到 `video decoder` 之间空 1.5~2.3 秒）正好是它们在抢。
+         *
+         * ## 现在
+         * 起播后 [PRELOAD_DELAY_MS] 内不启动磁盘预缓存；之后按原逻辑铺到设定量。
+         * 缓存总量和拖动体验不变，只是不在最需要带宽的时候插一脚。
+         */
+        val readyElapsed = android.os.SystemClock.elapsedRealtime() - loadStartedAt
         val cacheUrlNow = currentUrl
-        if (cacheUrlNow != null && currentLength > 0 && effDurMs > 0) {
+        if (cacheUrlNow != null && currentLength > 0 && effDurMs > 0 && readyElapsed >= PRELOAD_DELAY_MS) {
             xyz.etkn.mobile.player.cache.VideoCache.preloadAhead(
                 itemId = currentItem.id,
                 url = cacheUrlNow,
