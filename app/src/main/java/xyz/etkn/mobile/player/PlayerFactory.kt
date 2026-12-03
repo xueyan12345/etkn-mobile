@@ -326,6 +326,21 @@ object PlayerFactory {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            /**
+             * 2026-12-03（#361）**「上一曲」不许先把当前歌拉回 0 秒重播**。
+             *
+             * ExoPlayer 默认 `maxSeekToPreviousPositionMs = 3000`：
+             * `seekToPrevious()` 在播放超过 3 秒后，行为是 `seekTo(0)`（重播本曲），
+             * 再点一次才真的切上一首。
+             *
+             * App 内部按钮走 `MusicConnection.previous()`（已改成无条件
+             * `seekToPreviousMediaItem()`），但**系统卡片 / 锁屏 / 蓝牙耳机**
+             * 走 MediaSession → 直接调 `player.seekToPrevious()`，
+             * 于是那三条路都是「先重播再切」。
+             *
+             * 设成 `Long.MAX_VALUE` 后，任何播放位置点「上一曲」都直接切上一首。
+             */
+            .setMaxSeekToPreviousPositionMs(Long.MAX_VALUE)
             .build()
     }
 
