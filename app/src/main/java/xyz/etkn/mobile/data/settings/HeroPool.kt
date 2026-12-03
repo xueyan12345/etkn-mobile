@@ -135,6 +135,15 @@ object HeroPool {
                     "ETKN-Hero",
                     "池子今天($today)已建过，跳过重建（$cached 条）",
                 )
+                /* 诊断（临时）：池子里存下来的样本还有没有 backdrop / imageTags */
+                run {
+                    val sample = runCatching { read(context, accountKey).firstOrNull()?.item }.getOrNull()
+                    android.util.Log.i(
+                        "ETKN-Hero",
+                        "HeroPool skip(today): cached=$cached sample=${sample?.id} " +
+                            "bd=${sample?.backdropTags} img=${sample?.imageTags?.keys}",
+                    )
+                }
                 return cached
             }
         }
@@ -187,7 +196,18 @@ object HeroPool {
          */
         val signature = collected.map { it.id }.sorted().joinToString(",")
         val p = prefs(context, accountKey)
-        if (p.getString(KEY_SIG, null) == signature) return collected.size
+        if (p.getString(KEY_SIG, null) == signature) {
+            /* 诊断（临时）：签名没变时池子里的样本字段 */
+            run {
+                val sample = runCatching { read(context, accountKey).firstOrNull()?.item }.getOrNull()
+                android.util.Log.i(
+                    "ETKN-Hero",
+                    "HeroPool skip(sig): count=${collected.size} sample=${sample?.id} " +
+                        "bd=${sample?.backdropTags} img=${sample?.imageTags?.keys}",
+                )
+            }
+            return collected.size
+        }
 
         /**
          * 存**重建后的最小字段集**（不存原始 JSON）。

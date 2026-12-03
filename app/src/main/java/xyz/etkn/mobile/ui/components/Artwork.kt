@@ -157,6 +157,10 @@ fun Artwork(
                         if (img.width > 0 && img.height > 0) cb(img.width.toFloat() / img.height.toFloat())
                     } ?: android.util.Log.i("ETKN-Ratio", "onSuccess but onRatio==null")
                 },
+                /* 诊断（临时）：图片加载失败时打出来，看是 URL 问题还是网络/解码问题 */
+                onError = { err ->
+                    android.util.Log.w("ETKN-Hero", "Artwork onError url=$url", err.result.throwable)
+                },
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 alignment = alignment,

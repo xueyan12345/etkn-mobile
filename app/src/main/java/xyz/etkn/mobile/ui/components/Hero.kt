@@ -233,8 +233,16 @@ private fun HeroPage(
     val align = if (wide) Alignment.Start else Alignment.CenterHorizontally
     val textAlign = if (wide) TextAlign.Start else TextAlign.Center
     Box(Modifier.fillMaxSize().clickable(onClick = { onOpen(item) })) {
+        /* 诊断（临时）：轮播背景图 URL 到底算出了什么 */
+        val bgUrl = urls.backdrop(item, widthPx) ?: urls.poster(item, widthPx)
+        android.util.Log.i(
+            "ETKN-Hero",
+            "HeroPage id=${item.id} type=${item.type} w=$widthPx " +
+                "bd=${item.backdropTags} pBd=${item.parentBackdropTags} " +
+                "img=${item.imageTags.keys} bgUrl=$bgUrl",
+        )
         Artwork(
-            urls.backdrop(item, widthPx) ?: urls.poster(item, widthPx),
+            bgUrl,
             Modifier.fillMaxSize().graphicsLayer {
                 val offset = scrollOffsetPx().toFloat()
                 translationY = offset * 0.45f
