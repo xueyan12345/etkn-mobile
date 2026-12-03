@@ -1937,10 +1937,25 @@ class VideoSession(
          * 如果 `currentCompleteFlag()` 已经为真，走条件 A，不依赖这里。
          */
         val cachedAhead = _ui.value.cachedPosition
+        /**
+         * 2026-12-03（#363）**修正数学笔误**。
+         *
+         * 上一版写的是：
+         * ```kotlin
+         * (effDurMs - positionMs) <= 180_000L &&
+         * cachedAhead > positionMs &&
+         * (effDurMs - cachedAhead) > 180_000L     // ← 恒为假
+         * ```
+         * 既然 `cachedAhead > positionMs` 且 `effDurMs - positionMs <= 180_000`，
+         * 那么 `effDurMs - cachedAhead` **必然更小**，不可能 `> 180_000`。
+         * 整个条件永远为 false，等于没加这条兜底。
+         *
+         * 现在：剩余不足 3 分钟，且当前集往后还有至少 30 秒的本地连续缓冲
+         * （说明当前集不会立刻卡，可以分带宽给下一集了）。
+         */
         val nearEndNoRoom = effDurMs > 0 &&
             (effDurMs - positionMs) <= 180_000L &&
-            cachedAhead > positionMs &&
-            (effDurMs - cachedAhead) > 180_000L
+            cachedAhead >= positionMs + 30_000L
         val shouldPreload = settings.preloadNext &&
             (PlaybackCache.currentCompleteFlag() || nearEndNoRoom)
         if (settings.preloadNext && !shouldPreload) {

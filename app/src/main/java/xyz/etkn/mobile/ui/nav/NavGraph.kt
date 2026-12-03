@@ -1,10 +1,8 @@
 package xyz.etkn.mobile.ui.nav
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -122,10 +120,17 @@ internal fun AppNavHost(controller: NavHostController, tabs: List<TopLevel>, pag
 @Composable
 private fun TabPager(tabs: List<TopLevel>, pager: PagerState, vertical: Boolean) {
     val scope = rememberCoroutineScope()
-    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    /** 归位保护用的动画（很短，用户几乎察觉不到）。 */
-    val settle = androidx.compose.animation.core.tween<Float>(durationMillis = 120)
-    BackHandler(enabled = pager.currentPage != 0) { scope.launch { pager.animateScrollToPage(0, animationSpec = spring) } }
+    /**
+     * 2026-12-03（#363）**删掉「非首页按返回 → 跳回首页」的 BackHandler**。
+     *
+     * 用户反馈：「在其他菜单页滑动影片时偶尔会跳回首页菜单」。
+     *
+     * 原因：这段 `BackHandler(enabled = currentPage != 0)` 会在**系统侧滑返回手势**
+     * 被识别时触发（包括在列表边缘横向拖动被误判成返回手势），
+     * 于是用户只是横滑看列表，页面就被弹回首页。
+     *
+     * 一级菜单本来就只通过点击 Dock 切换，返回键不需要在标签之间跳转。
+     */
     /**
      * 2026-12-02（#345）**删掉「归位保护」整段逻辑**（用户口径）。
      *

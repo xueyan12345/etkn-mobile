@@ -126,10 +126,42 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         graph.scope.launch {
             graph.sessions.state.collect { s ->
                 val next = (s as? SessionState.SignedIn)?.session
-                if (next?.key != session?.key) {
+                val oldKey = session?.key
+                if (next?.key != oldKey) {
                     stop()
                     resolved.clear()
                     _library.value = null
+                    /** 2026-12-03（#363）切账号：把 session 先赋好，后面才能读到新账号的 prefs。 */
+                    session = next
+                    if (next?.key != null) {
+                        /**
+                         * 2026-12-03（#363）**切回来立刻恢复这个账号自己的记忆和队列**。
+                         *
+                         * ## 修的 bug
+                         * 切到「无音乐权限」的账号（从未播过歌，记忆为 null）再切回有权限的账号，
+                         * 音乐库/播放列表一直显示 0 首 —— 因为老实现共用一份 prefs，
+                         * 被切成空之后切回来还是空。
+                         *
+                         * ## 现在
+                         * 记忆按账号存在 `etkn_music_memory_<key>`，
+                         * 切回时读回自己那份，并立刻 `restoreForResumption()` 把队列装回播放器，
+                         * 不用等杀进程重启。
+                         */
+                        _remembered.value = readMemoryFor(next.key)
+                        bootAccountKey = next.key
+                        runCatching { bootPrefs.edit().putString("last_account", next.key).apply() }
+                        if (_remembered.value != null) {
+                            android.util.Log.i(
+                                "ETKN-Music",
+                                "账号切换: 恢复 ${next.key} 的记忆（队列 ${_remembered.value?.queueIds?.size} 首）",
+                            )
+                            runCatching { restoreForResumption() }
+                        } else {
+                            android.util.Log.i("ETKN-Music", "账号切换: ${next.key} 没有音乐记忆")
+                            publish()
+                        }
+                    }
+                    return@collect
                 }
                 session = next
             }
@@ -155,7 +187,44 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      *  · sourceId —— 歌词用
      *  · queueJson 不需要：点播放时重新按 id 取直链即可
      */
-    private val prefs by lazy { context.getSharedPreferences("etkn_music_memory", Context.MODE_PRIVATE) }
+    /**
+     * 2026-12-03（#363）**音乐记忆按账号隔离**。
+     *
+     * ## 修的 bug
+     * 切到「无音乐权限」的账号 → 那个账号从未播过歌、队列是空 →
+     * 老实现用的是**同一个** SharedPreferences 文件，
+     * 切回去时读到的是被清过的记录 → 音乐库/播放列表一直 0 首。
+     *
+     * ## 现在
+     * 文件名带上账号 key：`etkn_music_memory_<sanitized-key>`。
+     * 每个账号记自己的歌和进度，互不覆盖。
+     *
+     * ## 兼容
+     * key 为空（未登录瞬间）时退回旧的共用文件名 `etkn_music_memory`，
+     * 这样老用户的历史记忆不会丢。
+     */
+    private fun prefsFor(accountKey: String?): android.content.SharedPreferences {
+        val suffix = accountKey?.replace(Regex("[^A-Za-z0-9_-]"), "_").orEmpty()
+        val name = if (suffix.isBlank()) "etkn_music_memory" else "etkn_music_memory_$suffix"
+        return context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    }
+
+    /** 当前账号对应的 prefs（读写在同一次调用内保持一致）。 */
+    /**
+     * 上次使用的账号 key，持久化在**不分账号**的引导文件里。
+     *
+     * 用途：`init {}` 执行时 `session` 还是 null（登录态异步恢复），
+     * 这时必须知道「上次是哪个账号」才能读到它名下的记忆。
+     */
+    private val bootPrefs by lazy {
+        context.getSharedPreferences("etkn_music_boot", Context.MODE_PRIVATE)
+    }
+
+    /** 2026-12-03（#363）`init` 阶段用的账号 key（从 boot 文件取）。 */
+    private var bootAccountKey: String? = null
+
+    private val prefs: android.content.SharedPreferences
+        get() = prefsFor(session?.key ?: bootAccountKey)
 
     /**
      * 用户口径（#87）**本次进程是否真的播放过**。
@@ -170,7 +239,34 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     val remembered: StateFlow<MusicMemory?> = _remembered.asStateFlow()
 
     /** 启动时读一次；没有记录就是 null（界面显示占位图）。 */
+    /**
+     * 2026-12-03（#363）从指定账号的 prefs 读出记忆。
+     * 抽出来供 `init` 和「账号切换」两处复用。
+     */
+    private fun readMemoryFor(accountKey: String?): MusicMemory? {
+        val p = prefsFor(accountKey)
+        return runCatching {
+            val id = p.getString("m_id", null) ?: return@runCatching null
+            MusicMemory(
+                itemId = id,
+                name = p.getString("m_name", "") ?: "",
+                artist = p.getString("m_artist", "") ?: "",
+                album = p.getString("m_album", "") ?: "",
+                primaryTag = p.getString("m_tag", null),
+                positionMs = p.getLong("m_pos", 0L),
+                durationMs = p.getLong("m_dur", 0L),
+                sourceId = p.getString("m_src", null),
+                queueIds = p.getString("m_q_ids", "").orEmpty().splitToSeq(),
+                queueNames = p.getString("m_q_names", "").orEmpty().splitToSeq(),
+                queueArtists = p.getString("m_q_artists", "").orEmpty().splitToSeq(),
+                queueTags = p.getString("m_q_tags", "").orEmpty().splitToSeq(),
+            )
+        }.getOrNull()
+    }
+
     init {
+        /** 2026-12-03（#363）先确定「上次是哪个账号」，否则读到的是无账号的公共记录。 */
+        bootAccountKey = runCatching { bootPrefs.getString("last_account", null) }.getOrNull()
         _remembered.value = runCatching {
             val id = prefs.getString("m_id", null) ?: return@runCatching null
             MusicMemory(
@@ -434,6 +530,10 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 }
             }
             .apply()
+        /** 2026-12-03（#363）记住「最后写盘的是哪个账号」，供下次 init 读取。 */
+        runCatching {
+            session?.key?.let { bootPrefs.edit().putString("last_account", it).apply() }
+        }
         android.util.Log.i(
             "ETKN-Music",
             "saveMemory: id=${item.id} pos=$pos dur=$dur q=${s.queue.size} rawDur=${_player?.duration} ticks=${item.runTimeTicks}",

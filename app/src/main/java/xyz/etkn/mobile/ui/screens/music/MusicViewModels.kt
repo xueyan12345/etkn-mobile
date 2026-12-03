@@ -43,7 +43,30 @@ class MusicLibrariesViewModel(private val graph: AppGraph) : ViewModel() {
     private val _libraries = MutableStateFlow<Load<List<Item>>>(Load.Loading)
     val libraries: StateFlow<Load<List<Item>>> = _libraries.asStateFlow()
 
-    init { load() }
+    init {
+        load()
+        /**
+         * 2026-12-03（#363）**切账号必须重新拉音乐库**。
+         *
+         * 用户反馈：「切到无音乐权限的账号再切回有权限的账号，音乐播放列表一直显示 0 首」。
+         *
+         * 原因：`MusicLibrariesViewModel` 挂在 NavBackStackEntry 上，切账号不会重建，
+         * `init { load() }` 只跑一次 —— 切回来之后拿的还是那个空列表。
+         */
+        viewModelScope.launch {
+            var lastKey: String? =
+                (graph.sessions.state.value as? xyz.etkn.mobile.data.session.SessionState.SignedIn)
+                    ?.session?.key
+            graph.sessions.state.collect { st ->
+                val nextKey =
+                    (st as? xyz.etkn.mobile.data.session.SessionState.SignedIn)?.session?.key
+                if (nextKey != null && nextKey != lastKey) {
+                    lastKey = nextKey
+                    load()
+                }
+            }
+        }
+    }
 
     fun load() {
         _libraries.value = Load.Loading

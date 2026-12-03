@@ -253,6 +253,11 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
                         scrollOffsetPx = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else 0 },
                         onPlay = { nav.play(it) },
                         onOpen = { nav.open(it) },
+                        /**
+                         * 2026-12-03（#363）**切账号把轮播重置回第 1 页**。
+                         * 第 0 页才是「继续播放」抽出来的那部。
+                         */
+                        resetKey = accountKey,
                     )
                 }
             } else {

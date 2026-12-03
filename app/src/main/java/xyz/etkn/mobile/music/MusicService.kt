@@ -156,9 +156,53 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         val bitmaps = DataSourceBitmapLoader.Builder(this)
             .setDataSourceFactory(OkHttpDataSource.Factory(graph.http.images))
             .build()
+        /**
+         * 2026-12-03（#363）**给系统 Session 用的 player 屏蔽「起播瞬间的 BUFFERING」**。
+         *
+         * ## 为什么要包一层
+         * 冷启动点系统卡片【播放】，底层 ExoPlayer 必然经历
+         * `PAUSED → BUFFERING → READY → PLAYING`。
+         * 每变一次，Media3 就把新的 `PlaybackState` 推给系统，
+         * ColorOS 的媒体卡片**每收到一次就重新 bind 一次按钮图标**
+         * （`bindSeedlingMediaActionButtons` 重新加载 playDark.svg）——
+         * 用户看到的就是按钮「播放 → 正在连接 → 暂停」闪一下。
+         *
+         * ## 只包系统这一层
+         * - **不动底层 ExoPlayer**：App 内 UI、缓存逻辑、播放上报读的还是原始 player
+         * - **不动 `updateMediaCard()`**：它仍然读原始 player（能看到真的 BUFFERING 并让位）
+         *
+         * ## 判据
+         * `BUFFERING && playWhenReady && 有内容` = 「用户已经点了播放、正在准备」，
+         * 对外报 `READY` / `isPlaying=true` —— 系统直接显示「暂停」按钮，不再有中间态。
+         * 真正需要缓冲（网络卡顿导致 re-buffering）时 `playWhenReady` 仍然是 true，
+         * 也会被报成 READY —— 这点是刻意的：卡片按钮本来就不该因为缓冲而变形状。
+         */
+        val sessionPlayer = object : androidx.media3.common.ForwardingPlayer(graph.music.player) {
+            override fun getPlaybackState(): Int {
+                val raw = super.getPlaybackState()
+                return if (raw == androidx.media3.common.Player.STATE_BUFFERING &&
+                    playWhenReady && mediaItemCount > 0
+                ) {
+                    androidx.media3.common.Player.STATE_READY
+                } else {
+                    raw
+                }
+            }
+
+            override fun isPlaying(): Boolean {
+                val raw = super.getPlaybackState()
+                return if (raw == androidx.media3.common.Player.STATE_BUFFERING &&
+                    playWhenReady && mediaItemCount > 0
+                ) {
+                    true
+                } else {
+                    super.isPlaying()
+                }
+            }
+        }
         session = androidx.media3.session.MediaLibraryService.MediaLibrarySession.Builder(
             this,
-            graph.music.player,
+            sessionPlayer,
             object : androidx.media3.session.MediaLibraryService.MediaLibrarySession.Callback {
                 /**
                  * 用户口径（2026-11-28，#161）**播视频时把音乐从蓝牙按键上摘下来**。

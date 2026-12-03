@@ -121,6 +121,15 @@ class HomeViewModel(
                     heroPublished = false
                     heroSrc = null
                     resetHeroGateGlobal()
+                    /**
+                     * 2026-12-03（#363）**切账号要清掉摇号防抖**。
+                     *
+                     * `lastShuffleKey/At` 是「同一账号 3 秒内不重复摇」的保护。
+                     * 切账号后如果 3 秒内就到新账号，新账号的第一轮会被它直接跳过
+                     * → 轮播空白直到用户手动刷新。
+                     */
+                    lastShuffleKey = null
+                    lastShuffleAt = 0L
                     load()
                 }
             }
@@ -305,7 +314,18 @@ class HomeViewModel(
                      * 主路径看到已定稿就不会再摇。只有退到 `fallbackHero`（池子空）时
                      * 才发 `FIRST` 占位，等主路径用网络数据补齐。
                      */
-                    val src = if (pooled != null) HeroSrc.FINAL else HeroSrc.FIRST
+                    /**
+                     * 2026-12-03（#363）**缓存里没有「继续观看」时不许定稿**。
+                     *
+                     * 如果 `cached.resume` 为空，这批 hero 的第 1 位就不是「继续播放」。
+                     * 一旦标成 FINAL，`gFinalizedKey` 会锁死 → 后面网络 load() 带回
+                     * 真正的 resume 列表也覆盖不了 → 用户第一眼看到的永远是错的。
+                     */
+                    val src = if (pooled != null && cached.resume.isNotEmpty()) {
+                        HeroSrc.FINAL
+                    } else {
+                        HeroSrc.FIRST
+                    }
                     publishHero(useHero, src = src)
                 }
                 /* 已经有批在显示 → 不发，等主路径用网络数据定稿 */

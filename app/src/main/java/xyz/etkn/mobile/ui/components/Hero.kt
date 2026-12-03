@@ -93,6 +93,17 @@ fun HeroCarousel(
      * 后面几页稍后填上是完全可以接受的。
      */
     pageCount: Int = items.size,
+    /**
+     * 2026-12-03（#363）**切账号时把轮播重置回第 1 页**。
+     *
+     * 用户反馈：「切账号后第一眼看到的不是继续播放那部」。
+     * 原因：`HeroCarousel` 在切账号时不会销毁重建，
+     * 自动翻页如果停在第 2/3 页，切完账号还停在那页 ——
+     * 而第 0 页才是「继续播放」。
+     *
+     * 传账号 key（或 hero 首个 id）进来，值一变就滚回第 0 页。
+     */
+    resetKey: Any? = null,
 ) {
     if (items.isEmpty() && pageCount <= 0) return
     /**
@@ -112,6 +123,13 @@ fun HeroCarousel(
      */
     val totalPages = maxOf(pageCount, items.size)
     val pager = rememberPagerState { totalPages }
+    /**
+     * 2026-12-03（#363）**resetKey 变化（切账号）→ 轮播回到第 0 页**。
+     * 见上面 `resetKey` 参数的说明。
+     */
+    LaunchedEffect(resetKey) {
+        if (pager.currentPage != 0) pager.scrollToPage(0)
+    }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(totalPages, dragged, autoAdvance) {
         if (!autoAdvance || dragged || totalPages < 2) return@LaunchedEffect
