@@ -162,8 +162,28 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     /** 当前在播的歌；没在播时用记忆里的（可能也没有）。 */
     val track: Item? = state.current
     val (clockPos, clockDur) = rememberPlayerClock(500)
-    val position = if (track != null) clockPos else (remembered?.positionMs ?: 0L)
-    val duration = if (track != null) clockDur else (remembered?.durationMs ?: 0L)
+    /**
+     * 2026-12-03（#357）**冷启动未起播时，进度要读记忆值而不是 0**。
+     *
+     * ## 问题
+     * `restoreForResumption()` 现在只 `setMediaItems` + `publish()`，不再 `prepare()`。
+     * 于是 `state.current` 已经有值（`track != null`），但 `player.currentPosition` 是 0
+     * —— 界面按 `track != null ? clockPos : remembered` 取，显示 **00:00**，
+     * 用户以为「进度没了」。
+     *
+     * ## 判据
+     * `track != null` 但**没在播**、时钟位置是 0、且当前这首就是记忆里那首
+     * → 用 `remembered.positionMs`。
+     * 一旦真的开始播（`isPlaying`）或位置动了，就立刻切回播放器时钟。
+     */
+    val useMemoryPos = track != null && !state.isPlaying && clockPos <= 0L && remembered?.itemId == track.id
+    val position = if (track == null || useMemoryPos) (remembered?.positionMs ?: 0L) else clockPos
+    val duration =
+        if (track == null || (clockDur <= 0L && remembered?.itemId == track.id)) {
+            (remembered?.durationMs ?: 0L)
+        } else {
+            clockDur
+        }
     val shape = Corner.panel
     var queueOpen by remember { mutableStateOf(false) }
     /**
@@ -521,7 +541,16 @@ fun NowPlayingScreen() {
         return
     }
     val urls = images()
-    val (position, duration) = rememberPlayerClock()
+    /**
+     * 2026-12-03（#357）**冷启动未起播时，进度条要读记忆值而不是 0**。
+     *
+     * 见 `MiniPlayer` 里同名字段的说明：不 prepare 之后播放器时钟停在 0，
+     * 直接读 `rememberPlayerClock()` 会显示 00:00，用户以为进度丢了。
+     */
+    val (clockPos, clockDur) = rememberPlayerClock()
+    val useMemoryPos = !state.isPlaying && clockPos <= 0L && memory?.itemId == track.id
+    val position = if (useMemoryPos) (memory?.positionMs ?: 0L) else clockPos
+    val duration = if (clockDur <= 0L && memory?.itemId == track.id) (memory?.durationMs ?: 0L) else clockDur
     var queueOpen by remember { mutableStateOf(false) }
 
     /**
