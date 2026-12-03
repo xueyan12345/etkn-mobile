@@ -54,7 +54,7 @@ object SessionArtwork {
     private fun fileOf(context: Context, itemId: String): File =
         File(dir(context), itemId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".jpg")
 
-    /** 本地有就返回 content://，没有返回 null。**
+    /** 本地有就返回 content://，没有返回 null。
      *
      * 只查文件，不发网络 —— 供构建播放队列（几百首）时调用。
      */
