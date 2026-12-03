@@ -32,6 +32,12 @@ class EtknApp : Application(), SingletonImageLoader.Factory {
          * （ColorOS 会清 cacheDir，用户已经踩过这个坑）。
          */
         xyz.etkn.mobile.music.LyricsCache.attach(this)
+        /** 2026-12-03（#347）启动流量记账，20 秒后按 URL 打印排行。 */
+        xyz.etkn.mobile.data.net.NetStats.reset()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+            { xyz.etkn.mobile.data.net.NetStats.dump() },
+            20_000L,
+        )
         graph = AppGraph(this)
         graph.sessions.restore()
         /**

@@ -28,6 +28,8 @@ class HttpClients(currentServer: () -> String?, currentToken: () -> String?, use
         .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
         .connectTimeout(7, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        /** 2026-12-03（#347）流量记账：api/images/media 都继承。 */
+        .addNetworkInterceptor(NetStatInterceptor())
         .build()
 
     /** JSON API: no redirects (see ApiClient). */
