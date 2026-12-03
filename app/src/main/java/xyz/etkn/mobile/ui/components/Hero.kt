@@ -34,6 +34,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -184,7 +186,7 @@ fun HeroCarousel(
         ) { page ->
             val item = items.getOrNull(page)
             if (item != null) {
-                HeroPage(page, item, widthPx, scrollOffsetPx, onPlay, onOpen)
+                HeroPage(item, widthPx, scrollOffsetPx, onPlay, onOpen)
             } else {
                 /**
                  * 占位页：用页面底色铺满，不出图不出字。
@@ -219,7 +221,6 @@ fun HeroCarousel(
 
 @Composable
 private fun HeroPage(
-    page: Int,
     item: Item,
     widthPx: Int,
     scrollOffsetPx: () -> Int,
@@ -233,17 +234,34 @@ private fun HeroPage(
     val wide = LocalWindowLayout.current.wide
     val align = if (wide) Alignment.Start else Alignment.CenterHorizontally
     val textAlign = if (wide) TextAlign.Start else TextAlign.Center
+    /**
+     * 2026-12-03（#354）**轮播背景图按顺序回退**。
+     *
+     * ## 问题
+     * h 账号「继续观看」里的条目，`BackdropImageTags` 有值，但服务端
+     * `/Items/{id}/Images/Backdrop` 实际返回 **404**（文件不存在），
+     * 而 `Images/Primary` 是 200。
+     *
+     * 原来写的是 `backdrop(...) ?: poster(...)` —— 只在 backdrop **为 null** 时兜底，
+     * 返回 404 不算 null，于是第 1 页（固定从继续观看抽）永远是空背景。
+     *
+     * ## 做法
+     * 候选按优先级排好，`Artwork` 加载失败时换下一个：
+     * ```
+     * Backdrop → Poster(Primary/系列海报) → Primary
+     * ```
+     * 回退状态按 `item.id` 记忆 —— 同一页换片时重置，不会串到别的条目。
+     */
+    val bgCandidates = androidx.compose.runtime.remember(item.id, widthPx) {
+        listOfNotNull(
+            urls.backdrop(item, widthPx),
+            urls.poster(item, widthPx),
+            urls.primary(item, widthPx),
+        ).distinct()
+    }
+    var bgAttempt by androidx.compose.runtime.remember(item.id, widthPx) { mutableIntStateOf(0) }
+    val bgUrl = bgCandidates.getOrNull(bgAttempt)
     Box(Modifier.fillMaxSize().clickable(onClick = { onOpen(item) })) {
-        /* 诊断（临时）：轮播每一页的背景图 URL 到底算出了什么 */
-        val bgUrl = urls.backdrop(item, widthPx) ?: urls.poster(item, widthPx)
-        android.util.Log.i(
-            "ETKN-Hero",
-            "HeroPage page=$page id=${item.id} type=${item.type} name=${item.name} " +
-                "seriesId=${item.seriesId} seriesTag=${item.seriesPrimaryTag} " +
-                "bd=${item.backdropTags} pBdId=${item.parentBackdropItemId} " +
-                "pBd=${item.parentBackdropTags} img=${item.imageTags} " +
-                "w=$widthPx bgUrl=$bgUrl",
-        )
         Artwork(
             bgUrl,
             Modifier.fillMaxSize().graphicsLayer {
@@ -270,6 +288,13 @@ private fun HeroPage(
              * 图片到了直接覆盖上去，视觉上就不会有白闪。
              */
             background = Color(0xFF14161C),
+            /**
+             * 服务端缺图时逐级回退（见上方 `bgCandidates` 的说明）。
+             * 全部候选都失败就停在最后一张，保持深色底，不再无限重试。
+             */
+            onError = {
+                if (bgAttempt + 1 < bgCandidates.size) bgAttempt++
+            },
         )
         Box(Modifier.fillMaxWidth().height(160.dp).background(tokens.heroTopScrim))
         if (wide) Box(Modifier.fillMaxSize().background(tokens.heroSideScrim))

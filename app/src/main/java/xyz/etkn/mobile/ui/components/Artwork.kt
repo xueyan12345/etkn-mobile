@@ -69,6 +69,14 @@ fun Artwork(
      * 只给"需要读比例"的少数调用点用（详情页头图），列表里的卡片别开，会浪费内存。
      */
     requestOriginal: Boolean = false,
+    /**
+     * 加载失败回调（可选）。
+     *
+     * **只透传，不改写 URL** —— `Artwork` 是全应用共用的（卡片/详情/头像/轮播），
+     * 在这里做业务级 URL 改写会误伤其他页面。
+     * 需要「Backdrop 404 就换 Primary」这类回退的，由调用方（`HeroPage`）自己实现。
+     */
+    onError: (() -> Unit)? = null,
 ) {
     /**
      * 2026-11-29（#266）**占位图改柔和**。
@@ -157,9 +165,9 @@ fun Artwork(
                         if (img.width > 0 && img.height > 0) cb(img.width.toFloat() / img.height.toFloat())
                     } ?: android.util.Log.i("ETKN-Ratio", "onSuccess but onRatio==null")
                 },
-                /* 诊断（临时）：图片加载失败时打出来，看是 URL 问题还是网络/解码问题 */
                 onError = { err ->
                     android.util.Log.w("ETKN-Hero", "Artwork onError url=$url", err.result.throwable)
+                    onError?.invoke()
                 },
                 contentDescription = contentDescription,
                 contentScale = contentScale,
