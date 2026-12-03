@@ -105,6 +105,23 @@ fun DownloadsScreen() {
     var localProgress by remember { mutableStateOf<Map<String, LocalProgress.Entry>>(emptyMap()) }
     /** 当前点开的剧；null = 一级列表。 */
     var openedKey by remember { mutableStateOf<String?>(null) }
+    /**
+     * 2026-12-03（#345）**删掉最后一集后要留在这个界面，不能弹回列表**。
+     *
+     * 用户原话：「这个删除单集后，不要返回到上层界面，就还在这个界面就行」
+     *
+     * ## 根因
+     * ```kotlin
+     * val opened = openedKey?.let { k -> groups.firstOrNull { it.key == k } }
+     * ```
+     * 界面用「分组还在不在」当判据。删掉最后一集 → 这一组从 `groups` 里消失
+     * → `opened` 变 null → `when` 落到 `else` 分支 → 直接弹回一级列表。
+     *
+     * ## 现在
+     * 用 `openedKey` 本身决定「是不是在二级页」，标题单独存一份。
+     * 分组没了也照样停在二级页，列表区显示「已全部删除」的占位。
+     */
+    var openedTitle by remember { mutableStateOf<String?>(null) }
 
     WhileStarted(entries) {
         while (true) {
@@ -118,15 +135,21 @@ fun DownloadsScreen() {
     val urls = images()
     val groups = remember(entries, localProgress) { groupBySeries(entries, localProgress) }
     val opened = openedKey?.let { k -> groups.firstOrNull { it.key == k } }
+    /** 二级页判据：只要点开过就留在二级页，哪怕这一组已经删空。 */
+    val inDetail = openedKey != null
 
     Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
         when {
-            entries.isEmpty() -> MessageState("还没有下载内容", icon = Icons.Rounded.Download)
-            opened != null -> LazyColumn(
+            /** 二级页优先判断：删空了也要留着（先于 entries.isEmpty 判断）。 */
+            inDetail -> {
+                val list = opened?.entries.orEmpty()
+                if (list.isEmpty()) {
+                    MessageState("这一部已经没有下载了", icon = Icons.Rounded.Download)
+                } else LazyColumn(
                 Modifier.fillMaxSize().glassSource(haze),
                 contentPadding = PaddingValues(top = glassBarClearance(), bottom = LocalBottomInset.current + 24.dp),
             ) {
-                items(opened.entries.sortedBy { it.offlineItem().indexNumber ?: 0 }, key = { it.downloadId }) { entry ->
+                items(list.sortedBy { it.offlineItem().indexNumber ?: 0 }, key = { it.downloadId }) { entry ->
                     EpisodeDownloadRow(
                         entry = entry,
                         urls = urls,
@@ -136,22 +159,29 @@ fun DownloadsScreen() {
                         onDelete = { deleting = entry },
                     )
                 }
+                }
             }
+            entries.isEmpty() -> MessageState("还没有下载内容", icon = Icons.Rounded.Download)
             else -> LazyColumn(
                 Modifier.fillMaxSize().glassSource(haze),
                 contentPadding = PaddingValues(top = glassBarClearance(), bottom = LocalBottomInset.current + 24.dp),
             ) {
                 items(groups, key = { it.key }) { group ->
-                    SeriesCard(group, onClick = { openedKey = group.key }, onDeleteAll = { deletingGroup = group })
+                    SeriesCard(group, onClick = {
+                        openedKey = group.key
+                        openedTitle = group.title
+                    }, onDeleteAll = { deletingGroup = group })
                 }
             }
         }
 
         GlassBackBar(
-            title = opened?.title ?: "下载管理",
+            /** 删空后 opened 为 null，用记下的标题，标题栏不会突然变回「下载管理」。 */
+            title = opened?.title ?: openedTitle ?: "下载管理",
             collapsed = true,
             haze = haze,
-            onBack = { if (opened != null) openedKey = null else nav.back() },
+            /** 判据用 inDetail（openedKey），不是 opened —— 分组删空了也要能点返回。 */
+            onBack = { if (inDetail) openedKey = null else nav.back() },
         )
     }
 
