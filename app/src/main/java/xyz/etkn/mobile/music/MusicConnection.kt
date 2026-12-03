@@ -502,15 +502,29 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      * 这样系统拉起播放时通知栏立刻有歌名封面，不会先空一格。
      */
     fun resumeMediaItem(memory: MusicMemory): MediaItem {
-        val urls = graph.sessions.current?.let(graph::images)
-        val artwork = memory.primaryTag?.takeIf { it.isNotBlank() }?.let { tag ->
-            runCatching { urls?.image(memory.itemId, "Primary", 512, tag) }.getOrNull()
-        }
         val metadata = MediaMetadata.Builder()
             .setTitle(memory.name)
             .setArtist(memory.artist.ifEmpty { null })
             .setAlbumTitle(memory.album.ifEmpty { null })
-            .setArtworkUri(artwork?.let(Uri::parse))
+            /**
+             * 2026-12-03（#346）**启动恢复时只给本地 content://，绝不给远程地址**。
+             *
+             * ## 为什么不能给远程
+             * 系统拿到 https 会自己拉，实测冷启动一秒内并发 36 次同一张图。
+             *
+             * ## 为什么不能在这里同步下载
+             * 本方法由 `onPlaybackResumption` 调用 —— 那是 MediaSession 的**同步回调**，
+             * 必须立刻返回，在这里发网络请求会卡系统 UI。
+             *
+             * ## 那封面从哪来
+             * `onMediaItemTransition`（真正切到某首歌）时异步存一份。
+             * 存过一次之后，这里就能命中 content://；没存过的就空着，
+             * 系统显示默认图标 —— 但**一个字节都不下载**。
+             *
+             * 附带效果：`restoreForResumption()` 会顺带把这首存好，
+             * 所以实际上第二次启动起就有封面了。
+             */
+            .setArtworkUri(SessionArtwork.cachedUri(context.applicationContext, memory.itemId))
             /**
              * 用户口径（#1）**duration 必须有值**。
              * 系统控制中心/车机卡片就是靠这个显示总时长（如 00:00 / 04:00），
@@ -1376,6 +1390,19 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 finishReport(completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 // Gapless advance keeps STATE_READY, so start the next track's report here.
                 if (player.playbackState == Player.STATE_READY) startReport()
+                /**
+                 * 2026-12-03（#346）**切歌时把这首的封面存到本地**（异步，不影响播放）。
+                 *
+                 * 下次再播这首（或启动恢复时）就能直接命中 content://，零网络。
+                 * 只在切换瞬间做一首，不遍历队列。
+                 */
+                mediaItem?.mediaId?.let { id ->
+                    items[id]?.let { it0 ->
+                        val urls = graph.sessions.current?.let(graph::images)
+                        val remote = runCatching { urls?.music(it0, 512) }.getOrNull()
+                        SessionArtwork.prefetch(context.applicationContext, id, remote, graph.http.images)
+                    }
+                }
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -3343,7 +3370,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     .setTitle(item.name)
                     .setArtist(item.artistLine.ifEmpty { null })
                     .setAlbumTitle(item.album)
-                    .setArtworkUri(urls?.music(item, 512)?.let(Uri::parse))
+                    /** 队列条目只查本地（几百首，不能逐个下载）；没有就空着。 */
+                    .setArtworkUri(SessionArtwork.cachedUri(context.applicationContext, item.id))
                     .setDurationMs(item.runtimeMs.takeIf { it > 0 })
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
@@ -3359,7 +3387,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             .setTitle(item.name)
             .setArtist(item.artistLine.ifEmpty { null })
             .setAlbumTitle(item.album)
-            .setArtworkUri(urls?.music(item, 512)?.let(Uri::parse))
+            /** 同上：队列构建只查本地，不下载。 */
+            .setArtworkUri(SessionArtwork.cachedUri(context.applicationContext, item.id))
             .setDurationMs(item.runtimeMs.takeIf { it > 0 })
             .setIsPlayable(true)
             .setIsBrowsable(false)
