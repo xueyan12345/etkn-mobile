@@ -127,7 +127,31 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             graph.sessions.state.collect { s ->
                 val next = (s as? SessionState.SignedIn)?.session
                 val oldKey = session?.key
-                if (next?.key != oldKey) {
+                /**
+                 * 2026-12-03（#371）**冷启动首次恢复同一账号时不许 `stop()`**。
+                 *
+                 * ## 日志实证（1.82.2，01:27:47）
+                 * ```
+                 * 47.529  onStartCommand: 已立即同步 prepare+play   ← 已起播
+                 * 47.561  登录态 Restoring → SignedIn
+                 * ```
+                 * 启动瞬间 `session` 还是 `null`，这里 `oldKey == null`，
+                 * `next?.key != null` 成立 → 误判成「切了账号」→ `stop()`，
+                 * 把刚起播的 601 首队列全清成 `STATE_IDLE`（`mediaItemCount=0`）。
+                 *
+                 * 但 `Media3` 的 `playWhenReady` 仍是 `true` ——
+                 * 于是系统卡片显示「正在播放」，App 里却卡在 IDLE 一点声音都没有。
+                 *
+                 * ## 现在
+                 * `session` 为空时退回「上次登录的账号」（`bootAccountKey`，
+                 * 从 prefs 的 `last_account` 读）。同一个账号就**不是切换**，
+                 * 不 stop、不清队列；后面 `登录态就绪 → restoreForResumption()`
+                 * 会用 `addMediaItems` 无感补全 601 首（见 #370）。
+                 *
+                 * 只有 key 真的变了（用户切账号）才走原来的清理分支。
+                 */
+                val effectiveOld = oldKey ?: bootAccountKey
+                if (next?.key != effectiveOld) {
                     stop()
                     resolved.clear()
                     _library.value = null

@@ -2485,7 +2485,20 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                             "onStartCommand: 已有队列在跑(count=${p0.mediaItemCount} state=${p0.playbackState})，" +
                                 "跳过 resumeRemembered，避免二次重建",
                         )
-                        if (!p0.isPlaying) runCatching { p0.play() }
+                        /**
+                         * 2026-12-03（#371）**`STATE_IDLE` 下只 play() 不出声**。
+                         *
+                         * `play()` 只设置「准备好就播」，不会自己触发 prepare。
+                         * 如果播放器此刻是 IDLE（比如上面那个误判 stop() 刚把队列清掉，
+                         * 或者冷启动还没 prepare 过），只调 play() 永远不会出声 ——
+                         * 表现就是「系统卡片在播、App 里没声音」。
+                         *
+                         * 所以 IDLE 时先 prepare() 再 play()。
+                         */
+                        if (!p0.isPlaying) runCatching {
+                            if (p0.playbackState == Player.STATE_IDLE) p0.prepare()
+                            p0.play()
+                        }
                     } else {
                         if (ready) {
                             runCatching { p0.play() }
