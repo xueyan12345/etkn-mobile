@@ -249,49 +249,6 @@ fun LibraryScreen(route: LibraryRoute) {
          */
         actions = if (vm.isFolderView) null else {
             {
-                /**
-                 * 2026-12-03（#369）**视图切换入口**。
-                 *
-                 * 原来「全部 / 合集 / 类型 / 电视网 / 出品公司」占着标题下面一整行
-                 * （`LibraryView` 的 5 个 Tab）。用户要求删掉那行，
-                 * 但这些视图**不是筛选**：切到「类型」时列表变成一张张分类封面卡
-                 * （点进去才看该分类下的片），和「筛选」里的类型下拉是两回事。
-                 *
-                 * 删掉 Tab 却什么都不留，等于这几个入口彻底没了。
-                 * 所以挪到标题栏：做成一个紧凑的下拉，选中项显示当前视图名。
-                 */
-                if (vm.views.size > 1) {
-                    val viewAnchor = rememberPopupAnchor()
-                    Box {
-                        Row(
-                            Modifier
-                                .then(viewAnchor.modifier)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    viewAnchor.open(
-                                        vm.views.map { option ->
-                                            PopupChoice(
-                                                option.label,
-                                                selected = option == view,
-                                                onClick = { vm.setView(option) },
-                                            )
-                                        },
-                                    )
-                                }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                if (view == LibraryView.All) "视图" else view.label,
-                                fontSize = 13.sp,
-                                color = if (view == LibraryView.All) Color(0xFF8E8E93) else Color(0xFF007AFF),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                }
                 SortMenu(query.sort, query.descending, vm::setSort, compact = true)
                 Row(
                     Modifier
