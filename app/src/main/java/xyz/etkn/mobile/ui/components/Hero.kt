@@ -184,7 +184,7 @@ fun HeroCarousel(
         ) { page ->
             val item = items.getOrNull(page)
             if (item != null) {
-                HeroPage(item, widthPx, scrollOffsetPx, onPlay, onOpen)
+                HeroPage(page, item, widthPx, scrollOffsetPx, onPlay, onOpen)
             } else {
                 /**
                  * 占位页：用页面底色铺满，不出图不出字。
@@ -219,6 +219,7 @@ fun HeroCarousel(
 
 @Composable
 private fun HeroPage(
+    page: Int,
     item: Item,
     widthPx: Int,
     scrollOffsetPx: () -> Int,
@@ -233,13 +234,15 @@ private fun HeroPage(
     val align = if (wide) Alignment.Start else Alignment.CenterHorizontally
     val textAlign = if (wide) TextAlign.Start else TextAlign.Center
     Box(Modifier.fillMaxSize().clickable(onClick = { onOpen(item) })) {
-        /* 诊断（临时）：轮播背景图 URL 到底算出了什么 */
+        /* 诊断（临时）：轮播每一页的背景图 URL 到底算出了什么 */
         val bgUrl = urls.backdrop(item, widthPx) ?: urls.poster(item, widthPx)
         android.util.Log.i(
             "ETKN-Hero",
-            "HeroPage id=${item.id} type=${item.type} w=$widthPx " +
-                "bd=${item.backdropTags} pBd=${item.parentBackdropTags} " +
-                "img=${item.imageTags.keys} bgUrl=$bgUrl",
+            "HeroPage page=$page id=${item.id} type=${item.type} name=${item.name} " +
+                "seriesId=${item.seriesId} seriesTag=${item.seriesPrimaryTag} " +
+                "bd=${item.backdropTags} pBdId=${item.parentBackdropItemId} " +
+                "pBd=${item.parentBackdropTags} img=${item.imageTags} " +
+                "w=$widthPx bgUrl=$bgUrl",
         )
         Artwork(
             bgUrl,
