@@ -347,6 +347,34 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             ?: item.runTimeTicks.takeIf { it > 0 }?.div(10_000L)
             ?: _remembered.value?.durationMs?.takeIf { it > 0 }
             ?: 0L
+        /**
+         * 2026-12-03（#356）**队列长度不许被「启动瞬间只有 1 首」的中间态覆盖**。
+         *
+         * ## 实测根因（v1.79.9x 冷启动日志）
+         * ```
+         * 57.746  init: remembered q=601 pos=167456   ← 磁盘读对了
+         * 57.861  预装 MediaItem count=1               ← 播放器里只有 1 首
+         * 57.869  saveMemory: pos=0 q=1                ← 把 601 写成 1
+         * 57.893  restore: remembered q=1 pos=0        ← 恢复时已经晚了
+         * ```
+         * 冷启动不 prepare 之后，`publish()` 只能从「当前这一首」算出队列，
+         * 于是每次启动都把 601 首的队列和播放进度一起抹成 1 首 / 0ms。
+         *
+         * ## 判据
+         * 磁盘上的队列比本次算出来的长，且本次会话还没真正播放过 → 沿用磁盘那份。
+         * 用户真的换了播放列表（`s.queue` 更长）或已经在播（`playedSinceBoot`）时，
+         * 照常覆盖。
+         */
+        val diskIdsRaw = prefs.getString("m_q_ids", null)
+        val diskQueueCount = diskIdsRaw?.split(SEP)?.count { it.isNotEmpty() } ?: 0
+        val keepDiskQueue = !playedSinceBoot && diskQueueCount > s.queue.size
+        if (keepDiskQueue) {
+            android.util.Log.i(
+                "ETKN-Music",
+                "saveMemory: 保留磁盘队列（磁盘 $diskQueueCount 首 > 本次 ${s.queue.size} 首，未播放过）",
+            )
+        }
+
         prefs.edit()
             .putString("m_id", item.id)
             .putString("m_name", item.name)
@@ -365,10 +393,15 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * 现在把整条队列（id / 名字 / 歌手 / 封面 tag）都存下来，
              * 用 `\u001F` 拼接（歌曲名里不会出现这个字符）。
              */
-            .putString("m_q_ids", s.queue.joinToString(SEP) { it.id })
-            .putString("m_q_names", s.queue.joinToString(SEP) { it.name })
-            .putString("m_q_artists", s.queue.joinToString(SEP) { it.artistLine })
-            .putString("m_q_tags", s.queue.joinToString(SEP) { it.imageTags["Primary"].orEmpty() })
+            .apply {
+                /* 2026-12-03（#356）见上方 keepDiskQueue：磁盘队列更长时不动这 4 个字段。 */
+                if (!keepDiskQueue) {
+                    putString("m_q_ids", s.queue.joinToString(SEP) { it.id })
+                    putString("m_q_names", s.queue.joinToString(SEP) { it.name })
+                    putString("m_q_artists", s.queue.joinToString(SEP) { it.artistLine })
+                    putString("m_q_tags", s.queue.joinToString(SEP) { it.imageTags["Primary"].orEmpty() })
+                }
+            }
             .apply()
         android.util.Log.i(
             "ETKN-Music",
@@ -383,10 +416,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             positionMs = pos,
             durationMs = dur,
             sourceId = s.sourceId,
-            queueIds = s.queue.map { it.id },
-            queueNames = s.queue.map { it.name },
-            queueArtists = s.queue.map { it.artistLine },
-            queueTags = s.queue.map { it.imageTags["Primary"].orEmpty() },
+            /**
+             * 2026-12-03（#356）**内存记忆同样不覆盖长队列**。
+             * 否则下一次 `publish()` 读到的是被抹短的 `_remembered`，又写回磁盘。
+             */
+            queueIds = if (keepDiskQueue) (_remembered.value?.queueIds ?: s.queue.map { it.id }) else s.queue.map { it.id },
+            queueNames = if (keepDiskQueue) (_remembered.value?.queueNames ?: s.queue.map { it.name }) else s.queue.map { it.name },
+            queueArtists = if (keepDiskQueue) (_remembered.value?.queueArtists ?: s.queue.map { it.artistLine }) else s.queue.map { it.artistLine },
+            queueTags = if (keepDiskQueue) (_remembered.value?.queueTags ?: s.queue.map { it.imageTags["Primary"].orEmpty() }) else s.queue.map { it.imageTags["Primary"].orEmpty() },
         )
     }
 
@@ -510,7 +547,11 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             .setTitle(memory.name)
             .setArtist(memory.artist.ifEmpty { null })
             .setAlbumTitle(memory.album.ifEmpty { null })
-            .setArtworkUri(artwork?.let(Uri::parse))
+            /**
+             * 2026-12-03（#356）**本地命中给 `content://`，缺则先给远程 + 后台补存**。
+             * 见 [localOrRemoteArtwork] 的说明。
+             */
+            .setArtworkUri(localOrRemoteArtwork(memory.itemId, artwork))
             /**
              * 用户口径（#1）**duration 必须有值**。
              * 系统控制中心/车机卡片就是靠这个显示总时长（如 00:00 / 04:00），
@@ -590,6 +631,11 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * 系统控制中心/车机就能看到「一万次悲伤 / 逃跑计划」并点亮播放键。
          */
         if (memory.itemId.isBlank()) return
+        /**
+         * 2026-12-03（#356）**进入恢复流程：禁止 publish 自动 prepare**。
+         * 复位点在下面的 `publish()` 之后 —— 恢复期间只装队列，不拉流。
+         */
+        suppressAutoPrepare = true
         val p = player
         android.util.Log.i("ETKN-Music", "restore: mediaItemCount=${p.mediaItemCount} q=${memory.queueIds.size}")
         /**
@@ -661,201 +707,37 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * 先解析当前这首的真实直链（网络请求，放在协程里做）。
              * 拿到后 setMediaItems 用的就是真 URL，prepare 能走到 BUFFERING。
              */
-            graph.scope.launch {
-                runCatching {
-                    /**
-                     * 用户口径（#25）**Service 直接调进来时也要等登录态**。
-                     * （init 那条路径已经等了，但 MusicService.onCreate 是另一条入口。）
-                     */
-                    withTimeoutOrNull(10_000L) {
-                        graph.sessions.state.first { it is SessionState.SignedIn }
-                    }
-                    val info = graph.api.playbackInfo(memory.itemId, audio = true)
-                    val source = info.sources.firstOrNull() ?: return@runCatching
-                    val active = session ?: return@runCatching
-                    val url = PlaybackAddress.music(
-                        source, active.server, active.token, active.userId, info.playSessionId,
-                    )
-                    resolved[memory.itemId] = Resolved(url, info.playSessionId, source.id, source.runTimeTicks, source.size)
-                    /** 用真 URL 重建 MediaItem，替换掉占位那条。 */
-                    val real = resumeMediaItem(memory).buildUpon().setUri(Uri.parse(url)).build()
-                    val idx = p.currentMediaItemIndex.coerceAtLeast(0)
-                    p.replaceMediaItem(idx, real)
-                    p.prepare()
-                    android.util.Log.i("ETKN-Music", "restore: 真直链已装入，prepare 开始")
-                    /**
-                     * 用户口径（2026-11-27，#61）**删掉静默起播，只 prepare 不 play**。
-                     *
-                     * 「静默起播」是我为了让 ColorOS 系统卡片点亮而加的：
-                     * 把播放器音量设 0 → play() → 暂停 → 还原音量。它造成两个后果：
-                     * ```
-                     * ① 用户报「手机音量已经调大了，一点声没有」——
-                     *    还原音量写在 pause() 之后，中途抛异常音量就永久停在 0；
-                     *    下次进来 `val realVolume = p.volume` 又读到 0 → 永久静音。
-                     * ② 用户报「上一首/下一首点一次跳两首」——
-                     *    这里额外的 play()/pause() 打乱了 Media3 的状态机。
-                     * ```
-                     * 用户已明确说不需要 App 不在后台时点亮系统卡片，所以整段删掉。
-                     * 只保留上面的 `p.prepare()` —— 让播放器处于可播状态，不主动出声。
-                     */
-                    android.util.Log.i(
-                        "ETKN-Music",
-                        "restore: 真直链已装入并 prepare（state=${p.playbackState} vol=${p.volume}）",
-                    )
-                    /**
-                     * 用户口径（2026-11-27，#87 真根因，实测日志铁证）**prepare 之后必须 seek 回记忆位置**。
-                     *
-                     * adb 实测（冷启动）：
-                     * ```
-                     * 15:18:02.182  init: remembered pos=1770        ← 磁盘记着 1.77 秒
-                     * 15:18:02.379  restore: 真直链已装入，prepare 开始
-                     * 15:18:02.380  saveMemory: pos=0                ← 1ms 后立刻被写成 0！
-                     * ```
-                     * 两个问题：
-                     * ① `restoreForResumption()` 只 prepare，**从来没 seek 回记忆位置** ——
-                     *    我前几版改的是 `resumeRemembered()`（按播放键那条路），
-                     *    但开机自动恢复走的是这里，两条路不一样。
-                     * ② prepare() 会触发 `publish()` → `saveMemory()`，
-                     *    此时位置是 0 → 把磁盘上的 1770 覆盖成 0。
-                     *
-                     * 所以：**先 seek 到记忆位置，再让它 prepare 完成**，
-                     * 这样后面所有 saveMemory 写的都是真实位置。
-                     */
-                    val target = memory.positionMs
-                    if (target > 1_000L) {
-                        /** 等 prepare 走到 READY/BUFFERING（最多 6 秒）。 */
-                        var waited = 0L
-                        while (waited < 6_000L) {
-                            if (p.playbackState == Player.STATE_READY ||
-                                p.playbackState == Player.STATE_BUFFERING
-                            ) break
-                            kotlinx.coroutines.delay(100L)
-                            waited += 100L
-                        }
-                        runCatching { p.seekTo(target) }
-                        android.util.Log.i(
-                            "ETKN-Music",
-                            "restore: 已 seek 回记忆位置 目标=${target}ms 实际=${p.currentPosition}ms",
-                        )
-                        /**
-                         * 守护 8 秒：`replaceMediaItem`/prepare 完成可能再次把位置清零。
-                         * 掉回 1 秒内就补回来。
-                         */
-                        val guardStart = System.currentTimeMillis()
-                        var fixes = 0
-                        while (System.currentTimeMillis() - guardStart < 8_000L) {
-                            kotlinx.coroutines.delay(350L)
-                            val cur = p.currentPosition
-                            if (cur < 1_000L && fixes < 6) {
-                                runCatching { p.seekTo(target) }
-                                fixes++
-                                android.util.Log.i(
-                                    "ETKN-Music",
-                                    "restore: 位置被清零($cur) → 补 seek #$fixes 目标=${target}ms",
-                                )
-                            }
-                            if (cur > target + 1_000L) break
-                        }
-                        android.util.Log.i(
-                            "ETKN-Music",
-                            "restore: 守护结束 位置=${p.currentPosition}ms 补了${fixes}次",
-                        )
-
-                        /**
-                         * 用户口径（2026-11-28，#178）**打开 App 就点亮控制中心卡片**。
-                         *
-                         * 用户原话：
-                         * ```
-                         * 「你设定个规则，每次打开 APP，首先先把 APP 静音掉，
-                         *   然后你那边尝试直接播放音乐，然后像你说的就是很快就把它暂停掉，
-                         *   几十毫秒还是几百毫秒，暂停之后，你马上就把静音那个取消，
-                         *   这样不就相当于手动把它播放了一下吗？这样会不会能显示啊」
-                         * ```
-                         * 思路完全正确，而且比我之前的方案安全 —— 关键是**顺序**：
-                         * ```
-                         * ① 先静音（player.volume = 0f）
-                         * ② 再 play()
-                         * ③ 等一小会
-                         * ④ 立刻 pause()
-                         * ⑤ 恢复音量
-                         * ```
-                         *
-                         * ## 为什么这个顺序不会出声
-                         *
-                         * ExoPlayer 的 `setVolume` 实现（`ExoPlayerImpl.java`）：
-                         * ```java
-                         * this.volume = volume;
-                         * sendVolumeToRenderers();   // ← 立即下发给渲染器，无渐变
-                         * ```
-                         * 也就是说第 ① 步之后，**下一个音频采样就是 0**，
-                         * 不存在「先出声再静音」的窗口。
-                         *
-                         * 之前那版失败的原因不是方案错，是**顺序错**：
-                         * 它是「play 之后才静音」/「音量还原写在 pause 之后没有 try/finally」，
-                         * 导致中途异常时音量永久停在 0（用户报过「手机音量调大了一点声没有」）。
-                         *
-                         * ## 这次怎么避免历史事故
-                         *
-                         * ```
-                         * ① 用 try/finally，音量**无论成功失败都还原**
-                         * ② 用 player.volume（播放器内部），**不碰系统音量** → 不会闪音量条
-                         * ③ 只做一次（wakeForCard 标记）→ 不会反复打断状态机
-                         * ④ 时长压到 120ms：够系统把 PlaybackState 抬到 PLAYING，
-                         *    又短到人耳几乎无法察觉（低于 150ms 的声音通常只被感知为"咔"）
-                         * ```
-                         *
-                         * ## 为什么能点亮 ColorOS 卡片
-                         *
-                         * 实测确认：ColorOS 媒体栏**只渲染 PLAYING 状态的会话**。
-                         * 只要状态真的到过 PLAYING，系统就会记住这个会话并显示出来；
-                         * 暂停后卡片**保留**（这是 ColorOS 的行为）。
-                         *
-                         * ## 红线
-                         *
-                         * 不碰 seek 逻辑、不碰 saveMemory/stop()、不碰 MediaButton 链路。
-                         * 这段加在 seek 守护**之后**，位置已经正确。
-                         */
-                        /**
-                         * 2026-12-01（#340）**移除「启动静音轻播 150ms 再暂停」的保活操作**。
-                         *
-                         * 用户原话：
-                         * ```
-                         * 「把网易云版那个，打开APP马上就唤醒音乐播放，然后暂停的
-                         *   那一套操作给我去掉」
-                         * ```
-                         *
-                         * ## 为什么现在可以去掉
-                         *
-                         * 这段是 2026-11-28（#178~#194）为了点亮 ColorOS 媒体卡片加的：
-                         * 顺序是 `静音 → play() → 等 150ms → pause() → 还原音量`。
-                         * 当时因为第三方 App 的会话不被系统媒体栏渲染，只能靠
-                         * 「状态真的到过 PLAYING」骗系统缓存这个会话。
-                         *
-                         * 现在伪装成白名单包名（如 `com.netease.cloudmusic`）之后，
-                         * `prepare()` 完成 + metadata 就位，Car+ / 系统媒体栏
-                         * 就能识别到会话，不再依赖这个 PLAYING 窗口。
-                         *
-                         * ## 保留什么
-                         *
-                         * `wakeForCard` 这个标记**保留并照常置位** —— 别处的
-                         * `wakeStartedAt` / `wakePauseCancelled` 判断和
-                         * `allowWakeAgain()` 的重置逻辑都依赖它，删掉会引发
-                         * 「状态自愈反复触发」的老问题（#186/#188）。
-                         *
-                         * 所以这里只把「轻播 + 暂停」这一段拿掉，其余一行不动。
-                         */
-                        if (!wakeForCard) {
-                            wakeForCard = true
-                            android.util.Log.i(
-                                "ETKN-Music",
-                                "启动保活：已停用静音轻播（#340），仅置位 wakeForCard",
-                            )
-                        }
-                    }
-                }.onFailure {
-                    android.util.Log.w("ETKN-Music", "restore 解析直链失败", it)
-                }
-            }
+            /**
+             * 2026-12-03（#356）**冷启动不再解析音频直链、不再 prepare**。
+             *
+             * ## 删掉的逻辑
+             * ```kotlin
+             * graph.scope.launch {
+             *     val info = graph.api.playbackInfo(memory.itemId, audio = true)
+             *     val url = PlaybackAddress.music(source, ...)   // 带 token 的 https
+             *     p.replaceMediaItem(idx, resumeMediaItem(memory).buildUpon().setUri(url).build())
+             *     p.prepare()                                    // ← 立刻开始拉流
+             * }
+             * ```
+             *
+             * ## 为什么必须删（adb 实测）
+             * ```
+             * NetStat: 合计 54975KB / 15 次（启动后 20s）
+             *   54966KB  3次  /api/tv/Videos/<id>/original.strm   ← 整首 FLAC
+             * ```
+             * 音乐播放器配置的是 `setBufferDurationsMs(max = 600_000) + 96MB + 时间优先`，
+             * 一 prepare 就把整首无损拉完。用户报「打开 App 网速飙到 4MB/s」就是它。
+             *
+             * 还有第二个副作用：`replaceMediaItem` 把 uri 从 `etkn-music://track/<id>`
+             * 换成带 token 的 https，`resolve()` 第一行
+             * `if (spec.uri.scheme != SCHEME) return spec` 直接跳过 →
+             * `CacheDataSource` 只能拿 URL 当 key → token 每次变 → 播过的歌还要重下。
+             *
+             * ## 现在
+             * 保持占位 uri，**不 prepare**。MediaSession 的 PAUSED 状态、metadata、
+             * 队列全部由下面的 `publish()` 提供，系统卡片照常显示。
+             * 真正点播放时才走 `resolve()` → 命中 `MusicCache`。
+             */
             val ids = memory.queueIds
             if (ids.isEmpty()) {
                 /**
@@ -889,7 +771,17 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     mediaItem
                 }
                 val startIndex = ids.indexOf(memory.itemId).coerceAtLeast(0)
-                p.setMediaItems(list, startIndex, memory.positionMs)
+                /**
+                 * 2026-12-03（#356）**第三个参数用 0L**。
+                 *
+                 * `setMediaItems(items, startIndex, startPositionMs)` 的第三个参数
+                 * 会让 ExoPlayer **立刻从该位置开始加载数据** —— 冷启动没点播放就拉流，
+                 * 实测一次 22MB。
+                 *
+                 * 位置不靠这里恢复：`play(..., startPositionMs)` 在用户点播放时
+                 * 一次性交给 `setMediaItems`（见 `resumeRemembered`）。
+                 */
+                p.setMediaItems(list, startIndex, 0L)
             }
             /**
              * 用户口径（#1）**不要对占位 URL 调 prepare**。
@@ -930,9 +822,22 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * 占位 URL `etkn-music://track/<id>` 会由 `resolve()` 换成真直链 ——
              * 这一步是异步网络请求，失败也不影响 Session 已有 metadata。
              */
-            runCatching { p.prepare() }.onFailure {
-                android.util.Log.w("ETKN-Music", "restore prepare failed", it)
-            }
+            /**
+             * 2026-12-03（#356）**冷启动不调 `prepare()`**。
+             *
+             * ## 代价（实测确认过）
+             * 不 prepare 时 `dumpsys media_session` 是 `state=NONE(0)`，
+             * ColorOS 据此不给点亮播放键。
+             *
+             * ## 为什么仍然要删
+             * 音乐播放器配的是 `max = 600_000ms + 96MB + 时间优先`，
+             * 一 prepare 就把整首无损拉完（实测 55MB）。用户明确要求
+             * 「打开 App 不该有这么多流量」，宁可卡片播放键暂时不亮。
+             *
+             * ## 补救
+             * 用户一点播放就 `play()` → `prepare()`，那时才开始拉流，
+             * 而 `resolve()` 命中 `MusicCache` 的话是零网络。
+             */
             /**
              * 用户口径（#2）**装完必须 publish 一次**。
              *
@@ -940,7 +845,17 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * 只 setMediaItems 不 publish，界面读到的队列依然是空的。
              */
             publish()
-        }.onFailure { android.util.Log.w("ETKN-Music", "restoreForResumption failed", it) }
+            /**
+             * 2026-12-03（#356）**恢复流程结束，复位开关**。
+             *
+             * 之后再触发 `publish()`（用户点播放、切歌）就允许自动 prepare 了 ——
+             * 那时是用户明确要播，拉流是应该的（且会命中 MusicCache）。
+             */
+            suppressAutoPrepare = false
+        }.onFailure {
+            suppressAutoPrepare = false
+            android.util.Log.w("ETKN-Music", "restoreForResumption failed", it)
+        }
     }
 
     /**
@@ -1143,7 +1058,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 runCatching { cur?.play() }
             } else {
                 /** 一次性把整个队列装回播放器，再定位到上次的位置。 */
-                play(list, startIndex, memory.sourceId ?: "remembered")
+                /**
+                 * 2026-12-03（#356）**续播位置一次性交给 `setMediaItems`**。
+                 *
+                 * 原来起点写死 0，靠事后等 6 秒 seekTo + 12 秒守护循环补救；
+                 * 那套补丁在位置回 0 时会疯狂 seek，反而拖住播放器。
+                 * 现在直接传进去，播放器从该位置开始加载，没有「先 0 再补」的窗口。
+                 */
+                play(list, startIndex, memory.sourceId ?: "remembered", startPositionMs = memory.positionMs)
             }
 
             /**
@@ -1192,62 +1114,87 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * 恢复后 12 秒内每 400ms 检查一次：位置掉到 1 秒以内就重新 seek。
              * 12 秒后（详情早已补完）自然停止。
              */
-            if (target > 2_000L) {
-                val p = _player
-                if (p != null) {
-                    graph.scope.launch {
-                        /**
-                         * 阶段一：等播放器有内容且时长已知（最多 6 秒）。
-                         */
-                        var waited = 0L
-                        while (waited < 6_000L) {
-                            if (p.mediaItemCount > 0 &&
-                                (p.playbackState == Player.STATE_READY ||
-                                    p.playbackState == Player.STATE_BUFFERING)
-                            ) break
-                            kotlinx.coroutines.delay(150L)
-                            waited += 150L
-                        }
-                        runCatching { p.seekTo(target) }
-                        android.util.Log.i(
-                            "ETKN-Music",
-                            "resumeRemembered: 首次 seek 目标=${target}ms 实际=${p.currentPosition}ms",
-                        )
+            /**
+             * 2026-12-03（#356）**删掉「等就绪 seek + 12 秒守护」的老补丁**。
+             *
+             * 位置已经在上面 `play(..., startPositionMs = memory.positionMs)`
+             * 一次性交给 `setMediaItems`，播放器从该位置开始加载，
+             * 不存在「先 0 再补」的窗口。
+             *
+             * 顺带：那段补丁在 12 秒内每 400ms 读一次 `currentPosition`，
+             * 一旦位置回 0 就再 seek —— 位置真丢了它会疯狂 seek，反而拖住播放器。
+             */
+        }
+    }
 
-                        /**
-                         * 阶段二：守护 12 秒。`replaceMediaItem` 一旦执行，
-                         * currentPosition 会掉回 0 —— 这里补回来。
-                         */
-                        val guardStart = System.currentTimeMillis()
-                        var fixes = 0
-                        while (System.currentTimeMillis() - guardStart < 12_000L) {
-                            kotlinx.coroutines.delay(400L)
-                            val cur = p.currentPosition
-                            /** 正常情况 cur 应该 >= target（在往后走）；掉回 1 秒内说明被重置。 */
-                            if (cur < 1_000L && fixes < 5) {
-                                runCatching { p.seekTo(target) }
-                                fixes++
-                                android.util.Log.i(
-                                    "ETKN-Music",
-                                    "resumeRemembered: 位置被重置($cur) → 补 seek #$fixes 目标=${target}ms",
-                                )
-                            }
-                            /** 已经稳定播过 target 了，不用再守。 */
-                            if (cur > target + 1_000L) break
-                        }
-                        android.util.Log.i(
-                            "ETKN-Music",
-                            "resumeRemembered: 守护结束 位置=${p.currentPosition}ms 补了${fixes}次",
-                        )
-                    }
-                }
-            } else {
-                android.util.Log.i(
-                    "ETKN-Music",
-                    "resumeRemembered: 队列=${list.size} 起始=$startIndex 位置=0（从头播）",
+    /**
+     * 2026-12-03（#356）**音乐封面：本地优先，缺则先用远程并后台补存**。
+     *
+     * ## 为什么要本地化
+     * 系统（状态栏/控制中心/锁屏）拿到 `artworkUri` 后**自己去加载**。
+     * 给它 https 地址，它会走网络 —— 实测冷启动 1 秒内并发拉同一张图 94 次、8.5MB。
+     * 给 `content://`（FileProvider）后它只读本地文件，零网络。
+     *
+     * ## 为什么本地没有时还要给远程
+     * 只给 `content://` 而本地没文件的话，系统播放栏/锁屏**封面是空白** ——
+     * 用户明确反馈过「看不到专辑图了」。所以本地缺的时候**先给远程保证能显示**，
+     * 同时在后台存一份，下一轮起就一直命中本地。
+     *
+     * ## 同一首歌只下一次
+     * `downloadingArt` 并发去重：`setArtworkUri` 在队列构建时会对同一 id 调用多次。
+     */
+    private val downloadingArt = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * 2026-12-03（#356）**恢复期间禁止 `publish()` 自动 prepare**（见 publish 里的说明）。
+     * 冷启动恢复流程开始置 true，流程结束复位。
+     */
+    @Volatile
+    private var suppressAutoPrepare = false
+
+    private fun localOrRemoteArtwork(itemId: String, remoteUrl: String?): Uri? {
+        if (itemId.isBlank()) return remoteUrl?.let(Uri::parse)
+        val dir = java.io.File(context.filesDir, "sessionart")
+        val file = java.io.File(dir, itemId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".jpg")
+        if (file.exists() && file.length() > 0) {
+            return runCatching {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context,
+                    context.packageName + ".updates",
+                    file,
                 )
+                runCatching {
+                    context.grantUriPermission(
+                        "com.android.systemui",
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+                uri
+            }.getOrNull() ?: remoteUrl?.let(Uri::parse)
+        }
+        /* 本地没有：保证系统能显示，同时后台补存一份。 */
+        if (!remoteUrl.isNullOrBlank() && downloadingArt.add(itemId)) {
+            graph.scope.launch(Dispatchers.IO) {
+                runCatching {
+                    if (!dir.exists()) dir.mkdirs()
+                    val req = okhttp3.Request.Builder().url(remoteUrl).build()
+                    graph.http.images.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val body = resp.body ?: return@use
+                            val bytes = body.bytes()
+                            if (bytes.isNotEmpty() && bytes.size <= 2 * 1024 * 1024) {
+                                val tmp = java.io.File(dir, file.name + ".tmp")
+                                tmp.writeBytes(bytes)
+                                if (!tmp.renameTo(file)) tmp.delete()
+                            }
+                        }
+                    }
+                }.onFailure { android.util.Log.w("ETKN-Artwork", "封面补存失败 id=$itemId", it) }
+                downloadingArt.remove(itemId)
             }
         }
+        return remoteUrl?.let(Uri::parse)
     }
 
     private fun create(): ExoPlayer {
@@ -1518,7 +1465,20 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      * 这里在起播前把「当前这首 + 队列里缺字段的」补一次详情，
      * 但**只补必要的那几首**（当前 + 前后各 2 首），避免 601 首全拉一遍。
      */
-    fun play(tracks: List<Item>, index: Int, contextKey: String?) {
+    /**
+     * @param startPositionMs 从这一首的哪个位置开始播。默认 0（头播）。
+     *
+     * 2026-12-03（#356）新增。**续播必须靠它，不能靠事后再 seek。**
+     *
+     * `setMediaItems(items, startIndex, startPositionMs)` 本身支持起始位置 ——
+     * 一次调对，不需要事后 seek，也不需要守护循环。
+     */
+    fun play(
+        tracks: List<Item>,
+        index: Int,
+        contextKey: String?,
+        startPositionMs: Long = 0L,
+    ) {
         /** 同上：用户主动点播 → 不许唤醒逻辑打断。 */
         userTouchedPlayback = true
         wakeForCard = true
@@ -1536,7 +1496,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             "play() setMediaItems tracks=${tracks.size} start=$start ctx=$contextKey stateBefore=${p.playbackState} isPlayingBefore=${p.isPlaying}\n" +
                 android.util.Log.getStackTraceString(Throwable()),
         )
-        p.setMediaItems(tracks.map { toMediaItem(it, urls) }, start, 0)
+        p.setMediaItems(tracks.map { toMediaItem(it, urls) }, start, startPositionMs.coerceAtLeast(0L))
         p.prepare()
         p.play()
         /**
@@ -1552,7 +1512,17 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     val full = graph.api.item(t.id)
                     items[full.id] = full
                     if (i == p.currentMediaItemIndex) {
-                        runCatching { p.replaceMediaItem(i, toMediaItem(full, urls)) }
+                        /**
+                         * 2026-12-03（#356）**有播放进度时不许 `replaceMediaItem`**。
+                         *
+                         * `replaceMediaItem` 会把 ExoPlayer 当前位置清零 ——
+                         * 续播场景（`startPositionMs > 0` 或已经在播）替换当前曲目，
+                         * 用户就会「从头开始」。这里只更新 `items` 供界面显示。
+                         */
+                        val hasProgress = startPositionMs > 0L || p.currentPosition > 2_000L
+                        if (!hasProgress) {
+                            runCatching { p.replaceMediaItem(i, toMediaItem(full, urls)) }
+                        }
                     }
                 }
             }
@@ -3034,7 +3004,23 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * 这里在每次 publish 时用一个无害的状态变更触发 Media3 重算 PlaybackState：
          * 只在「播放器有内容但状态是 IDLE」时补一次 prepare。
          */
-        if (p.mediaItemCount > 0 && p.playbackState == Player.STATE_IDLE) {
+        /**
+         * 2026-12-03（#356）**冷启动恢复期间不自动 prepare**。
+         *
+         * ## 为什么加这个开关
+         * 上面这段原本是为了「让 Media3 重算 PlaybackState」而补的 prepare。
+         * 但 `restoreForResumption()` 末尾会调 `publish()` ——
+         * 于是「删掉 restore 里的 prepare」等于没删：
+         * publish 看到 player 还是 IDLE，又补了一次 → 又把整首 FLAC 拉下来（实测 22MB）。
+         *
+         * 恢复流程开始时置 `suppressAutoPrepare = true`，
+         * 结束时（用户真正点播放 / 离开恢复流程）复位。
+         * 恢复期间只 `setMediaItems` + `publish()`，不碰网络。
+         */
+        if (!suppressAutoPrepare &&
+            p.mediaItemCount > 0 &&
+            p.playbackState == Player.STATE_IDLE
+        ) {
             runCatching { p.prepare() }
         }
         // 用户口径（#29）：每次状态变化都把「上次播的歌 + 进度」落盘，供下次启动恢复。
@@ -3342,7 +3328,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     .setTitle(item.name)
                     .setArtist(item.artistLine.ifEmpty { null })
                     .setAlbumTitle(item.album)
-                    .setArtworkUri(urls?.music(item, 512)?.let(Uri::parse))
+                    /** 2026-12-03（#356）同 [localOrRemoteArtwork]：本地优先，缺则远程 + 补存。 */
+                    .setArtworkUri(localOrRemoteArtwork(item.id, urls?.music(item, 512)))
                     .setDurationMs(item.runtimeMs.takeIf { it > 0 })
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
@@ -3358,7 +3345,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             .setTitle(item.name)
             .setArtist(item.artistLine.ifEmpty { null })
             .setAlbumTitle(item.album)
-            .setArtworkUri(urls?.music(item, 512)?.let(Uri::parse))
+            /** 2026-12-03（#356）同上。 */
+            .setArtworkUri(localOrRemoteArtwork(item.id, urls?.music(item, 512)))
             .setDurationMs(item.runtimeMs.takeIf { it > 0 })
             .setIsPlayable(true)
             .setIsBrowsable(false)

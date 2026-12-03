@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 8–9: downloaded update APKs in the public Download folder, shared with the installer. -->
+<!--
+    Android 8–9: downloaded update APKs in the public Download folder, shared with the installer.
+
+    2026-12-03（#356）sessionart：把音乐封面共享给系统 MediaSession。
+    系统是独立进程，Android 7.0+ 不允许它用 file:// 读本 App 私有目录。
+-->
 <paths>
     <external-path name="downloads" path="Download/" />
+    <files-path name="sessionart" path="sessionart/" />
 </paths>
