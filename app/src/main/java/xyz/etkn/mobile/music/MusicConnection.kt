@@ -631,11 +631,6 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * 系统控制中心/车机就能看到「一万次悲伤 / 逃跑计划」并点亮播放键。
          */
         if (memory.itemId.isBlank()) return
-        /**
-         * 2026-12-03（#356）**进入恢复流程：禁止 publish 自动 prepare**。
-         * 复位点在下面的 `publish()` 之后 —— 恢复期间只装队列，不拉流。
-         */
-        suppressAutoPrepare = true
         val p = player
         android.util.Log.i("ETKN-Music", "restore: mediaItemCount=${p.mediaItemCount} q=${memory.queueIds.size}")
         /**
@@ -845,15 +840,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              * 只 setMediaItems 不 publish，界面读到的队列依然是空的。
              */
             publish()
-            /**
-             * 2026-12-03（#356）**恢复流程结束，复位开关**。
-             *
-             * 之后再触发 `publish()`（用户点播放、切歌）就允许自动 prepare 了 ——
-             * 那时是用户明确要播，拉流是应该的（且会命中 MusicCache）。
-             */
-            suppressAutoPrepare = false
         }.onFailure {
-            suppressAutoPrepare = false
             android.util.Log.w("ETKN-Music", "restoreForResumption failed", it)
         }
     }
@@ -1145,12 +1132,6 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      */
     private val downloadingArt = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-    /**
-     * 2026-12-03（#356）**恢复期间禁止 `publish()` 自动 prepare**（见 publish 里的说明）。
-     * 冷启动恢复流程开始置 true，流程结束复位。
-     */
-    @Volatile
-    private var suppressAutoPrepare = false
 
     private fun localOrRemoteArtwork(itemId: String, remoteUrl: String?): Uri? {
         if (itemId.isBlank()) return remoteUrl?.let(Uri::parse)
@@ -1659,7 +1640,29 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * 当前这首就是记忆里那首、但播放器还没 prepare（冷启动后直接点播放）→
          * 这时才需要完整恢复一次（拿直链）。否则直接 play。
          */
-        if (currentId != null && currentId == rememberedId && p.playbackState == Player.STATE_IDLE) {
+        /**
+         * 2026-12-03（#358）**冷启动点播放必须走 `resumeRemembered()`（带记忆位置）**。
+         *
+         * ## 为什么不能只看 `STATE_IDLE`
+         * 原来只判 IDLE。但只要有任何一处把播放器推到了 READY（位置仍停在 0），
+         * 这里就会被跳过 → 直接 `play()` → **从 0 开始播**，用户报的「每次都从头」。
+         *
+         * ## 现在的判据（任一成立就恢复）
+         * ```
+         * ① 播放器还是 IDLE（没被偷偷 prepare 过 → 本来就没直链）
+         * ② 本次启动还没真正播过，且当前位置 <= 0.5 秒而记忆位置 > 2 秒
+         * ```
+         * ② 是关键兜底：即使状态已被推到 READY，只要**位置是 0** 而记忆里有进度，
+         * 就说明没恢复过，必须重走 `resumeRemembered()`
+         * → `play(..., startPositionMs = memory.positionMs)`。
+         *
+         * 一旦真正播过（`playedSinceBoot == true`），用户自己拖回开头也正常 —— 不会误触发。
+         */
+        val mem = _remembered.value
+        if (currentId != null && currentId == rememberedId && !playedSinceBoot &&
+            (p.playbackState == Player.STATE_IDLE ||
+                (p.currentPosition <= 500L && (mem?.positionMs ?: 0L) > 2_000L))
+        ) {
             resumeRemembered()
             return
         }
@@ -3005,24 +3008,28 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * 只在「播放器有内容但状态是 IDLE」时补一次 prepare。
          */
         /**
-         * 2026-12-03（#356）**冷启动恢复期间不自动 prepare**。
+         * 2026-12-03（#358）**`publish()` 绝不自己 `prepare()`**。
          *
-         * ## 为什么加这个开关
-         * 上面这段原本是为了「让 Media3 重算 PlaybackState」而补的 prepare。
-         * 但 `restoreForResumption()` 末尾会调 `publish()` ——
-         * 于是「删掉 restore 里的 prepare」等于没删：
-         * publish 看到 player 还是 IDLE，又补了一次 → 又把整首 FLAC 拉下来（实测 22MB）。
+         * ## 原来那段为什么有害
+         * 它原本是「让 Media3 重算 PlaybackState」的补丁：
+         * ```kotlin
+         * if (p.mediaItemCount > 0 && p.playbackState == STATE_IDLE) runCatching { p.prepare() }
+         * ```
+         * 两个后果：
          *
-         * 恢复流程开始时置 `suppressAutoPrepare = true`，
-         * 结束时（用户真正点播放 / 离开恢复流程）复位。
-         * 恢复期间只 `setMediaItems` + `publish()`，不碰网络。
+         * ① **冷启动偷偷拉整首**。`restoreForResumption()` 末尾会调 `publish()`，
+         *    于是「删掉 restore 里的 prepare」等于没删 —— 又拉一次 22MB。
+         * ② **续播失效**（这是「点播放从头开始」的真因）：
+         *    `setMediaItems` 会异步投递 `onEvents()`，1 毫秒后才触发 `publish()`。
+         *    那时 `restoreForResumption()` 已经退出、开关已复位 → 它又 prepare 一次，
+         *    把播放器推进到 `STATE_READY`（位置仍停在 0）。
+         *    用户点播放时 `toggle()` 判断 `playbackState == STATE_IDLE` 不成立
+         *    → 跳过 `resumeRemembered()` → 从 0 起播。
+         *
+         * ## 现在
+         * `publish()` 只同步 `MusicState` + 触发 `saveMemory()`，不碰播放器状态机。
+         * 冷启动后播放器就停在 IDLE，点播放一定走 `resumeRemembered()` 带上记忆位置。
          */
-        if (!suppressAutoPrepare &&
-            p.mediaItemCount > 0 &&
-            p.playbackState == Player.STATE_IDLE
-        ) {
-            runCatching { p.prepare() }
-        }
         // 用户口径（#29）：每次状态变化都把「上次播的歌 + 进度」落盘，供下次启动恢复。
         if (current != null) saveMemory()
         /** 用户口径（#39）：缓存追上来了就预载下一首。 */
