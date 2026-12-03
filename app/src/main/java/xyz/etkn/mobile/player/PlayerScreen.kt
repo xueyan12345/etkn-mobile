@@ -102,15 +102,34 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
      * 普通 Flow（不是 StateFlow）必须传初值 + 生命周期，
      * 否则 collectAsStateWithLifecycle 编译不过。
      */
-    val enginePref by settingsFlow.collectAsStateWithLifecycle(
-        initialValue = xyz.etkn.mobile.data.settings.PlayerEngine.Auto,
-    )
-    var lastEnginePref by remember { mutableStateOf(enginePref) }
-    androidx.compose.runtime.LaunchedEffect(enginePref) {
-        if (enginePref != lastEnginePref) {
-            lastEnginePref = enginePref
-            session.reloadEngineFromSettings()
-        }
+    /**
+     * 2026-12-03（#364）**初值用 null，避免「刚进播放器就重建一次内核」**。
+     *
+     * ## 原来的 bug
+     * ```kotlin
+     * val enginePref by collectAsStateWithLifecycle(initialValue = PlayerEngine.Auto)
+     * var lastEnginePref by remember { mutableStateOf(enginePref) }   // 初值 = Auto
+     * LaunchedEffect(enginePref) { if (enginePref != lastEnginePref) reload... }
+     * ```
+     * 用户设置是「仅 MPV」时，第一帧 `enginePref` 还是 initialValue 的 `Auto`，
+     * `lastEnginePref` 也被记成 `Auto`；DataStore 真值（Mpv）一到，
+     * `enginePref != lastEnginePref` 成立 → **调一次 `reloadEngineFromSettings()`**
+     * → 刚建好的 MPV 播放器被拆掉重建。用户看到「进去先黑一下再播」。
+     *
+     * ## 现在
+     * 初值 `null`，第一次收到真实设置时只**记录**、不触发重建；
+     * 只有之后真的换了设置才 reload。
+     */
+    val enginePrefRaw by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val enginePref = enginePrefRaw ?: xyz.etkn.mobile.data.settings.PlayerEngine.Auto
+    var lastEnginePref by remember {
+        mutableStateOf<xyz.etkn.mobile.data.settings.PlayerEngine?>(null)
+    }
+    androidx.compose.runtime.LaunchedEffect(enginePrefRaw) {
+        val real = enginePrefRaw ?: return@LaunchedEffect
+        val prev = lastEnginePref
+        lastEnginePref = real
+        if (prev != null && real != prev) session.reloadEngineFromSettings()
     }
     var controls by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
@@ -809,7 +828,6 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                             useController = false
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             setShutterBackgroundColor(android.graphics.Color.BLACK)
-                            setKeepContentOnPlayerReset(true)
                             setKeepContentOnPlayerReset(true)
                             // Plain white text with a dark outline instead of the system caption box
                             // (black background); ASS/SSA keep their own embedded styling.

@@ -48,10 +48,27 @@ object LocalProgress {
     @Volatile
     private var lastWrite = 0L
 
+    /**
+     * 2026-12-03（#364）**并发保护**。
+     *
+     * `record()` 在播放器线程每秒调、`forget()` 在 UI 线程调、`clear()` 在 IO 线程调 ——
+     * 三个线程同时 `all(context).toMutableMap()` 再 `cache = cur` 会**互相覆盖丢失进度**；
+     * 同时 `persist()` 原来是每写一次就 `Thread { }.start()`，
+     * 多个写线程同时 `writeText` 同一个文件 → JSON 被截断 → 下次读失败 → 进度全丢。
+     *
+     * 现在：`cache/lastWrite` 的读写都在 `lock` 里；落盘排到单线程执行器，
+     * 写临时文件再 rename（原子替换），不会再写出半个 JSON。
+     */
+    private val lock = Any()
+
+    private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "LocalProgress-writer").apply { isDaemon = true }
+    }
+
     private fun file(context: Context) = File(context.filesDir, FILE)
 
     /** 读全量（首次从磁盘加载，之后走内存）。 */
-    fun all(context: Context): Map<String, Entry> {
+    fun all(context: Context): Map<String, Entry> = synchronized(lock) {
         cache?.let { return it }
         val map = runCatching {
             val f = file(context)
@@ -73,7 +90,7 @@ object LocalProgress {
             }
         }.getOrDefault(emptyMap())
         cache = map
-        return map
+        map
     }
 
     /** 单条。 */
@@ -87,24 +104,32 @@ object LocalProgress {
      */
     fun record(context: Context, itemId: String, positionMs: Long, durationMs: Long) {
         if (itemId.isBlank() || positionMs < 0) return
-        val cur = all(context).toMutableMap()
-        val pos = if (durationMs > 0 && positionMs >= durationMs * 0.95) durationMs else positionMs
-        cur[itemId] = Entry(pos, durationMs, System.currentTimeMillis())
-        cache = cur
-
-        val now = System.currentTimeMillis()
-        if (now - lastWrite < MIN_WRITE_INTERVAL_MS) return
-        lastWrite = now
-        persist(context, cur)
+        val toPersist: Map<String, Entry>? = synchronized(lock) {
+            val cur = all(context).toMutableMap()
+            val pos = if (durationMs > 0 && positionMs >= durationMs * 0.95) durationMs else positionMs
+            cur[itemId] = Entry(pos, durationMs, System.currentTimeMillis())
+            cache = cur
+            val now = System.currentTimeMillis()
+            if (now - lastWrite < MIN_WRITE_INTERVAL_MS) null else {
+                lastWrite = now
+                cur
+            }
+        }
+        toPersist?.let { persist(context, it) }
     }
 
     /** 删除某集时顺手清掉它的进度。 */
     fun forget(context: Context, itemId: String) {
-        val cur = all(context).toMutableMap()
-        if (cur.remove(itemId) != null) {
-            cache = cur
-            persist(context, cur)
+        val toPersist: Map<String, Entry>? = synchronized(lock) {
+            val cur = all(context).toMutableMap()
+            if (cur.remove(itemId) != null) {
+                cache = cur
+                cur
+            } else {
+                null
+            }
         }
+        toPersist?.let { persist(context, it) }
     }
 
     /**
@@ -137,19 +162,28 @@ object LocalProgress {
         }
         val text = json.toString()
         val f = file(context)
-        // 后台写，不阻塞 UI（调用点可能在播放器线程）
-        Thread {
+        // 2026-12-03（#364）单线程排队 + 先写 .tmp 再 rename，避免并发写坏 JSON
+        ioExecutor.execute {
             runCatching {
                 f.parentFile?.mkdirs()
-                f.writeText(text)
+                val tmp = File(f.parentFile, f.name + ".tmp")
+                tmp.writeText(text)
+                if (!tmp.renameTo(f)) {
+                    tmp.delete()
+                    f.writeText(text)
+                }
             }
-        }.start()
+        }
     }
 
     /** 退出登录时清空（进度属于账号，但不区分账号 —— 简单起见整体清）。 */
     suspend fun clear(context: Context) = withContext(Dispatchers.IO) {
-        cache = emptyMap()
-        runCatching { file(context).delete() }
+        synchronized(lock) {
+            cache = emptyMap()
+            lastWrite = 0L
+            runCatching { file(context).delete() }
+            runCatching { File(file(context).parentFile, FILE + ".tmp").delete() }
+        }
         Unit
     }
 }

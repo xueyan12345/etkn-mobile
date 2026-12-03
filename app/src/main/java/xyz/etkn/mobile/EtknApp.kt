@@ -147,23 +147,26 @@ class EtknApp : Application(), SingletonImageLoader.Factory {
          * 这里在主线程做一次极短的磁盘读取（DataStore 首次读有小开销），
          * 用 runBlocking 是为了保证「日志开关状态」在 UI 起来前就绪。
          */
-        val wasOn = runCatching {
+        /**
+         * 2026-12-03（#364）**两次 runBlocking 合成一次**。
+         *
+         * 每次 `runBlocking + withTimeoutOrNull(1500)` 都可能让启动多等最多 1.5 秒，
+         * 两次串起来最坏 3 秒白屏。两个开关在同一个 Settings 对象里，
+         * 读一次就够。
+         */
+        val bootSettings = runCatching {
             kotlinx.coroutines.runBlocking {
                 kotlinx.coroutines.withTimeoutOrNull(1_500L) {
-                    graph.settings.flow.first().diagnosticsEnabled
-                } ?: false
+                    graph.settings.flow.first()
+                }
             }
-        }.getOrDefault(false)
-        if (wasOn) runCatching { Diagnostics.setEnabled(this, true) }
-
+        }.getOrNull()
+        if (bootSettings?.diagnosticsEnabled == true) {
+            runCatching { Diagnostics.setEnabled(this, true) }
+        }
         /** 用户口径 #74：开关开着才注册 WiFi 监听（默认关，不占资源）。 */
-        runCatching {
-            val wifiExit = kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withTimeoutOrNull(1_500L) {
-                    graph.settings.flow.first().wifiExitEnabled
-                } ?: false
-            }
-            if (wifiExit) xyz.etkn.mobile.music.WifiExitGuard.start(this)
+        if (bootSettings?.wifiExitEnabled == true) {
+            runCatching { xyz.etkn.mobile.music.WifiExitGuard.start(this) }
         }
     }
 

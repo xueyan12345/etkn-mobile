@@ -162,10 +162,27 @@ class VideoSession(
      * 现在改成每次用时现读（DataStore 的 flow 里取当前值），
      * 设置一改立刻生效，不用退出播放器。
      */
-    private val settings: Settings
-        get() = kotlinx.coroutines.runBlocking {
-            runCatching { graph.settings.flow.first() }.getOrDefault(Settings())
-        }
+    /**
+     * 2026-12-03（#364）**`settings` 改为内存实时缓存，不再每次 runBlocking**。
+     *
+     * ## 原来的问题
+     * ```kotlin
+     * get() = runBlocking { graph.settings.flow.first() }
+     * ```
+     * 这个 getter 被 `tickCache`（每秒跑）、`playSource`、各个 onXxx 回调频繁调用，
+     * 每次都在**主线程阻塞等 DataStore** 返回 ——
+     * 实测表现为播放中周期性卡顿、拖进度时界面顿一下。
+     *
+     * ## 现在
+     * 启动时同步读一次拿到初值，之后由 `init` 里的订阅持续更新，
+     * getter 只读内存字段（纳秒级）。
+     */
+    @Volatile
+    private var latestSettings: Settings = kotlinx.coroutines.runBlocking {
+        runCatching { graph.settings.flow.first() }.getOrDefault(Settings())
+    }
+
+    private val settings: Settings get() = latestSettings
     private val session: ActiveSession = graph.sessions.require()
 
     private val _ui = MutableStateFlow(VideoUi())
@@ -737,16 +754,6 @@ class VideoSession(
      *  · 防重入：切过一次就不再切，避免反复重建内核
      *  · 保留当前进度，切完从原位置继续
      */
-    /**
-     * 用户口径（2026-11-26）：**已停用**。
-     *
-     * v1.4.5 用它「HDR → 切 mpv 做 tone-map」，实测导致黑屏和缓存全失效，已撤回。
-     * HDR 发暗问题改在渲染层解决，不再切内核。
-     * 保留这个方法签名（空实现）是为了让历史调用点不至于编译不过。
-     */
-    private fun switchToHdrEngine() {
-        android.util.Log.i(TAG, "switchToHdrEngine: 已停用（v1.4.6 起不再切内核）")
-    }
 
     /**
      * 用户口径（2026-11-26）**在设置里换内核后立刻生效**。
@@ -1055,6 +1062,14 @@ class VideoSession(
     }
 
     init {
+        /**
+         * 2026-12-03（#364）**持续把最新设置缓存到内存**（见 `latestSettings` 的说明）。
+         * 这里不加 `distinctUntilChanged` —— 任何字段变化都要更新，
+         * 因为 `settings` 被十几处读取，不能只关心弹幕那一个字段。
+         */
+        scope.launch {
+            graph.settings.flow.collect { latestSettings = it }
+        }
         scope.launch {
             graph.settings.flow.map { it.danmaku }.distinctUntilChanged().collect { style ->
                 _danmakuStyle.value = style
@@ -2290,6 +2305,9 @@ class VideoSession(
         val seriesId = current.seriesId ?: return
         stopReporting()
         loadJob?.cancel()
+        /** 2026-12-03（#364）切集不再沿用上一集在详情页手选的音轨/字幕索引。 */
+        audioPreference = null
+        subtitlePreference = null
         loadJob = scope.launch {
             try {
                 val page = api.episodePage(seriesId, current.seasonId, limit = 200)
@@ -2317,6 +2335,9 @@ class VideoSession(
         completedBySkip = completed
         stopReporting()
         loadJob?.cancel()
+        /** 2026-12-03（#364）同上：换集就回到服务端默认音轨/字幕。 */
+        audioPreference = null
+        subtitlePreference = null
         loadJob = scope.launch {
             try {
                 load(next.id, if (next.userData.played) 0 else next.positionMs, null, next)
@@ -2330,6 +2351,9 @@ class VideoSession(
         if (episode.id == item?.id) return
         stopReporting()
         loadJob?.cancel()
+        /** 2026-12-03（#364）同上。 */
+        audioPreference = null
+        subtitlePreference = null
         loadJob = scope.launch {
             try {
                 load(episode.id, if (episode.userData.played) 0 else episode.positionMs, null, episode)

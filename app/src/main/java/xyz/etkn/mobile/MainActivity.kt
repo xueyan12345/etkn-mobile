@@ -48,22 +48,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         /**
-         * 用户口径（2026-11-28，#220）**这里标记「用户是主动打开 App 的」**。
+         * 2026-12-03（#364）**删掉 `etkn_task` 的写入**。
          *
-         * 配套 `MusicService.onCreate` 里那段「被系统重建就停掉」的逻辑：
-         * ```
-         * onTaskRemoved（用户划掉）→ taskKilled = true
-         * MusicService.onCreate 看到 taskKilled && !appForeground → 停掉自己
-         * MainActivity.onCreate（用户真的打开 App）→ 清掉标记
-         * ```
-         * 如果不清，下次用户正常打开 App 时服务可能被误拦一次。
-         * 清标记是纯记录操作，对 UI / 播放 / 会话零影响。
+         * 这两行（`taskKilled` / `appForeground`）全工程**只有写、没有任何读** ——
+         * 配套的「被系统重建就停服务」逻辑早就删了。
+         * 每次启动多一次 SharedPreferences 写盘，纯浪费。
          */
-        getSharedPreferences("etkn_task", MODE_PRIVATE)
-            .edit()
-            .putBoolean("taskKilled", false)
-            .putBoolean("appForeground", true)
-            .apply()
         preferFastestRefreshRate()
         openFrom(intent)
         setContent { EtknRoot(graph) }

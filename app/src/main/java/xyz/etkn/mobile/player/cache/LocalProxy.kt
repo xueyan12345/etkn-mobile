@@ -137,11 +137,25 @@ object LocalProxy {
              * 代理这边只负责把字节转发给 mpv。
              */
             val ds = factory.createDataSource()
-            val start = parseRangeStart(rangeHeader)
+            /**
+             * 2026-12-03（#364）**支持 `bytes=start-end` 的闭区间**。
+             *
+             * 原来只取 start，忽略 end：
+             * - mpv/Exo 探测文件头时发 `bytes=0-1023`，代理却从头推到文件尾
+             *   → 白白读几十 GB，播放器还可能因为「长度对不上」重新请求；
+             * - `start > 0` 时又把 `total` 设成 -1，导致 206 响应**没有 Content-Range**，
+             *   播放器无法计算总长度，进度条和 seek 都会异常。
+             */
+            val (start, rangeEnd) = parseRange(rangeHeader)
             val dataSpec = DataSpec.Builder()
                 .setUri(android.net.Uri.parse(upstreamUrl))
                 .setKey(itemId)
                 .setPosition(start)
+                .apply {
+                    if (rangeEnd != null && rangeEnd >= start) {
+                        setLength(rangeEnd - start + 1L)
+                    }
+                }
                 .build()
 
             val length = runCatching { ds.open(dataSpec) }.getOrNull() ?: run {
@@ -150,14 +164,21 @@ object LocalProxy {
                 return
             }
 
-            val total = if (length > 0 && start == 0L) length else -1L
+            /**
+             * 2026-12-03（#364）**`total` 改成 `start + length`**。
+             *
+             * 原来写 `if (length > 0 && start == 0L) length else -1L` ——
+             * 只要 `start > 0` 就是 -1，于是 206 响应不发 `Content-Range`。
+             * 播放器据此认为「总长度未知」，进度条与 seek 都不准。
+             */
+            val total = if (length > 0) start + length else -1L
             val header = buildString {
                 append("HTTP/1.1 ")
                 append(if (rangeHeader != null) "206 Partial Content" else "200 OK")
                 append("\r\n")
                 append("Content-Type: application/octet-stream\r\n")
                 append("Accept-Ranges: bytes\r\n")
-                if (rangeHeader != null && total > 0) {
+                if (rangeHeader != null && length > 0 && total > 0) {
                     append("Content-Range: bytes $start-${start + length - 1}/$total\r\n")
                 }
                 if (length > 0) append("Content-Length: ").append(length).append("\r\n")
@@ -180,10 +201,16 @@ object LocalProxy {
         }
     }
 
-    private fun parseRangeStart(header: String?): Long {
-        if (header == null) return 0L
+    /**
+     * 2026-12-03（#364）解析 `bytes=start-end`，返回 (start, end?)。
+     * `end` 为 null 表示「到文件尾」（`bytes=1024-` 这种）。
+     */
+    private fun parseRange(header: String?): Pair<Long, Long?> {
+        if (header == null) return 0L to null
         val spec = header.substringAfter("bytes=", "").trim()
-        return spec.substringBefore('-').toLongOrNull() ?: 0L
+        val start = spec.substringBefore('-').toLongOrNull() ?: 0L
+        val end = spec.substringAfter('-', "").toLongOrNull()
+        return start to end
     }
 
     private fun writeError(out: BufferedOutputStream, code: Int) {

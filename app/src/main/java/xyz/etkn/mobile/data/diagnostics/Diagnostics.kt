@@ -355,11 +355,26 @@ object Diagnostics {
         output.use { it.write(redact(text).toByteArray()) }
     }
 
-    /** Deletes everything; the live file is truncated in place because the recorder keeps it open. */
+    /**
+     * Deletes everything; the live file is truncated in place because the recorder keeps it open.
+     *
+     * 2026-12-03（#364）**不能删掉正在写的 `sessionFile`**。
+     *
+     * 原来 `filter { it.name != LOG }` 会把当前会话文件一起删掉 ——
+     * 但那个文件正被写入端持有句柄（`FileOutputStream` 没关），
+     * 删掉名字后继续写，日志实际上写进了「已删除的 inode」：
+     * 用户在日志页点「清空」，之后的日志全丢，导出也看不到。
+     *
+     * 现在：保留当前会话文件，改成**就地清空**（truncate），句柄仍然有效。
+     */
     fun clear(context: Context) {
         val dir = directory(context)
-        dir.listFiles()?.filter { it.name != LOG }?.forEach { it.delete() }
+        val activeName = sessionFile?.name
+        dir.listFiles()
+            ?.filter { it.name != LOG && it.name != activeName }
+            ?.forEach { it.delete() }
         runCatching { File(dir, LOG).writeText("") }
+        sessionFile?.let { runCatching { it.writeText("") } }
     }
 
     /** Device facts that explain playback failures: decoders, HDR, recent abnormal exits. */

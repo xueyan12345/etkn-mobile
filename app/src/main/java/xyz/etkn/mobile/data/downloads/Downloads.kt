@@ -80,7 +80,23 @@ class Downloads(private val context: Context, private val api: EtknApi) {
     private val _entries = MutableStateFlow(read())
     val entries: StateFlow<List<DownloadEntry>> = _entries.asStateFlow()
 
-    fun of(session: ActiveSession): List<DownloadEntry> = _entries.value.filter { it.account == account(session) }
+    /**
+     * 2026-12-03（#364）**下载归属改用 `serverId`，并兼容旧格式**。
+     *
+     * 用户反馈：「切换同服务器内网/公网地址后，已下载列表空了」。
+     *
+     * 原来 `account = "${session.server}|${userId}"` —— 把服务器**地址**算进归属。
+     * 同一个 ETKN 实例从 `192.168.6.166:8097` 换成 `emby.891730.xyz:15900`，
+     * `server` 变了 → 认为「不是同一个账号」→ 下载列表查不到。
+     *
+     * 现在用 `serverId`（ETKN 实例的稳定 Id，与访问地址无关）；
+     * 同时兼容读旧的 `server|userId` 记录，老用户升级后不会丢列表。
+     */
+    fun of(session: ActiveSession): List<DownloadEntry> {
+        val idKey = account(session)
+        val legacyKey = "${session.server}|${session.userId}"
+        return _entries.value.filter { it.account == idKey || it.account == legacyKey }
+    }
 
     fun find(session: ActiveSession, itemId: String): DownloadEntry? = of(session).firstOrNull { it.itemId == itemId }
 
@@ -182,6 +198,6 @@ class Downloads(private val context: Context, private val api: EtknApi) {
     private companion object {
         val VIDEO_EXTENSIONS = setOf("mkv", "mp4", "m4v", "mov", "avi", "ts", "m2ts", "webm", "wmv", "flv", "rmvb")
 
-        fun account(session: ActiveSession) = "${session.server}|${session.userId}"
+        fun account(session: ActiveSession) = "${session.serverId}|${session.userId}"
     }
 }

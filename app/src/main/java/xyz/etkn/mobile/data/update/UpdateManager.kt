@@ -245,16 +245,28 @@ class UpdateManager(
      * 现在按 candidates 顺序试：加速源 → GitHub 直连。
      * 每次都重新开一个 Target（部分文件要清掉重下，避免半截污染）。
      */
-    private suspend fun transfer(url: String, target: Target, asset: ReleaseAsset, source: UpdateSource): String {
-        var last: Throwable? = null
-        for (candidate in source.candidates(url)) {
-            val result = runCatching { transferOnce(candidate, target, asset, source, client) }
-            result.getOrNull()?.let { return it }
-            last = result.exceptionOrNull()
-            android.util.Log.w("ETKN-Update", "download failed via ${candidate.take(48)}: ${last?.message}")
-        }
-        throw (last ?: IOException("下载失败"))
-    }
+    /**
+     * 2026-12-03（#364）**只下载传入的这一个 URL，不再套一层 candidates 循环**。
+     *
+     * ## 原来的 bug
+     * ```kotlin
+     * // 外层（download()）
+     * for (mirror in source.candidates(asset.url)) {
+     *     transfer(mirror, ...)          // mirror 已经是加速后的地址
+     * }
+     * // 内层（transfer()）
+     * for (candidate in source.candidates(url)) {   // ← 又加速一次
+     *     transferOnce(candidate, ...)
+     * }
+     * ```
+     * 结果 URL 被拼成
+     * `https://gh-proxy.com/https://gh-proxy.com/https://github.com/...`
+     * —— 加速源自身无法解析，全部失败，用户看到「下载失败」。
+     *
+     * 候选源的遍历**只保留外层一处**，这里直接下。
+     */
+    private suspend fun transfer(url: String, target: Target, asset: ReleaseAsset, source: UpdateSource): String =
+        transferOnce(url, target, asset, source, client)
 
     private suspend fun transferOnce(
         url: String, target: Target, asset: ReleaseAsset, source: UpdateSource, http: OkHttpClient,

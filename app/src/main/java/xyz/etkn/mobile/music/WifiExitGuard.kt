@@ -220,6 +220,16 @@ object WifiExitGuard {
             runCatching { ctx?.unregisterReceiver(r) }
         }
         supplicantReceiver = null
+        /**
+         * 2026-12-03（#364）**停止时要把作用域里的协程也取消掉**。
+         *
+         * 原来只把引用置 null，`scope.launch { syncArmed(...) }` /
+         * `calibrateArmed` 里的循环还在后台跑 —— 用户关掉开关后
+         * 依然能看到 ETKN-WifiExit 的日志在刷，等于泄漏。
+         */
+        runCatching {
+            job?.coroutineContext?.get(kotlinx.coroutines.Job)?.cancel()
+        }
         job = null
     }
 
@@ -398,7 +408,17 @@ object WifiExitGuard {
              *
              * 所以顺序改成：**先存进度，再做任何会清空当前曲目的动作**。
              */
-            runCatching { context.graph.music.pause() }
+            /**
+             * 2026-12-03（#364）**播放器操作切回主线程**。
+             *
+             * 这段跑在协程里（默认可能是 IO 调度器），
+             * 而 `music.pause()` / `MusicSessionHolder.release()` 都会碰
+             * Media3 的播放器状态机 —— 官方要求在主线程调用，
+             * 非主线程会偶发 `IllegalStateException` 或状态错乱。
+             */
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                runCatching { context.graph.music.pause() }
+            }
             delay(120)
             runCatching { context.graph.music.flushMemory() }
             delay(120)
@@ -410,7 +430,9 @@ object WifiExitGuard {
              * 导致 saveMemory 写不进进度（#81）。
              * 只释放会话 + 停服务 + killProcess 就够让卡片消失。
              */
-            MusicSessionHolder.release()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                MusicSessionHolder.release()
+            }
             delay(200)
             /** ④ 撤通知 + 停服务。 */
             runCatching { nm?.cancelAll() }
@@ -422,6 +444,18 @@ object WifiExitGuard {
         /** ⑤ 彻底结束进程。 */
         android.util.Log.i("ETKN-WifiExit", "清理完成 → killProcess")
         android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
+    /**
+     * 2026-12-03（#364）**设置页选完 WiFi 后手动触发一次校准**。
+     *
+     * 用户在设置里选了「当前已连的这个 WiFi」后，`syncArmed` 只在
+     * 播放状态变化时才跑，可能过很久才更新上膛状态。
+     * 这一条让设置页选完立刻校准。
+     */
+    fun recalibrate(context: Context) {
+        val scope = job ?: return
+        scope.launch { runCatching { calibrateArmed(context.applicationContext) } }
     }
 
     /**

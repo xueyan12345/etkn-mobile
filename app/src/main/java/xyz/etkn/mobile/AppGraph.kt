@@ -143,6 +143,14 @@ class AppGraph(val app: Application) {
          */
         // Nothing of a signed-out account stays on disk.
         scope.launch {
+            /**
+             * 2026-12-03（#364）记录「上一次登录的账号 key」，用于识别「直接切账号」。
+             *
+             * 只有 `SignedOut` 分支才清理是不够的：
+             * 同一服务器上从账号 A 直接切到账号 B 时，中间可能没有 SignedOut 状态，
+             * 于是 B 会看到 A 的歌单缓存。
+             */
+            var lastSignedInKey: String? = null
             sessions.state.collect {
                 if (it is SessionState.SignedOut) {
                     withContext(Dispatchers.IO) {
@@ -152,8 +160,20 @@ class AppGraph(val app: Application) {
                          * 否则登出后还能看到上一个账号的歌单。
                          */
                         runCatching { xyz.etkn.mobile.music.MusicListCache.clearAll(app) }
+                        /** 2026-12-03（#364）退出登录时连本地播放进度一起清掉。 */
+                        runCatching { xyz.etkn.mobile.data.downloads.LocalProgress.clear(app) }
                     }
                     LauncherEntries.clear(app)
+                    lastSignedInKey = null
+                } else if (it is SessionState.SignedIn) {
+                    val key = it.session.key
+                    if (lastSignedInKey != null && key != lastSignedInKey) {
+                        /** 同一服务器内直接切账号：也要清掉上一个账号的音乐缓存。 */
+                        withContext(Dispatchers.IO) {
+                            runCatching { xyz.etkn.mobile.music.MusicListCache.clearAll(app) }
+                        }
+                    }
+                    lastSignedInKey = key
                 }
             }
         }

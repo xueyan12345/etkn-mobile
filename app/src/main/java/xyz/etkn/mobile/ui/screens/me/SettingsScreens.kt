@@ -636,7 +636,6 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val graph = context.graph
-    var usage by remember { mutableLongStateOf(0L) }
     /**
      * 用户口径（2026-11-23）：**改完上限立刻收敛一次，并回读真实占用**。
      *
@@ -654,18 +653,17 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
      * 早就没数据了。所以显示永远是 0，清空也清不到地方。
      */
     if (part == CachePart.Video) {
-    LaunchedEffect(settings.cacheDiskGb) {
-        withContext(kotlinx.coroutines.Dispatchers.IO) {
-            // 先确保缓存实例按新上限建立（这样占用才读得到）
-            xyz.etkn.mobile.player.cache.VideoCache.get(
-                context.applicationContext,
-                settings.cacheDiskGb.coerceIn(0, 200).toLong() * 1024L * 1024L * 1024L,
-            )
-            // 旧的整文件缓存目录清一次（历史遗留）
-            xyz.etkn.mobile.player.PlaybackCache.trim(context, settings)
-        }
-        usage = xyz.etkn.mobile.player.cache.VideoCache.usedBytes()
-    }
+    /**
+     * 2026-12-03（#364）**删掉「只算不显示」的 LaunchedEffect**。
+     *
+     * 原来这里每次 `cacheDiskGb` 变化都重新建缓存实例 + trim 一次 + 算占用，
+     * 但算出来的 `usage` **没有任何 UI 在读**（那块数字早就换成官方 API 直读了）。
+     * 也就是说：用户每调一次滑块，就白白触发一次 20GB 目录的 trim 扫描。
+     *
+     * 注意：这里**不能**顺便删掉「改上限后收敛」这个行为 ——
+     * 真正需要收敛发生在缓存实例创建时（见 `VideoCache.get(limit)`），
+     * 滑块改动后下次进播放器会用新上限重建，无需在这里提前扫盘。
+     */
     /**
      * 2026-11-29（#349）**缓存卡：所有行同一层级 + 行间横线**。
      *
@@ -1031,8 +1029,20 @@ internal fun WifiExitSettings(settings: Settings) {
                     granted = androidx.core.content.ContextCompat.checkSelfPermission(
                         context, android.Manifest.permission.ACCESS_FINE_LOCATION,
                     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    ssids = xyz.etkn.mobile.music.WifiExitGuard.savedSsids(context.applicationContext)
-                    pickerOpen = true
+                    /**
+                     * 2026-12-03（#364）**扫码 WiFi 不能放主线程**。
+                     *
+                     * `savedSsids()` 内部要遍历 `WifiManager.configuredNetworks`
+                     * 并逐个读 SSID —— 在部分 ROM 上要几十到几百毫秒，
+                     * 直接在主线程调会让点击「目标 WiFi」时界面卡一下。
+                     */
+                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        val list = xyz.etkn.mobile.music.WifiExitGuard.savedSsids(context.applicationContext)
+                        withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            ssids = list
+                            pickerOpen = true
+                        }
+                    }
                 }
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1212,7 +1222,12 @@ internal fun WifiExitSettings(settings: Settings) {
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable(enabled = manual.isNotBlank()) {
-                                            scope.launch { graph.settings.setWifiExitSsid(manual.trim()) }
+                                            scope.launch {
+                                                graph.settings.setWifiExitSsid(manual.trim())
+                                                /** 2026-12-03（#364）选完立刻校准上膛状态。 */
+                                                xyz.etkn.mobile.music.WifiExitGuard
+                                                    .recalibrate(context.applicationContext)
+                                            }
                                             pickerOpen = false
                                         }
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1232,7 +1247,11 @@ internal fun WifiExitSettings(settings: Settings) {
                                         ssid = ssid,
                                         selected = ssid == settings.wifiExitSsid,
                                         onPick = {
-                                            scope.launch { graph.settings.setWifiExitSsid(ssid) }
+                                            scope.launch {
+                                                graph.settings.setWifiExitSsid(ssid)
+                                                xyz.etkn.mobile.music.WifiExitGuard
+                                                    .recalibrate(context.applicationContext)
+                                            }
                                             pickerOpen = false
                                         },
                                     )
@@ -1249,7 +1268,11 @@ internal fun WifiExitSettings(settings: Settings) {
                                     ssid = ssid,
                                     selected = ssid == settings.wifiExitSsid,
                                     onPick = {
-                                        scope.launch { graph.settings.setWifiExitSsid(ssid) }
+                                        scope.launch {
+                                            graph.settings.setWifiExitSsid(ssid)
+                                            xyz.etkn.mobile.music.WifiExitGuard
+                                                .recalibrate(context.applicationContext)
+                                        }
                                         pickerOpen = false
                                     },
                                 )
