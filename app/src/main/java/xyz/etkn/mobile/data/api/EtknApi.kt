@@ -66,6 +66,19 @@ enum class SortKey(val wire: String, val label: String) {
     Random("Random", "随机"),
 }
 
+/**
+ * 媒体库列表查询条件。
+ *
+ * 2026-12-03（#365）**补齐筛选菜单需要的四个维度**（详见 `FilterSheet`）：
+ * - [played]：播放状态（任何 / 已播放 / 未播放 / 继续播放）
+ * - [favoritesOnly]：收藏
+ * - [genre]：类型（服务端 `Genres`）
+ * - [tag]：标签（服务端 `Tags`，ETKN 支持）
+ * - [year]：年份（服务端 `Years`）
+ * - [studio]：出品公司 / 工作室（服务端 `Studios`）
+ *
+ * 全为 null / false 时行为与旧版完全一致（不带任何筛选参数）。
+ */
 data class LibraryQuery(
     val parentId: String,
     val includeTypes: String?,
@@ -73,7 +86,33 @@ data class LibraryQuery(
     val descending: Boolean = true,
     val favoritesOnly: Boolean = false,
     val genre: String? = null,
+    /** 2026-12-03（#365）播放状态筛选；null = 任何。 */
+    val played: PlayedFilter? = null,
+    /** 2026-12-03（#365）标签筛选。 */
+    val tag: String? = null,
+    /** 2026-12-03（#365）年份筛选（如 "2026"）。 */
+    val year: String? = null,
+    /** 2026-12-03（#365）出品公司 / 工作室筛选。 */
+    val studio: String? = null,
 )
+
+/**
+ * 播放状态筛选。
+ *
+ * 对应服务端 `Filters` 参数：
+ * ```
+ * IsPlayed        已播放
+ * IsUnplayed      未播放
+ * IsResumable     继续播放（有进度但没看完）
+ * ```
+ * `ANY` 不发这个参数。
+ */
+enum class PlayedFilter(val wire: String?, val label: String) {
+    ANY(null, "任何"),
+    PLAYED("IsPlayed", "已播放"),
+    UNPLAYED("IsUnplayed", "未播放"),
+    RESUMABLE("IsResumable", "继续播放"),
+}
 
 /**
  * Typed wrapper over the ETKN TV-dedicated routes (`/api/tv`). Every call is bound to the
@@ -182,8 +221,18 @@ class EtknApi(
             "SortBy" to q.sort.wire,
             "SortOrder" to if (q.sort == SortKey.Random) "Ascending" else if (q.descending) "Descending" else "Ascending",
             "Fields" to LIST_FIELDS,
-            "Filters" to if (q.favoritesOnly) "IsFavorite" else null,
+            /**
+             * 2026-12-03（#365）**多个筛选条件用逗号合并**（Emby/ETKN 的 `Filters` 就是这个格式）。
+             * 例如「收藏 + 未播放」= `IsFavorite,IsUnplayed`。
+             */
+            "Filters" to buildList {
+                if (q.favoritesOnly) add("IsFavorite")
+                q.played?.wire?.let { add(it) }
+            }.takeIf { it.isNotEmpty() }?.joinToString(","),
             "Genres" to q.genre,
+            "Tags" to q.tag,
+            "Years" to q.year,
+            "Studios" to q.studio,
         )
         val result = get(path)
         val items = result.items()

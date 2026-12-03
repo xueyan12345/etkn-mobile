@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -65,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
+import xyz.etkn.mobile.data.api.LibraryQuery
+import xyz.etkn.mobile.data.api.PlayedFilter
 import xyz.etkn.mobile.data.api.SortKey
 import xyz.etkn.mobile.data.model.Item
 import xyz.etkn.mobile.graph
@@ -191,6 +195,10 @@ fun LibraryScreen(route: LibraryRoute) {
     val query by vm.query.collectAsStateWithLifecycle()
     val view by vm.view.collectAsStateWithLifecycle()
     val resume by vm.resume.collectAsStateWithLifecycle()
+    val genres by vm.facetGenres.collectAsStateWithLifecycle()
+    val networks by vm.facetNetworks.collectAsStateWithLifecycle()
+    val years by vm.facetYears.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     val nav = LocalNav.current
     val facets = view.facet != null
     PosterGridScaffold(
@@ -256,29 +264,58 @@ fun LibraryScreen(route: LibraryRoute) {
                             SortMenu(query.sort, query.descending, vm::setSort)
                             Spacer(Modifier.weight(1f))
                             /**
-                             * #356：**「收藏」从胶囊改成纯文字**。
+                             * 2026-12-03（#365）**「收藏」按钮换成「筛选」**（用户指定）。
                              *
-                             * 用户多次明确「我不要那种大胶囊的椭圆按钮」「太丑」。
-                             * iOS 的筛选类开关在这里是纯文字（选中变蓝/实心图标）。
+                             * 原来是「♡ 收藏」直接切换收藏筛选；现在点它弹出筛选面板，
+                             * 收藏变成面板里的一个勾选项（与用户给的参考图一致）。
+                             *
+                             * 样式沿用原来的纯文字 + 图标（iOS 风，无胶囊底）；
+                             * 有任一筛选生效时图标与文字变蓝，方便看出「不是默认视图」。
                              */
+                            val filtering = vm.hasActiveFilter
+                            var filterOpen by remember { mutableStateOf(false) }
                             Row(
                                 Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClick = vm::toggleFavorites)
+                                    .clickable {
+                                        filterOpen = true
+                                        scope.launch { vm.loadFilterOptions() }
+                                    }
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(
-                                    if (query.favoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    Icons.Rounded.Tune,
                                     null,
                                     Modifier.size(16.dp),
-                                    tint = if (query.favoritesOnly) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                                    tint = if (filtering) Color(0xFF007AFF) else Color(0xFF8E8E93),
                                 )
                                 Text(
-                                    "收藏",
+                                    "筛选",
                                     fontSize = 15.sp,
-                                    color = if (query.favoritesOnly) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                                    color = if (filtering) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                                )
+                            }
+                            if (filterOpen) {
+                                FilterSheet(
+                                    query = query,
+                                    genres = genres,
+                                    networks = networks,
+                                    years = years,
+                                    onDismiss = { filterOpen = false },
+                                    onPlayed = vm::setPlayed,
+                                    onFavorites = vm::setFavoritesOnly,
+                                    onGenre = vm::setGenre,
+                                    onNetwork = vm::setNetwork,
+                                    onYear = vm::setYear,
+                                    onReset = {
+                                        vm.setPlayed(PlayedFilter.ANY)
+                                        vm.setFavoritesOnly(false)
+                                        vm.setGenre(null)
+                                        vm.setNetwork(null)
+                                        vm.setYear(null)
+                                    },
                                 )
                             }
                             if (paged.total >= 0) {
@@ -356,6 +393,243 @@ fun FacetScreen(route: FacetRoute) {
                 }
             }
         },
+    )
+}
+
+/**
+ * 2026-12-03（#365）**媒体库筛选面板**（用户参考 ETKN 网页版的「筛选」底部弹窗）。
+ *
+ * ## 与参考图的对应
+ * | 参考图项 | 这里的实现 |
+ * |---|---|
+ * | 播放状态 | 任何 / 已播放 / 未播放 / 继续播放（服务端 `Filters`） |
+ * | 收藏 | 勾选框（服务端 `Filters=IsFavorite`） |
+ * | 类型 | 服务端 `Genres`，选项来自 `Facets?Kind=Types` |
+ * | 标签 | **不展示** —— ETKN 没有 Tags 的 Facets 端点，列不出选项 |
+ * | 年份 | 服务端 `Years`，选项由本库条目聚合 |
+ * | 工作室 | 参考图叫「工作室」，本库对应的是「电视网」（`Facets?Kind=Networks`），`Companies` 为空 |
+ *
+ * ## 交互
+ * - 点任意一行 → 从该行下方浮出选项（`GlassPopup`，与排序菜单同一套）；
+ * - 选项点完**立刻生效并关闭面板**（不做「确定/取消」二次确认，与 App 内其它筛选一致）；
+ * - 底部「重置」清空所有条件。
+ *
+ * ## 为什么不用 DropdownMenu
+ * App 内所有弹出菜单都走 [PopupChoice] + 毛玻璃浮层，用 Material 的 DropdownMenu
+ * 会长出安卓风格的方角和阴影，和这个界面（iOS 风）不搭。
+ */
+@Composable
+private fun FilterSheet(
+    query: LibraryQuery,
+    genres: List<String>,
+    networks: List<String>,
+    years: List<String>,
+    onDismiss: () -> Unit,
+    onPlayed: (PlayedFilter) -> Unit,
+    onFavorites: (Boolean) -> Unit,
+    onGenre: (String?) -> Unit,
+    onNetwork: (String?) -> Unit,
+    onYear: (String?) -> Unit,
+    onReset: () -> Unit,
+) {
+    val anchor = rememberPopupAnchor()
+    /** 当前打开的二级下拉（哪一行）。 */
+    var openRow by remember { mutableStateOf<String?>(null) }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // 半透明遮罩：点空白关闭
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { onDismiss() },
+            )
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    .background(Color.White)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "筛选",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF1C1C1E),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "重置",
+                        fontSize = 15.sp,
+                        color = if (hasAny(query)) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = hasAny(query)) {
+                                onReset()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+
+                FilterRow(
+                    label = "播放状态",
+                    value = query.played?.label ?: "任何",
+                    active = query.played != null,
+                    modifier = anchor.modifier,
+                    onClick = {
+                        anchor.open(
+                            PlayedFilter.entries.map { opt ->
+                                PopupChoice(
+                                    opt.label,
+                                    selected = (query.played ?: PlayedFilter.ANY) == opt,
+                                    onClick = {
+                                        onPlayed(opt)
+                                        onDismiss()
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+                FilterCheckRow(
+                    label = "收藏",
+                    checked = query.favoritesOnly,
+                    onToggle = { onFavorites(it) },
+                )
+                FilterRow(
+                    label = "类型",
+                    value = query.genre ?: "任何",
+                    active = query.genre != null,
+                    onClick = {
+                        openRow = "genre"
+                        anchor.open(
+                            listOf(PopupChoice("任何", selected = query.genre == null, onClick = { onGenre(null); onDismiss() })) +
+                                genres.map { g ->
+                                    PopupChoice(g, selected = query.genre == g, onClick = { onGenre(g); onDismiss() })
+                                },
+                        )
+                    },
+                )
+                FilterRow(
+                    label = "年份",
+                    value = query.year ?: "任何",
+                    active = query.year != null,
+                    onClick = {
+                        anchor.open(
+                            listOf(PopupChoice("任何", selected = query.year == null, onClick = { onYear(null); onDismiss() })) +
+                                years.map { y ->
+                                    PopupChoice(y, selected = query.year == y, onClick = { onYear(y); onDismiss() })
+                                },
+                        )
+                    },
+                )
+                FilterRow(
+                    label = "电视网",
+                    value = query.studio ?: "任何",
+                    active = query.studio != null,
+                    onClick = {
+                        anchor.open(
+                            listOf(PopupChoice("任何", selected = query.studio == null, onClick = { onNetwork(null); onDismiss() })) +
+                                networks.map { n ->
+                                    PopupChoice(n, selected = query.studio == n, onClick = { onNetwork(n); onDismiss() })
+                                },
+                        )
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+}
+
+/** 面板里「有筛选生效」判定（决定「重置」是否可点）。 */
+private fun hasAny(q: LibraryQuery): Boolean =
+    q.played != null || q.favoritesOnly || q.genre != null || q.year != null || q.studio != null
+
+/** 一行「标题 —— 当前值 ›」。 */
+@Composable
+private fun FilterRow(
+    label: String,
+    value: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 16.sp, color = Color(0xFF1C1C1E), modifier = Modifier.weight(1f))
+        Text(
+            value,
+            fontSize = 16.sp,
+            color = if (active) Color(0xFF007AFF) else Color(0xFF8E8E93),
+        )
+        Icon(
+            Icons.Rounded.ArrowDownward,
+            null,
+            Modifier.size(14.dp),
+            tint = Color(0xFFC7C7CC),
+        )
+    }
+    HorizontalDividerLine()
+}
+
+/** 一行勾选框（收藏）。 */
+@Composable
+private fun FilterCheckRow(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onToggle(!checked) }
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 16.sp, color = Color(0xFF1C1C1E), modifier = Modifier.weight(1f))
+        Box(
+            Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(if (checked) Color(0xFF007AFF) else Color.Transparent)
+                .then(
+                    if (checked) Modifier
+                    else Modifier.background(Color(0xFFE5E5EA))
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) {
+                Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = Color.White)
+            }
+        }
+    }
+    HorizontalDividerLine()
+}
+
+/** 1px 分隔线（用 #E5E5EA 的 66% 亮度的极细线，避免纯黑）。 */
+@Composable
+private fun HorizontalDividerLine() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(0.5.dp)
+            .background(Color(0xFFE5E5EA)),
     )
 }
 

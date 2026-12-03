@@ -199,6 +199,86 @@ class LibraryViewModel(private val graph: AppGraph, private val libraryId: Strin
         reset()
     }
 
+    /**
+     * 2026-12-03（#365）**筛选菜单的可选项**。
+     *
+     * 类型 / 电视网来自服务端 `U/Facets`（`Kind=Types` / `Kind=Networks`）——
+     * 这两种卡片列表页本来就在用（见 `FacetRoute`），所以一定有数据。
+     *
+     * 年份：服务端提供 `/Years` 端点会返回 422（ETKN 未实现），
+     * 改为从本库条目里聚合 `ProductionYear`（一次 `Limit=200` 的请求，缓存住）。
+     *
+     * 标签 / 出品公司：ETKN 的 `Tags` 参数在列表接口里是生效的（已实测），
+     * 但 `Facets` 没有对应 Kind，无法列出全量选项 —— 因此菜单里不展示这两项，
+     * 避免给出「点了没反应」的空下拉。
+     */
+    private val _facetGenres = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
+    val facetGenres: kotlinx.coroutines.flow.StateFlow<List<String>> = _facetGenres.asStateFlow()
+
+    private val _facetNetworks = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
+    val facetNetworks: kotlinx.coroutines.flow.StateFlow<List<String>> = _facetNetworks.asStateFlow()
+
+    private val _facetYears = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
+    val facetYears: kotlinx.coroutines.flow.StateFlow<List<String>> = _facetYears.asStateFlow()
+
+    /** 一次加载三个下拉的选项；失败静默（下拉里就是空的，不影响主列表）。 */
+    suspend fun loadFilterOptions() {
+        runCatching {
+            _facetGenres.value = api.facets(libraryId, "Types")
+                .filter { it.kind == "Genres" }
+                .map { it.name }
+        }
+        runCatching {
+            _facetNetworks.value = api.facets(libraryId, "Networks").map { it.name }
+        }
+        runCatching {
+            val page = api.libraryItems(
+                LibraryQuery(parentId = libraryId, includeTypes = null),
+                start = 0,
+                limit = 200,
+            )
+            _facetYears.value = page.items
+                .mapNotNull { it.productionYear?.toString() }
+                .distinct()
+                .sortedDescending()
+        }
+    }
+
+    /** 2026-12-03（#365）播放状态。 */
+    fun setPlayed(played: PlayedFilter) {
+        _query.update { it.copy(played = played) }
+        reset()
+    }
+
+    /** 2026-12-03（#365）类型 / 电视网 / 年份，传 null 表示「任何」。 */
+    fun setGenre(genre: String?) {
+        _query.update { it.copy(genre = genre) }
+        reset()
+    }
+
+    fun setNetwork(studio: String?) {
+        _query.update { it.copy(studio = studio) }
+        reset()
+    }
+
+    fun setYear(year: String?) {
+        _query.update { it.copy(year = year) }
+        reset()
+    }
+
+    fun setFavoritesOnly(on: Boolean) {
+        if (_query.value.favoritesOnly == on) return
+        _query.update { it.copy(favoritesOnly = on) }
+        reset()
+    }
+
+    /** 是否有任何筛选生效（用于「筛选」按钮高亮）。 */
+    val hasActiveFilter: Boolean
+        get() = _query.value.run {
+            played != null || favoritesOnly || !genre.isNullOrBlank() ||
+                !tag.isNullOrBlank() || !year.isNullOrBlank() || !studio.isNullOrBlank()
+        }
+
     /** Generates or fetches one category card's cover, then re-reads the cards. */
     suspend fun makeCover(card: Item): Result<Unit> = runCatching {
         api.generateFacetArtwork(libraryId, card.kind.orEmpty(), card.name)
