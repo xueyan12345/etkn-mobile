@@ -678,193 +678,51 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             graph.scope.launch {
                 runCatching {
                     /**
-                     * 用户口径（#25）**Service 直接调进来时也要等登录态**。
-                     * （init 那条路径已经等了，但 MusicService.onCreate 是另一条入口。）
+                     * 2026-12-03（#348）**启动恢复不再解析直链、不再 prepare**。
+                     *
+                     * ## 改之前（错的）
+                     * ```kotlin
+                     * val url = PlaybackAddress.music(source, ...)   // 带 token 的 https
+                     * p.replaceMediaItem(idx, resumeMediaItem(memory).buildUpon().setUri(url).build())
+                     * p.prepare()                                    // ← 立刻拉整首
+                     * ```
+                     *
+                     * ## 两个后果（都实测到了）
+                     *
+                     * ① **启动就下载整首**。音乐播放器配置的是
+                     *    `setBufferDurationsMs(max = 600_000) + 96MB + 时间优先`，
+                     *    一 prepare 就把整首 FLAC 拉下来 —— adb 实测 55MB / 3 次请求。
+                     *
+                     * ② **缓存永远不命中**。`replaceMediaItem` 把 uri 从
+                     *    `etkn-music://track/<id>` 换成带 token 的 https，
+                     *    `resolve()` 第一行 `if (spec.uri.scheme != SCHEME) return spec`
+                     *    直接跳过 → `CacheDataSource` 只能拿 URL 当 key →
+                     *    token 每次都变 → 播过的歌还要重新下。
+                     *
+                     * ## 现在的做法
+                     *
+                     * 保持占位 uri `etkn-music://track/<id>`，**不 prepare**。
+                     * MediaSession 的 PAUSED 状态和 metadata 由下面的 `publish()` 提供，
+                     * 系统卡片照常显示歌名/封面/进度条。
+                     *
+                     * 真正点播放时才走 `resolve()` → 那时会命中 `MusicCache`，
+                     * 已缓存的歌零网络，没缓存的才按需拉流。
                      */
-                    withTimeoutOrNull(10_000L) {
-                        graph.sessions.state.first { it is SessionState.SignedIn }
-                    }
-                    val info = graph.api.playbackInfo(memory.itemId, audio = true)
-                    val source = info.sources.firstOrNull() ?: return@runCatching
-                    val active = session ?: return@runCatching
-                    val url = PlaybackAddress.music(
-                        source, active.server, active.token, active.userId, info.playSessionId,
-                    )
-                    resolved[memory.itemId] = Resolved(url, info.playSessionId, source.id, source.runTimeTicks, source.size)
-                    /** 用真 URL 重建 MediaItem，替换掉占位那条。 */
-                    val real = resumeMediaItem(memory).buildUpon().setUri(Uri.parse(url)).build()
-                    val idx = p.currentMediaItemIndex.coerceAtLeast(0)
-                    p.replaceMediaItem(idx, real)
-                    p.prepare()
-                    android.util.Log.i("ETKN-Music", "restore: 真直链已装入，prepare 开始")
+                    android.util.Log.i("ETKN-Music", "restore: 跳过解析与 prepare（启动零下载，点播放才走缓存）")
                     /**
-                     * 用户口径（2026-11-27，#61）**删掉静默起播，只 prepare 不 play**。
+                     * 2026-12-03（#348）**不再 seek、不再守护位置**。
                      *
-                     * 「静默起播」是我为了让 ColorOS 系统卡片点亮而加的：
-                     * 把播放器音量设 0 → play() → 暂停 → 还原音量。它造成两个后果：
-                     * ```
-                     * ① 用户报「手机音量已经调大了，一点声没有」——
-                     *    还原音量写在 pause() 之后，中途抛异常音量就永久停在 0；
-                     *    下次进来 `val realVolume = p.volume` 又读到 0 → 永久静音。
-                     * ② 用户报「上一首/下一首点一次跳两首」——
-                     *    这里额外的 play()/pause() 打乱了 Media3 的状态机。
-                     * ```
-                     * 用户已明确说不需要 App 不在后台时点亮系统卡片，所以整段删掉。
-                     * 只保留上面的 `p.prepare()` —— 让播放器处于可播状态，不主动出声。
+                     * 上面已经决定不 prepare，播放器里是占位 uri、状态 IDLE，
+                     * 不存在「prepare 把位置清零」的问题；
+                     * 记忆的位置由 `_state.positionMs` 提供，界面直接读它渲染进度条。
+                     * 真正点播放时 `resolve()` 会拿到真直链，那时 `playFrom()` 会 `seekTo(target)`。
                      */
-                    android.util.Log.i(
-                        "ETKN-Music",
-                        "restore: 真直链已装入并 prepare（state=${p.playbackState} vol=${p.volume}）",
-                    )
-                    /**
-                     * 用户口径（2026-11-27，#87 真根因，实测日志铁证）**prepare 之后必须 seek 回记忆位置**。
-                     *
-                     * adb 实测（冷启动）：
-                     * ```
-                     * 15:18:02.182  init: remembered pos=1770        ← 磁盘记着 1.77 秒
-                     * 15:18:02.379  restore: 真直链已装入，prepare 开始
-                     * 15:18:02.380  saveMemory: pos=0                ← 1ms 后立刻被写成 0！
-                     * ```
-                     * 两个问题：
-                     * ① `restoreForResumption()` 只 prepare，**从来没 seek 回记忆位置** ——
-                     *    我前几版改的是 `resumeRemembered()`（按播放键那条路），
-                     *    但开机自动恢复走的是这里，两条路不一样。
-                     * ② prepare() 会触发 `publish()` → `saveMemory()`，
-                     *    此时位置是 0 → 把磁盘上的 1770 覆盖成 0。
-                     *
-                     * 所以：**先 seek 到记忆位置，再让它 prepare 完成**，
-                     * 这样后面所有 saveMemory 写的都是真实位置。
-                     */
-                    val target = memory.positionMs
-                    if (target > 1_000L) {
-                        /** 等 prepare 走到 READY/BUFFERING（最多 6 秒）。 */
-                        var waited = 0L
-                        while (waited < 6_000L) {
-                            if (p.playbackState == Player.STATE_READY ||
-                                p.playbackState == Player.STATE_BUFFERING
-                            ) break
-                            kotlinx.coroutines.delay(100L)
-                            waited += 100L
-                        }
-                        runCatching { p.seekTo(target) }
+                    if (!wakeForCard) {
+                        wakeForCard = true
                         android.util.Log.i(
                             "ETKN-Music",
-                            "restore: 已 seek 回记忆位置 目标=${target}ms 实际=${p.currentPosition}ms",
+                            "启动保活：已停用静音轻播（#340），仅置位 wakeForCard",
                         )
-                        /**
-                         * 守护 8 秒：`replaceMediaItem`/prepare 完成可能再次把位置清零。
-                         * 掉回 1 秒内就补回来。
-                         */
-                        val guardStart = System.currentTimeMillis()
-                        var fixes = 0
-                        while (System.currentTimeMillis() - guardStart < 8_000L) {
-                            kotlinx.coroutines.delay(350L)
-                            val cur = p.currentPosition
-                            if (cur < 1_000L && fixes < 6) {
-                                runCatching { p.seekTo(target) }
-                                fixes++
-                                android.util.Log.i(
-                                    "ETKN-Music",
-                                    "restore: 位置被清零($cur) → 补 seek #$fixes 目标=${target}ms",
-                                )
-                            }
-                            if (cur > target + 1_000L) break
-                        }
-                        android.util.Log.i(
-                            "ETKN-Music",
-                            "restore: 守护结束 位置=${p.currentPosition}ms 补了${fixes}次",
-                        )
-
-                        /**
-                         * 用户口径（2026-11-28，#178）**打开 App 就点亮控制中心卡片**。
-                         *
-                         * 用户原话：
-                         * ```
-                         * 「你设定个规则，每次打开 APP，首先先把 APP 静音掉，
-                         *   然后你那边尝试直接播放音乐，然后像你说的就是很快就把它暂停掉，
-                         *   几十毫秒还是几百毫秒，暂停之后，你马上就把静音那个取消，
-                         *   这样不就相当于手动把它播放了一下吗？这样会不会能显示啊」
-                         * ```
-                         * 思路完全正确，而且比我之前的方案安全 —— 关键是**顺序**：
-                         * ```
-                         * ① 先静音（player.volume = 0f）
-                         * ② 再 play()
-                         * ③ 等一小会
-                         * ④ 立刻 pause()
-                         * ⑤ 恢复音量
-                         * ```
-                         *
-                         * ## 为什么这个顺序不会出声
-                         *
-                         * ExoPlayer 的 `setVolume` 实现（`ExoPlayerImpl.java`）：
-                         * ```java
-                         * this.volume = volume;
-                         * sendVolumeToRenderers();   // ← 立即下发给渲染器，无渐变
-                         * ```
-                         * 也就是说第 ① 步之后，**下一个音频采样就是 0**，
-                         * 不存在「先出声再静音」的窗口。
-                         *
-                         * 之前那版失败的原因不是方案错，是**顺序错**：
-                         * 它是「play 之后才静音」/「音量还原写在 pause 之后没有 try/finally」，
-                         * 导致中途异常时音量永久停在 0（用户报过「手机音量调大了一点声没有」）。
-                         *
-                         * ## 这次怎么避免历史事故
-                         *
-                         * ```
-                         * ① 用 try/finally，音量**无论成功失败都还原**
-                         * ② 用 player.volume（播放器内部），**不碰系统音量** → 不会闪音量条
-                         * ③ 只做一次（wakeForCard 标记）→ 不会反复打断状态机
-                         * ④ 时长压到 120ms：够系统把 PlaybackState 抬到 PLAYING，
-                         *    又短到人耳几乎无法察觉（低于 150ms 的声音通常只被感知为"咔"）
-                         * ```
-                         *
-                         * ## 为什么能点亮 ColorOS 卡片
-                         *
-                         * 实测确认：ColorOS 媒体栏**只渲染 PLAYING 状态的会话**。
-                         * 只要状态真的到过 PLAYING，系统就会记住这个会话并显示出来；
-                         * 暂停后卡片**保留**（这是 ColorOS 的行为）。
-                         *
-                         * ## 红线
-                         *
-                         * 不碰 seek 逻辑、不碰 saveMemory/stop()、不碰 MediaButton 链路。
-                         * 这段加在 seek 守护**之后**，位置已经正确。
-                         */
-                        /**
-                         * 2026-12-01（#340）**移除「启动静音轻播 150ms 再暂停」的保活操作**。
-                         *
-                         * 用户原话：
-                         * ```
-                         * 「把网易云版那个，打开APP马上就唤醒音乐播放，然后暂停的
-                         *   那一套操作给我去掉」
-                         * ```
-                         *
-                         * ## 为什么现在可以去掉
-                         *
-                         * 这段是 2026-11-28（#178~#194）为了点亮 ColorOS 媒体卡片加的：
-                         * 顺序是 `静音 → play() → 等 150ms → pause() → 还原音量`。
-                         * 当时因为第三方 App 的会话不被系统媒体栏渲染，只能靠
-                         * 「状态真的到过 PLAYING」骗系统缓存这个会话。
-                         *
-                         * 现在伪装成白名单包名（如 `com.netease.cloudmusic`）之后，
-                         * `prepare()` 完成 + metadata 就位，Car+ / 系统媒体栏
-                         * 就能识别到会话，不再依赖这个 PLAYING 窗口。
-                         *
-                         * ## 保留什么
-                         *
-                         * `wakeForCard` 这个标记**保留并照常置位** —— 别处的
-                         * `wakeStartedAt` / `wakePauseCancelled` 判断和
-                         * `allowWakeAgain()` 的重置逻辑都依赖它，删掉会引发
-                         * 「状态自愈反复触发」的老问题（#186/#188）。
-                         *
-                         * 所以这里只把「轻播 + 暂停」这一段拿掉，其余一行不动。
-                         */
-                        if (!wakeForCard) {
-                            wakeForCard = true
-                            android.util.Log.i(
-                                "ETKN-Music",
-                                "启动保活：已停用静音轻播（#340），仅置位 wakeForCard",
-                            )
-                        }
                     }
                 }.onFailure {
                     android.util.Log.w("ETKN-Music", "restore 解析直链失败", it)
