@@ -1315,8 +1315,8 @@ class VideoSession(
          * ③ Auto → rememberedNow ?: serverGuess ?: Exo
          * ```
          */
-        val pickedEngine = when {
-            forcedEngine != null -> forcedEngine
+        val pickedEngine: Engine = when {
+            forcedEngine != null -> forcedEngine!!
             settings.engine == PlayerEngine.Exo -> Engine.Exo
             settings.engine == PlayerEngine.Mpv -> Engine.Mpv
             else -> rememberedNow ?: serverGuess ?: Engine.Exo
@@ -2156,7 +2156,13 @@ class VideoSession(
              * 该参数恒为 0，条件永远不成立 → `markCurrentComplete(true)` 从不触发
              * → 下一集预加载永远不启动。
              */
-            if (durMs > 0 && cachedMs >= durMs - 2_000) {
+            val tickDurMs = when {
+                durationMs > 0 -> durationMs
+                serverDurationMs > 0 -> serverDurationMs
+                (player?.duration ?: 0L) > 0 -> player!!.duration
+                else -> 0L
+            }
+            if (tickDurMs > 0 && cachedMs >= tickDurMs - 2_000) {
                 PlaybackCache.markCurrentComplete(true)
             }
             _ui.update {
