@@ -761,7 +761,27 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     mediaItem
                 }
                 val startIndex = ids.indexOf(memory.itemId).coerceAtLeast(0)
-                p.setMediaItems(list, startIndex, memory.positionMs)
+                /**
+                 * 2026-12-03（#349）**第三个参数从 `memory.positionMs` 改成 `0`**。
+                 *
+                 * ## 为什么
+                 * `setMediaItems(items, startIndex, startPositionMs)` 的**第三个参数**会让
+                 * ExoPlayer 立刻从该位置开始加载数据 —— adb 实测日志：
+                 * ```
+                 * 51.105  restore done: count=601 idx=12
+                 * 51.106  restore: 跳过解析与 prepare（启动零下载）
+                 * 51.108  resolve 回源 id=item-25517        ← 2ms 后就开始了
+                 * 51.041  Playback error（未登录）
+                 * ```
+                 * 上一版把 `p.prepare()` 删了，但流量只从 55MB 降到 22MB ——
+                 * 就是这一行在偷偷加载。
+                 *
+                 * ## 位置怎么保
+                 * 播放位置一直存在 `memory.positionMs`（磁盘）和 `_state.positionMs`（内存），
+                 * 界面进度条读的是它们，不读 player.currentPosition。
+                 * 真正点播放时 `playFrom()` 会 `seekTo(memory.positionMs)` —— 那时才加载。
+                 */
+                p.setMediaItems(list, startIndex, 0L)
             }
             /**
              * 用户口径（#1）**不要对占位 URL 调 prepare**。
