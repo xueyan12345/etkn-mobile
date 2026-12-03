@@ -80,11 +80,12 @@ object SessionArtwork {
         runCatching {
             val req = okhttp3.Request.Builder().url(url).build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return
-                val body = resp.body ?: return
-                if (body.contentLength() > MAX_BYTES) return
+                /** 用标签返回：普通 return 会从整个 doPrefetch 退出，且 lambda 类型推断会乱。 */
+                if (!resp.isSuccessful) return@use
+                val body = resp.body ?: return@use
+                if (body.contentLength() > MAX_BYTES) return@use
                 val bytes = body.bytes()
-                if (bytes.size > MAX_BYTES) return
+                if (bytes.size > MAX_BYTES) return@use
                 val tmp = File(f.parentFile, f.name + ".tmp")
                 tmp.writeBytes(bytes)
                 tmp.renameTo(f)
