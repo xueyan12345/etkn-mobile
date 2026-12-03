@@ -115,7 +115,20 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 用一个固定的 id：每次 `startForeground` 都更新同一条，
          * 不会堆积成一串通知。
          */
-        const val CARD_ID = 4211
+        /**
+         * 2026-12-03（#360）**通知 ID 改成 1001，与 Media3 默认通知同号**。
+         *
+         * 之前是 4211，而 Media3 的 `MediaNotificationManager` 用默认 1001。
+         * 两个 ID 都在调 `startForeground` → 互顶：
+         * ```
+         * 09.927  4211 建卡
+         * 10.090  Media3 用 1001 接管 → 4211 被移除 → SystemUI unBindMediaData（拆卡 1）
+         * 10.25x  4211 抢回 → 1001 被移除 → 又 unBindMediaData（拆卡 2）
+         * 10.27x  Media3 再顶回 → 第 3 次 createMediaClient
+         * ```
+         * 用同一个 ID 就不会互相顶掉，系统卡片只建一次。
+         */
+        const val CARD_ID = 1001
         const val CARD_CHANNEL = "etkn_now_playing"
     }
 
@@ -1796,6 +1809,17 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         val s = session ?: return
         val p = s.player
         /**
+         * 2026-12-03（#360）**进入播放/缓冲流程后，通知交给 Media3 打理**。
+         *
+         * 起播后 Media3 的 `MediaNotificationManager` 会自己维护前台通知。
+         * 这时如果本方法还去 `startForeground(CARD_ID, ...)`，两者会互相覆盖，
+         * 导致 SystemUI 反复 `unBindMediaData` → 卡片拆了重建 → 视觉闪动。
+         * 只在「还没起播」阶段由我们自己把服务钉在前台。
+         */
+        if (p.playWhenReady || p.isPlaying || p.playbackState == Player.STATE_BUFFERING) {
+            return
+        }
+        /**
          * 用户口径（2026-11-28，#187）**服务一起来就必须进前台，不能等队列**。
          *
          * ## 实测证据（adb，决定性的）
@@ -1843,7 +1867,16 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 会再调一次，把文案换成真实歌名。
          */
         val meta = p.currentMediaItem?.mediaMetadata
-        val title = meta?.title?.toString().orEmpty().ifBlank { "正在加载…" }
+        val rawTitle = meta?.title?.toString().orEmpty()
+        /**
+         * 2026-12-03（#360）**卡片建好之后，title 短暂为空就跳过本次刷新**。
+         *
+         * 切队列那一瞬间 `meta.title` 会是空串，原来无条件填成「正在加载…」，
+         * 系统卡片被刷成 `song=正*** / artist=EMPTY` —— 用户看到标题闪一下。
+         * 「正在加载…」只用于**首次建卡**（那时服务必须进前台，见上面 #187 的说明）。
+         */
+        if (cardBuilt && rawTitle.isBlank()) return
+        val title = rawTitle.ifBlank { "正在加载…" }
         val artist = (meta?.artist ?: meta?.subtitle)?.toString().orEmpty()
         runCatching {
             val nm = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
