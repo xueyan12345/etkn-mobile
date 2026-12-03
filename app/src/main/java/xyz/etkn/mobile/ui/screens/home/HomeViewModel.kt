@@ -287,8 +287,26 @@ class HomeViewModel(
             _state.value = Load.Ready(cached.copy(hero = keepOld))
             synchronized(heroGate) {
                 if (heroSrc == null) {
-                    /* 首屏优先出图：毫秒级，先让画面有内容（FIRST，可被主路径顶掉） */
-                    publishHero(useHero, src = HeroSrc.FIRST)
+                    /**
+                     * 2026-12-03（#355）**本地池摇出来的就是最终结果，直接定稿**。
+                     *
+                     * ## 用户反馈
+                     * 「打开首页过 1 秒多轮播图会刷新闪一下」
+                     *
+                     * ## 原因
+                     * 这里原来一律发 `FIRST`（占位）。1 秒后 `load()` 网络返回，
+                     * `launcherShuffle()` 又从**同一个本地池**重摇一批发 `FINAL`，
+                     * 把首屏这批整批顶掉 —— 两次随机必然不同，所以肉眼看到整块换图。
+                     *
+                     * 但池子（`HeroPool`）本来就是本地磁盘数据，`showCached` 摇的和
+                     * `launcherShuffle` 摇的是同一个池：**没有任何理由摇两次**。
+                     *
+                     * 所以：池子有货（`pooled != null`）→ 首屏这批就是正式结果，发 `FINAL`，
+                     * 主路径看到已定稿就不会再摇。只有退到 `fallbackHero`（池子空）时
+                     * 才发 `FIRST` 占位，等主路径用网络数据补齐。
+                     */
+                    val src = if (pooled != null) HeroSrc.FINAL else HeroSrc.FIRST
+                    publishHero(useHero, src = src)
                 }
                 /* 已经有批在显示 → 不发，等主路径用网络数据定稿 */
             }
@@ -905,6 +923,18 @@ class HomeViewModel(
          * 注意只锁「读标志 → 发布」这一段，
          * HeroPool.rebuild 那种耗时操作绝不能放进来。
          */
+        /**
+         * 2026-12-03（#355）**「跳过摇号」不再等于「整个函数返回」**。
+         *
+         * ## 为什么改
+         * 原来这两处直接 `return`，于是后面的 `HeroPool.rebuild(...)` 永远跑不到 ——
+         * 池子从此再也不会更新（只有首次安装那一次建过）。
+         *
+         * 现在用 `skipRoll` 标记：跳过的是「摇号 + 发布」，
+         * 后面的池子重建照常执行（它只更新磁盘，不动画面）。
+         */
+        var skipRoll = false
+
         synchronized(heroGate) {
             if (heroSrc == HeroSrc.FINAL && accountKey == heroPublishedKey) {
                 android.util.Log.i(
@@ -914,14 +944,14 @@ class HomeViewModel(
                 /* 跳过摇号也要同步「上次账号」，否则下一轮同账号会被误判成切账号 */
                 lastShuffleKey = accountKey
                 lastShuffleAt = System.currentTimeMillis()
-                return
+                skipRoll = true
             }
         }
 
-        /* 下拉刷新且已有轮播 → 直接返回，不摇号、不换图 */
-        if (manual && heroPublished) {
+        /* 下拉刷新且已有轮播 → 不摇号、不换图（但也要让池子照常重建） */
+        if (!skipRoll && manual && heroPublished) {
             android.util.Log.i("ETKN-Hero", "下拉刷新：轮播保持不动")
-            return
+            skipRoll = true
         }
 
         /**
@@ -947,17 +977,19 @@ class HomeViewModel(
          */
         val now = System.currentTimeMillis()
         /* 下拉刷新是用户明确要求换一批，不受防抖限制 */
-        if (!manual && accountKey == lastShuffleKey && now - lastShuffleAt < 3_000L) {
+        if (!skipRoll && !manual && accountKey == lastShuffleKey && now - lastShuffleAt < 3_000L) {
             android.util.Log.i("ETKN-Hero", "摇号防抖跳过（${now - lastShuffleAt}ms 内重复触发）")
-            return
+            skipRoll = true
         }
-        lastShuffleAt = now
-        lastShuffleKey = accountKey
+        if (!skipRoll) {
+            lastShuffleAt = now
+            lastShuffleKey = accountKey
+        }
 
-        /* ① 本地池摇一批，立刻出画面 */
+        /* ① 本地池摇一批，立刻出画面（已定稿则跳过，避免整批换图闪一下） */
         val pool = HeroPool.read(context, accountKey)
         val hadPool = pool.isNotEmpty()
-        if (hadPool) {
+        if (!skipRoll && hadPool) {
             publishHero(shuffleFromPool(data, pool))
         }
 
@@ -1011,7 +1043,7 @@ class HomeViewModel(
              * 而池子本来就有货的情况下（绝大多数情况）不再摇 ——
              * 避免用户说的「后面又刷新了一次、跳一下」。
              */
-            if (!hadPool && count > 0) {
+            if (!skipRoll && !hadPool && count > 0) {
                 val built = HeroPool.read(context, accountKey)
                 if (built.isNotEmpty()) {
                     publishHero(shuffleFromPool(data, built))
