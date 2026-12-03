@@ -243,9 +243,10 @@ fun LibraryScreen(route: LibraryRoute) {
          *
          * ## 分类 Tab 为什么也删
          * 用户说的是「移除分类 Tab 行与工具行」，两行都走。
-         * 类型 / 标签 / 合集 / 文件夹这几个视图现在从「筛选」面板里选
-         * （面板里本来就有「类型」，其它几个视图仍在 `vm.views` 里保留，
-         * 只是入口不再占一整行）。
+         *
+         * 2026-12-03（#370）用户进一步明确：**不要保留视图切换入口**，
+         * 标题栏右侧严格只有「排序 + 筛选 + 项数」三个元素，
+         * 不许再自作主张加按钮（上一个版本我加过一个「视图」下拉，被明确要求撤掉）。
          */
         actions = if (vm.isFolderView) null else {
             {
@@ -943,16 +944,29 @@ fun PosterGridScaffold(
 ) {
     val haze = rememberHazeState()
     val density = LocalDensity.current
+    val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var barHeight by remember { mutableStateOf(64.dp) }
     /**
-     * 2026-12-03（#369）**`top` 不再叠加状态栏高度**。
+     * 2026-12-03（#370）**`top` 必须包含状态栏高度**（#369 的改动是错的）。
      *
-     * `Column` 自己带了 `.windowInsetsPadding(WindowInsets.statusBars)`，
-     * 通过 `onSizeChanged` 量到的 `barHeight` **已经包含状态栏**。
-     * 原来又加一次 `status`，等于把状态栏算了两遍 ——
-     * 网格顶部凭空多出一截空白（在刘海屏/挖孔屏上特别明显）。
+     * ## 为什么 #369 那个判断错了
+     * `Column` 的修饰符链是：
+     * ```kotlin
+     * .windowInsetsPadding(WindowInsets.statusBars)   // 外层：加 padding
+     * .padding(...)
+     * .onSizeChanged { barHeight = it.height }        // ← 量的是 padding 内侧
+     * ```
+     * `onSizeChanged` 报的是**内容区**尺寸 —— `windowInsetsPadding` 是外层修饰符，
+     * 它加的 padding 在测量之后才叠加，所以 `barHeight` 只等于内部 64dp，
+     * **不含**状态栏。
+     *
+     * 去掉 `status +` 的后果：网格顶部往上顶了一个状态栏的高度，
+     * 第一行海报被顶栏盖住（用户实测就是这个现象）。
+     *
+     * 现在恢复 `status + barHeight`，间距从 12dp 收到 6dp（顶栏本身已经合并了两行，
+     * 不需要再多留白）。
      */
-    val top = barHeight + 4.dp
+    val top = status + barHeight + 6.dp
     /**
      * 2026-11-29（#272）：网格页铺 iOS 页面底色。
      * 用户截图「我的收藏」空态是一整张白纸，和设置页浅灰不是一套。

@@ -959,7 +959,45 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                  * 本身不触发生效；冷启动流程里已经没有任何 `prepare()` 了
                  * （`publish()` 的自动 prepare 已在 #358 删除）。
                  */
-                p.setMediaItems(list, startIndex, memory.positionMs.coerceAtLeast(0L))
+                /**
+                 * 2026-12-03（#370）**正在播的时候严禁 `setMediaItems`，改成无感补队列**。
+                 *
+                 * ## 场景
+                 * 冷启动点播放：`onCreate` 预装 1 首（占位 URI，带记忆位置），
+                 * `onStartCommand` 立刻 `prepare()+play()` 开始缓冲。
+                 * 100~400ms 后本方法才解析完 601 首的真实直链。
+                 *
+                 * ## 原来错在哪
+                 * 无条件 `p.setMediaItems(601 首, ...)` —— 这一下会把播放器
+                 * **瞬间打回 `STATE_IDLE`**，正在缓冲的那一首被丢弃重建。
+                 * 对外状态从「播放中」跳回 IDLE，ColorOS 卡片就闪一下暂停，
+                 * 等新队列 prepare 完再切回播放。
+                 *
+                 * ## 现在
+                 * 如果播放器已经在播（`playWhenReady`）且只有预装那 1 首、
+                 * 且正是记忆里的那首 —— 用 `addMediaItems` 在当前曲目**前后**
+                 * 把队列补进去。`addMediaItems` 不改变当前播放项、不重置状态，
+                 * 队列悄悄变长，卡片一点感觉都没有。
+                 *
+                 * 其它情况（还没起播 / 队列是别的 / 条数不对）仍走整块 `setMediaItems`，
+                 * 保证「冷启动只恢复不播放」这条主路径行为完全不变。
+                 */
+                if (p.playWhenReady && p.mediaItemCount == 1 &&
+                    p.currentMediaItem?.mediaId == memory.itemId
+                ) {
+                    if (startIndex > 0) {
+                        p.addMediaItems(0, list.subList(0, startIndex))
+                    }
+                    if (startIndex + 1 < list.size) {
+                        p.addMediaItems(list.subList(startIndex + 1, list.size))
+                    }
+                    android.util.Log.i(
+                        "ETKN-Music",
+                        "restore: 播放中无感补全队列 count=${p.mediaItemCount} idx=$startIndex",
+                    )
+                } else {
+                    p.setMediaItems(list, startIndex, memory.positionMs.coerceAtLeast(0L))
+                }
             }
             /**
              * 用户口径（#1）**不要对占位 URL 调 prepare**。

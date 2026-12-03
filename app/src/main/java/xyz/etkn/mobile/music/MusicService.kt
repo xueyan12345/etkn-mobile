@@ -947,7 +947,18 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             val mem = graph.music.remembered.value
             if (mem != null && player.mediaItemCount == 0) {
                 val item = graph.music.resumeMediaItem(mem)
-                player.setMediaItem(item)
+                /**
+                 * 2026-12-03（#370）**预装时就带上记忆位置**。
+                 *
+                 * 原来 `setMediaItem(item)` 不带位置，播放器默认停在 0。
+                 * 冷启动点播放时 `prepare()+play()` 会从 0 秒出声，
+                 * 几百毫秒后 `restoreForResumption()` 再 seek 到记忆位置
+                 * —— 耳朵先听到 0 秒再跳，同时触发一次位置不连续事件，
+                 * 卡片也跟着重绘。
+                 *
+                 * 直接用 `setMediaItem(item, startPositionMs)` 一次性定位到位。
+                 */
+                player.setMediaItem(item, mem.positionMs.coerceAtLeast(0L))
                 /**
                  * 2026-12-01（#343）**冷启动点播放"抽一下"的最后一块拼图**。
                  *
@@ -2313,6 +2324,31 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 "ETKN-Diag",
                 "onStartCommand 开始播放分支 count=${dp.mediaItemCount} state=${dp.playbackState} isPlaying=${dp.isPlaying} idx=${dp.currentMediaItemIndex}",
             )
+        }
+        /**
+         * 2026-12-03（#370）**收到播放键立刻同步起播，不要等协程**。
+         *
+         * ## 日志实证（1.82.1，01:06:11）
+         * ```
+         * 11.248  onStartCommand: 未在播 + key=126 → 开始播放
+         * 11.711  才第一次 play()          ← 中间 463ms 什么都没发生
+         * ```
+         * 这 463ms 里 `MediaSession` 一直对外报 `playWhenReady=false / STATE_IDLE`，
+         * ColorOS 卡片先弹回「播放」图标，等真正出声后再切成「暂停」
+         * —— 肉眼就是「闪一下暂停」。
+         *
+         * 现在 `MusicConnection.resolve()` 已经会自己等登录态就绪
+         * （见 #368，不再抛「未登录」），所以这里不需要再排队等协程：
+         * 直接 `prepare() + play()`，播放器立刻进入 BUFFERING（对外报播放中），
+         * 卡片一次到位。
+         */
+        runCatching {
+            val dp = applicationContext.graph.music.player
+            if (dp.mediaItemCount > 0 && !dp.playWhenReady) {
+                dp.prepare()
+                dp.play()
+                android.util.Log.i("ETKN-Music", "onStartCommand: 已立即同步 prepare+play 消除状态闪烁")
+            }
         }
         applicationContext.graph.scope.launch {
             runCatching {
