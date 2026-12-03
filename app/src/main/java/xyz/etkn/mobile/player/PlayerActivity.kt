@@ -143,6 +143,14 @@ class PlayerActivity : ComponentActivity() {
         // 之前 PlaybackCache 用的是 object 级常驻协程，退出后下载还在跑，
         // 用户能看到「退出播放了网速还在持续跑」。
         PlaybackCache.stopAll()
+        /**
+         * 2026-12-03（#362）**`VideoCache.stopPreload()` 全工程零调用**。
+         *
+         * `VideoCache` 的 `preloadLoop` 是独立协程（`preloadJob`），
+         * 只调 `PlaybackCache.stopAll()` 停不掉它 —— 用户能看到
+         * 「退出播放页了，网速还在跑」，日志里也一直有 `preload chunk / preload hold`。
+         */
+        xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
     }
 
     /**

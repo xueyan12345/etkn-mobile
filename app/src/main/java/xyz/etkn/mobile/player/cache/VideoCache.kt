@@ -262,7 +262,11 @@ object VideoCache {
             }
             // 只统计「从播放位置往后」已缓存了多少（不从 0 量，避免遇到洞恒为 0）
             val span = (target - posB).coerceAtLeast(1L)
-            val ahead = runCatching { store.getCachedBytes(itemId, posB, span) }.getOrDefault(0L)
+            /**
+             * 2026-12-03（#362）**用「连续不断开」的算法，遇洞即停**。
+             * 用 `getCachedBytes` 会跳过空洞往后下，中间的洞永远补不回来。
+             */
+            val ahead = contiguousCachedBytesFrom(itemId, posB, span)
             val cached = posB + ahead
 
             if (cached >= target - 2L * 1024 * 1024) {
@@ -349,11 +353,53 @@ object VideoCache {
      *  · getCachedSpans：不含正在写的数据
      *  · getCachedLength：拿到的范围和实际可播范围对不上
      */
-    fun cachedBytesFrom(itemId: String, fromBytes: Long, length: Long): Long {
+    fun cachedBytesFrom(itemId: String, fromBytes: Long, length: Long): Long =
+        contiguousCachedBytesFrom(itemId, fromBytes, length)
+
+    /**
+     * 2026-12-03（#362）**从 [fromBytes] 起算「连续不断开」的可读长度**。
+     *
+     * ## 为什么不能用 `getCachedBytes`
+     * `SimpleCache.getCachedBytes(key, pos, len)` 会把区间内**跳过空洞的后续零散块**
+     * 也一起加进总量。两个后果：
+     *
+     * ```text
+     * ① 缓冲条虚长 —— 看着铺了很长，拖过去卡住（那一段根本没数据）
+     * ② 预载窗口错位 —— preloadLoop 用 posB + ahead 当下载起点，
+     *    会直接跳过空洞往更后面下，中间的洞**永远补不回来**
+     * ```
+     *
+     * 典型场景：用户把进度条拖到 50% 又拖回 10%，
+     * 磁盘上就有了 [0~10%] 和 [50~60%] 两段，中间的洞 `getCachedBytes` 不认。
+     *
+     * ## 现在的算法
+     * 按 span 起始位置升序走，**遇到第一个空洞立刻停**：
+     * ```text
+     * cursor = fromBytes
+     * for span in spans.sortedBy { it.position }:
+     *     if span.end <= cursor      → 跳过（在当前游标之前）
+     *     if span.position > cursor  → 有洞，break
+     *     cursor = min(span.end, endLimit)
+     *     if cursor >= endLimit      → break
+     * 返回 cursor - fromBytes
+     * ```
+     * 这样每次预载都会**从第一个空洞处重新开始补**，缓冲条也反映真实可播范围。
+     */
+    fun contiguousCachedBytesFrom(itemId: String, fromBytes: Long, maxLength: Long): Long {
         val store = cache ?: return 0L
-        if (length <= 0) return 0L
+        if (maxLength <= 0) return 0L
         return runCatching {
-            store.getCachedBytes(itemId, fromBytes, length).coerceIn(0L, length)
+            val endLimit = fromBytes + maxLength
+            var cursor = fromBytes
+            val spans = store.getCachedSpans(itemId).sortedBy { it.position }
+            for (span in spans) {
+                val spanEnd = span.position + span.length
+                if (spanEnd <= cursor) continue
+                if (span.position > cursor) break      // 空洞
+                cursor = minOf(spanEnd, endLimit)
+                if (cursor >= endLimit) break
+            }
+            (cursor - fromBytes).coerceAtLeast(0L)
         }.getOrDefault(0L)
     }
 

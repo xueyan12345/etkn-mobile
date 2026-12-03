@@ -1212,6 +1212,22 @@ class VideoSession(
     private fun playSource(chosen: MediaSource, startMs: Long, disc: Boolean = false) {
         val current = item ?: return
         if (source !== chosen) {
+            /**
+             * 2026-12-03（#362）**切集时必须先停掉上一集的缓存任务**。
+             *
+             * 两个问题：
+             * ```text
+             * ① VideoCache 的 preloadLoop 是按 itemId 跑的独立协程，
+             *    PlaybackCache.stopAll() 停不掉它 → 切集后上一集还在后台下。
+             * ② 上一集的「下一集预加载」协程如果还活着，
+             *    可能和新一集同时对同一个 itemId 写 SimpleCache → 双写报错。
+             * ```
+             * 顺序：先停预载，再停 PlaybackCache，最后才动播放器。
+             */
+            runCatching {
+                xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
+                PlaybackCache.stopAll()
+            }
             discTried = false
             failedFormats.clear()
             lastTracks = Tracks.EMPTY
@@ -1276,14 +1292,35 @@ class VideoSession(
          * 只判一次，结果同时用于「选内核」和「是否已定稿」。
          */
         val serverGuess = if (disc) null else engineFromServerStreams(chosen)
-        val pickedEngine = forcedEngine ?: serverGuess ?: settings.engine.let { e ->
-            when (e) {
-                PlayerEngine.Exo -> Engine.Exo
-                PlayerEngine.Mpv -> Engine.Mpv
-                PlayerEngine.Auto -> Engine.Exo
-            }
-        }
         val rememberedNow = item?.id?.let { EngineMemory.lookup(context, it) }
+        /**
+         * 2026-12-03（#362）**用户手动选的内核必须优先于 CodecPolicy 预判**。
+         *
+         * ## 原来的 bug
+         * ```kotlin
+         * val pickedEngine = forcedEngine ?: serverGuess ?: settings.engine.let { ... }
+         * ```
+         * `serverGuess`（CodecPolicy 按片源猜的）排在 `settings.engine` **前面** ——
+         * 用户在设置里明确选了「仅 Exo」或「仅 MPV」，只要 CodecPolicy 能猜出结果，
+         * 用户的选择就被无条件覆盖。表现为「设置里选了 MPV，播出来还是 Exo」。
+         *
+         * ## 而且 `rememberedNow` 当时没参与选择
+         * 上面只把它用来置 `autoPickDone`，从没用它决定 `pickedEngine` ——
+         * 「上次这部片用 mpv 播得好」这个记忆等于白记。
+         *
+         * ## 现在的优先级（与 `engineFor()` 对齐）
+         * ```text
+         * ① forcedEngine          片内手动切换，最高优先
+         * ② settings.engine != Auto 用户设置（Exo / Mpv），压过预判
+         * ③ Auto → rememberedNow ?: serverGuess ?: Exo
+         * ```
+         */
+        val pickedEngine = when {
+            forcedEngine != null -> forcedEngine
+            settings.engine == PlayerEngine.Exo -> Engine.Exo
+            settings.engine == PlayerEngine.Mpv -> Engine.Mpv
+            else -> rememberedNow ?: serverGuess ?: Engine.Exo
+        }
         autoPickDone = (forcedEngine != null) || (rememberedNow != null) || (serverGuess != null)
         android.util.Log.i(
             TAG,
@@ -1874,7 +1911,38 @@ class VideoSession(
          * 现在只有一条路径：`currentComplete`（tickCache 按真实落盘位置算出来的
          * 「从播放点往后到片尾全部在本地」）为真，才开始铺下一集。
          */
-        val shouldPreload = settings.preloadNext && PlaybackCache.currentCompleteFlag()
+        /**
+         * 2026-12-03（#362）**加一条兜底触发：临近片尾 3 分钟内**。
+         *
+         * ## 为什么需要
+         * 只靠 `currentCompleteFlag()`（当前集从播放点到片尾全部落盘）太严格：
+         * 长视频（如 2 小时电影，20GB）在用户设置的缓存阈值（默认几百 MB / 1200 秒）
+         * 下，**永远到不了片尾** → 下一集预加载永远不触发 → 播完干等。
+         *
+         * ## 兜底条件（两条同时满足）
+         * ```
+         * ① 剩余播放时间 <= 3 分钟（durMs > 0 且 durMs - positionMs <= 180_000）
+         * ② 当前集的缓存窗口已经达到设定上限（cachedPosition 不再增长，说明保不住更多了）
+         * ```
+         * ② 是为了避免「还没保住当前集流畅就去抢下一集带宽」。
+         *
+         * 气泡高亮条件（`PlaybackCache.isNextReady()`）不变 ——
+         * 只有下一集真正落盘达标才亮，这里只决定「什么时候开始铺」。
+         */
+        /**
+         * 条件 ②「缓存窗口已到上限」怎么判：
+         * `cachedPosition`（磁盘连续缓存的播放位置）已经逼近当前集能缓的上限。
+         * 简化判据：`cachedPosition > positionMs`（磁盘确实在往前铺）
+         * **且** `cachedPosition` 距离片尾仍 > 3 分钟（说明是「配额用完了」而不是「真的快到头」）。
+         * 如果 `currentCompleteFlag()` 已经为真，走条件 A，不依赖这里。
+         */
+        val cachedAhead = _ui.value.cachedPosition
+        val nearEndNoRoom = effDurMs > 0 &&
+            (effDurMs - positionMs) <= 180_000L &&
+            cachedAhead > positionMs &&
+            (effDurMs - cachedAhead) > 180_000L
+        val shouldPreload = settings.preloadNext &&
+            (PlaybackCache.currentCompleteFlag() || nearEndNoRoom)
         if (settings.preloadNext && !shouldPreload) {
             android.util.Log.i(
                 TAG,
@@ -2079,7 +2147,16 @@ class VideoSession(
              * 当前集已缓冲到的毫秒数，是否已经到（或非常接近）片尾。
              * 阈值 2 秒：留一点余量，避免因字节换算误差永远差几百毫秒。
              */
-            if (durationMs > 0 && cachedMs >= durationMs - 2_000) {
+            /**
+             * 2026-12-03（#362）**这里原来错用了入参 `durationMs`**。
+             *
+             * 上面（约 2038 行）已经算出四路兜底的 `durMs`：
+             * `tick 参数 → 服务端 runTimeTicks → 播放器实时值`。
+             * 但这一行判的是**入参** `durationMs` —— 而 `.strm` 这类片源
+             * 该参数恒为 0，条件永远不成立 → `markCurrentComplete(true)` 从不触发
+             * → 下一集预加载永远不启动。
+             */
+            if (durMs > 0 && cachedMs >= durMs - 2_000) {
                 PlaybackCache.markCurrentComplete(true)
             }
             _ui.update {
@@ -2253,6 +2330,22 @@ class VideoSession(
         runCatching {
             // PlaybackCache 是 object（单例），这里直接走静态调用
             PlaybackCache.afterEpisodeFinished(context, settings, _ui.value.item?.id)
+        }
+        /**
+         * 2026-12-03（#362）**「播完清掉该集缓存」开关真正生效**。
+         *
+         * 之前设置里 `cacheClearOnFinish` 打开也不会删任何文件 —— 没人调用 `VideoCache.remove`。
+         * 顺序必须是「先停预载 → 再删」，否则 preloadLoop 还在往这个 itemId 写，
+         * `removeResource` 会立刻被下一块数据重新建出来。
+         */
+        if (settings.cacheClearOnFinish) {
+            _ui.value.item?.id?.let { id ->
+                runCatching {
+                    xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
+                    xyz.etkn.mobile.player.cache.VideoCache.remove(id)
+                    android.util.Log.i("ETKN-Cache", "播完清理本集缓存 item=$id")
+                }
+            }
         }
         val sleeping = _ui.value.sleep == SleepTimer.EndOfItem
         if (sleeping) setSleepTimer(null)

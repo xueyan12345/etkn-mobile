@@ -467,7 +467,19 @@ internal fun Controls(
      *  · cachedPosition > 0（有本地缓存）→ 只用它，内核缓冲不参与
      *  · cachedPosition == 0（没开缓存）→ 才退回内核缓冲
      */
-    val shownBuffered = if (ui.cachedPosition > 0) ui.cachedPosition else buffered
+    /**
+     * 2026-12-03（#362）**缓冲条取「磁盘连续缓存」与「内核前向缓冲」的较大值**。
+     *
+     * 原来写的是 `if (ui.cachedPosition > 0) ui.cachedPosition else buffered`：
+     * 只要磁盘缓存有值（`> 0`）就**完全忽略** Exo 自己的前向缓冲。
+     * 而这两种缓冲在时间上并不同步：
+     * ```text
+     * 刚起播（PRELOAD_DELAY_MS 内）  → 磁盘还没写，cachedPosition=0，但 Exo 已缓冲几秒
+     * 刚拖动进度之后                 → 新位置磁盘是空的，但 Exo 立刻缓冲了一小段
+     * ```
+     * 用 `maxOf` 取两者较大值，缓冲条才会在这两个时刻也正常显示。
+     */
+    val shownBuffered = maxOf(ui.cachedPosition, buffered)
     val bufferedFrac = if (duration > 0) (shownBuffered.toFloat() / duration).coerceIn(0f, 1f) else 0f
                     // 整条高度 26dp，里面自绘：轨道 3dp、缓冲 3dp、播放头直径 14dp
                     Canvas(
