@@ -177,27 +177,127 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 真正需要缓冲（网络卡顿导致 re-buffering）时 `playWhenReady` 仍然是 true，
          * 也会被报成 READY —— 这点是刻意的：卡片按钮本来就不该因为缓冲而变形状。
          */
-        val sessionPlayer = object : androidx.media3.common.ForwardingPlayer(graph.music.player) {
-            override fun getPlaybackState(): Int {
+        /**
+         * 2026-12-03（#367）**给系统 MediaSession 套一层「状态去抖」代理**。
+         *
+         * ## 上一版为什么还闪
+         * #366 的 `ForwardingPlayer` 只重写了 `getPlaybackState()` / `isPlaying()`，
+         * **没有拦截 `addListener` 的回调流**。底层 ExoPlayer 点播放时依次经历：
+         * ```
+         *  ① playWhenReady=false → true，state 仍 IDLE   → 系统收到一次 PLAYING/NONE
+         *  ② IDLE → BUFFERING                            → 包装层对外报 READY+isPlaying=true
+         *  ③ BUFFERING → READY（真加载完）                → 这条 isPlaying 没变，
+         *                                                  但 state 变化被原样透传
+         * ```
+         * 第 ③ 步 Media3 又往系统推了一次 `STATE_PLAYING`，ColorOS SystemUI
+         * 重新 bind 一遍按钮图标，肉眼就是「闪一下」。
+         *
+         * ## 现在
+         * 用 `addListener` 包一层代理 Listener：每个外部监听者都拿到一个
+         * **只转发「有效状态真的变了」** 的代理。
+         * `BUFFERING → READY` 这种「对外有效状态一直是 READY」的变化被直接吞掉。
+         *
+         * 注意 `isMasking()` 里把 `STATE_IDLE` 也算进掩码 ——
+         * 点播放的第一瞬间 `playWhenReady` 已经 true 但 state 还是 IDLE，
+         * 如果不掩，系统会先看到一次「IDLE 播放中」的怪状态再跳 READY。
+         */
+        val rawPlayer = graph.music.player
+        val sessionPlayer = object : androidx.media3.common.ForwardingPlayer(rawPlayer) {
+            /** 外部 listener → 我们包给玩家的代理，用于 removeListener 时反查。 */
+            private val listenerMap =
+                java.util.IdentityHashMap<androidx.media3.common.Player.Listener, androidx.media3.common.Player.Listener>()
+
+            /** 对外是否处于「已经开播、只是还在缓冲」的掩码态。 */
+            private fun isMasking(): Boolean {
                 val raw = super.getPlaybackState()
-                return if (raw == androidx.media3.common.Player.STATE_BUFFERING &&
-                    playWhenReady && mediaItemCount > 0
-                ) {
-                    androidx.media3.common.Player.STATE_READY
-                } else {
-                    raw
-                }
+                return (raw == androidx.media3.common.Player.STATE_BUFFERING ||
+                    raw == androidx.media3.common.Player.STATE_IDLE) &&
+                    super.getPlayWhenReady() &&
+                    super.getMediaItemCount() > 0
             }
 
-            override fun isPlaying(): Boolean {
-                val raw = super.getPlaybackState()
-                return if (raw == androidx.media3.common.Player.STATE_BUFFERING &&
-                    playWhenReady && mediaItemCount > 0
-                ) {
-                    true
-                } else {
-                    super.isPlaying()
+            override fun getPlaybackState(): Int =
+                if (isMasking()) androidx.media3.common.Player.STATE_READY
+                else super.getPlaybackState()
+
+            override fun isPlaying(): Boolean =
+                if (isMasking()) true else super.isPlaying()
+
+            override fun addListener(listener: androidx.media3.common.Player.Listener) {
+                val self = this
+                val proxy = object : androidx.media3.common.Player.Listener {
+                    /** 上一次「已经转发出去」的有效状态。 */
+                    private var lastState = self.getPlaybackState()
+                    private var lastPlaying = self.isPlaying()
+
+                    /** 把当前有效状态与上次比较，有变化才转发。 */
+                    private fun flushState() {
+                        val eff = self.getPlaybackState()
+                        if (eff != lastState) {
+                            lastState = eff
+                            listener.onPlaybackStateChanged(eff)
+                        }
+                        val playing = self.isPlaying()
+                        if (playing != lastPlaying) {
+                            lastPlaying = playing
+                            listener.onIsPlayingChanged(playing)
+                        }
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) = flushState()
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) = flushState()
+
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        listener.onPlayWhenReadyChanged(playWhenReady, reason)
+                        flushState()
+                    }
+
+                    override fun onMediaItemTransition(
+                        mediaItem: androidx.media3.common.MediaItem?,
+                        reason: Int,
+                    ) = listener.onMediaItemTransition(mediaItem, reason)
+
+                    override fun onMediaMetadataChanged(
+                        mediaMetadata: androidx.media3.common.MediaMetadata,
+                    ) = listener.onMediaMetadataChanged(mediaMetadata)
+
+                    override fun onTimelineChanged(
+                        timeline: androidx.media3.common.Timeline,
+                        reason: Int,
+                    ) = listener.onTimelineChanged(timeline, reason)
+
+                    override fun onAvailableCommandsChanged(
+                        availableCommands: androidx.media3.common.Player.Commands,
+                    ) = listener.onAvailableCommandsChanged(availableCommands)
+
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) =
+                        listener.onPlayerError(error)
+
+                    override fun onPositionDiscontinuity(
+                        oldPosition: androidx.media3.common.Player.PositionInfo,
+                        newPosition: androidx.media3.common.Player.PositionInfo,
+                        reason: Int,
+                    ) = listener.onPositionDiscontinuity(oldPosition, newPosition, reason)
+
+                    override fun onRepeatModeChanged(repeatMode: Int) =
+                        listener.onRepeatModeChanged(repeatMode)
+
+                    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) =
+                        listener.onShuffleModeEnabledChanged(shuffleModeEnabled)
+
+                    override fun onEvents(
+                        player: androidx.media3.common.Player,
+                        events: androidx.media3.common.Player.Events,
+                    ) = listener.onEvents(self, events)
                 }
+                synchronized(listenerMap) { listenerMap[listener] = proxy }
+                super.addListener(proxy)
+            }
+
+            override fun removeListener(listener: androidx.media3.common.Player.Listener) {
+                val proxy = synchronized(listenerMap) { listenerMap.remove(listener) } ?: listener
+                super.removeListener(proxy)
             }
         }
         session = androidx.media3.session.MediaLibraryService.MediaLibrarySession.Builder(
@@ -1851,7 +1951,15 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
     /** 建/刷新那条常驻媒体通知。任何能拿到 session 的地方都可以调。 */
     fun updateMediaCard() {
         val s = session ?: return
-        val p = s.player
+        /**
+         * 2026-12-03（#367）**必须读原始 player，不能读 `s.player`**。
+         *
+         * `s.player` 是 `sessionPlayer`（带 #367 的状态掩码：BUFFERING 会对外报 READY）。
+         * 本方法要靠 `playbackState == STATE_BUFFERING` 判断「已经在准备播放，
+         * 通知交给 Media3」，读包装层就永远看不到 BUFFERING → 判断失效 →
+         * 我们自己的 startForeground 又插一脚，和 Media3 的通知互顶。
+         */
+        val p = applicationContext.graph.music.player
         /**
          * 2026-12-03（#360）**进入播放/缓冲流程后，通知交给 Media3 打理**。
          *

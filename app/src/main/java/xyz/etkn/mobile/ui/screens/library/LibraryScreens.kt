@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -401,27 +403,38 @@ fun FacetScreen(route: FacetRoute) {
 }
 
 /**
- * 2026-12-03（#365）**媒体库筛选面板**（用户参考 ETKN 网页版的「筛选」底部弹窗）。
+ * 2026-12-03（#367）**媒体库筛选面板 —— 同一窗口内分页切换**。
  *
- * ## 与参考图的对应
- * | 参考图项 | 这里的实现 |
- * |---|---|
- * | 播放状态 | 任何 / 已播放 / 未播放 / 继续播放（服务端 `Filters`） |
- * | 收藏 | 勾选框（服务端 `Filters=IsFavorite`） |
- * | 类型 | 服务端 `Genres`，选项来自 `Facets?Kind=Types` |
- * | 标签 | **不展示** —— ETKN 没有 Tags 的 Facets 端点，列不出选项 |
- * | 年份 | 服务端 `Years`，选项由本库条目聚合 |
- * | 工作室 | 参考图叫「工作室」，本库对应的是「电视网」（`Facets?Kind=Networks`），`Companies` 为空 |
+ * ## 这一版修的是什么
+ * 上一版（#365）把「主列表 ↔ 二级选项」做成了：
+ * ```
+ * FilterSheet (独立 Dialog 窗口)
+ *   └─ anchor.open(...)  →  GlassPopup 画在底层主窗口的 ItemMenuHost 上
+ * ```
+ * 两个窗口层级不同 —— 弹出来的选项浮层**被 Dialog 的遮罩和白底整块盖住**，
+ * 用户点「年份/类型/电视网」看着有反应（值没变），实际选项根本点不到。
  *
- * ## 交互
- * - 点任意一行 → 从该行下方浮出选项（`GlassPopup`，与排序菜单同一套）；
- * - 选项点完**立刻生效并关闭面板**（不做「确定/取消」二次确认，与 App 内其它筛选一致）；
- * - 底部「重置」清空所有条件。
+ * 同时只有「播放状态」那一行传了 `anchor.modifier`，其余四行没有锚点，
+ * 就算不被遮住，浮层坐标也是错的。
  *
- * ## 为什么不用 DropdownMenu
- * App 内所有弹出菜单都走 [PopupChoice] + 毛玻璃浮层，用 Material 的 DropdownMenu
- * 会长出安卓风格的方角和阴影，和这个界面（iOS 风）不搭。
+ * ## 现在
+ * 全部在**同一个 Dialog 内部**用 [AnimatedContent] 切换页面：
+ * - 主页面：六行筛选项
+ * - 二级页：当前项的选项列表（`LazyColumn` + 选中打勾）
+ * - 选完自动回主页面，可以连续组合多个条件
+ * - 底部加 `navigationBars` 安全区，不被系统导航条压住
+ *
+ * 不再依赖 `ItemMenuHost`，因此不受跨窗口层级影响。
  */
+private enum class FilterPage(val title: String) {
+    Main("筛选"),
+    Played("播放状态"),
+    Year("年份"),
+    Genre("类型"),
+    Network("电视网"),
+    Company("出品公司"),
+}
+
 @Composable
 private fun FilterSheet(
     query: LibraryQuery,
@@ -438,18 +451,18 @@ private fun FilterSheet(
     onCompany: (String?) -> Unit,
     onReset: () -> Unit,
 ) {
-    val anchor = rememberPopupAnchor()
-    /** 当前打开的二级下拉（哪一行）。 */
-    var openRow by remember { mutableStateOf<String?>(null) }
+    var page by remember { mutableStateOf(FilterPage.Main) }
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(Modifier.fillMaxSize()) {
-            // 半透明遮罩：点空白关闭
+            /** 遮罩：点空白关闭。 */
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f))
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.28f))
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null,
@@ -461,114 +474,195 @@ private fun FilterSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                     .background(Color.White)
+                    /** 底部避让系统导航条（手势条/三键导航都会挡住最后一行）。 */
+                    .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (page != FilterPage.Main) {
+                        Text(
+                            "‹ 返回",
+                            fontSize = 16.sp,
+                            color = Color(0xFF007AFF),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { page = FilterPage.Main }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text(
-                        "筛选",
+                        page.title,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF1C1C1E),
                         modifier = Modifier.weight(1f),
                     )
+                    if (page == FilterPage.Main) {
+                        Text(
+                            "重置",
+                            fontSize = 15.sp,
+                            color = if (hasAny(query)) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = hasAny(query)) { onReset() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Text(
-                        "重置",
+                        "完成",
                         fontSize = 15.sp,
-                        color = if (hasAny(query)) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF007AFF),
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = hasAny(query)) {
-                                onReset()
-                                onDismiss()
-                            }
+                            .clickable { onDismiss() }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
 
-                FilterRow(
-                    label = "播放状态",
-                    value = query.played?.label ?: "任何",
-                    active = query.played != null,
-                    modifier = anchor.modifier,
-                    onClick = {
-                        anchor.open(
-                            PlayedFilter.entries.map { opt ->
-                                PopupChoice(
-                                    opt.label,
-                                    selected = (query.played ?: PlayedFilter.ANY) == opt,
-                                    onClick = {
-                                        onPlayed(opt)
-                                        onDismiss()
-                                    },
-                                )
+                androidx.compose.animation.AnimatedContent(
+                    targetState = page,
+                    label = "filter-page",
+                ) { current ->
+                    when (current) {
+                        FilterPage.Main -> Column {
+                            FilterRow(
+                                label = "播放状态",
+                                value = query.played?.label ?: "任何",
+                                active = query.played != null,
+                                onClick = { page = FilterPage.Played },
+                            )
+                            FilterCheckRow(
+                                label = "收藏",
+                                checked = query.favoritesOnly,
+                                onToggle = { onFavorites(it) },
+                            )
+                            FilterRow(
+                                label = "年份",
+                                value = query.year ?: "任何",
+                                active = query.year != null,
+                                onClick = { page = FilterPage.Year },
+                            )
+                            FilterRow(
+                                label = "类型",
+                                value = query.genre ?: "任何",
+                                active = query.genre != null,
+                                onClick = { page = FilterPage.Genre },
+                            )
+                            FilterRow(
+                                label = "电视网",
+                                value = query.studio ?: "任何",
+                                active = query.studio != null,
+                                onClick = { page = FilterPage.Network },
+                            )
+                            FilterRow(
+                                label = "出品公司",
+                                value = query.company ?: "任何",
+                                active = query.company != null,
+                                showDivider = false,
+                                onClick = { page = FilterPage.Company },
+                            )
+                        }
+
+                        FilterPage.Played -> FilterOptionList(
+                            options = PlayedFilter.entries.map { it.label },
+                            selected = query.played?.label ?: PlayedFilter.ANY.label,
+                            onPick = { label ->
+                                val chosen = PlayedFilter.entries.firstOrNull { it.label == label }
+                                if (chosen != null) onPlayed(chosen)
+                                page = FilterPage.Main
                             },
                         )
-                    },
-                )
-                FilterCheckRow(
-                    label = "收藏",
-                    checked = query.favoritesOnly,
-                    onToggle = { onFavorites(it) },
-                )
-                FilterRow(
-                    label = "年份",
-                    value = query.year ?: "任何",
-                    active = query.year != null,
-                    onClick = {
-                        anchor.open(
-                            listOf(PopupChoice("任何", selected = query.year == null, onClick = { onYear(null); onDismiss() })) +
-                                years.map { y ->
-                                    PopupChoice(y, selected = query.year == y, onClick = { onYear(y); onDismiss() })
-                                },
+
+                        FilterPage.Year -> FilterOptionList(
+                            options = listOf("任何") + years,
+                            selected = query.year ?: "任何",
+                            onPick = {
+                                onYear(if (it == "任何") null else it)
+                                page = FilterPage.Main
+                            },
                         )
-                    },
-                )
-                FilterRow(
-                    label = "类型",
-                    value = query.genre ?: "任何",
-                    active = query.genre != null,
-                    onClick = {
-                        openRow = "genre"
-                        anchor.open(
-                            listOf(PopupChoice("任何", selected = query.genre == null, onClick = { onGenre(null); onDismiss() })) +
-                                genres.map { g ->
-                                    PopupChoice(g, selected = query.genre == g, onClick = { onGenre(g); onDismiss() })
-                                },
+
+                        FilterPage.Genre -> FilterOptionList(
+                            options = listOf("任何") + genres,
+                            selected = query.genre ?: "任何",
+                            onPick = {
+                                onGenre(if (it == "任何") null else it)
+                                page = FilterPage.Main
+                            },
                         )
-                    },
-                )
-                FilterRow(
-                    label = "电视网",
-                    value = query.studio ?: "任何",
-                    active = query.studio != null,
-                    onClick = {
-                        anchor.open(
-                            listOf(PopupChoice("任何", selected = query.studio == null, onClick = { onNetwork(null); onDismiss() })) +
-                                networks.map { n ->
-                                    PopupChoice(n, selected = query.studio == n, onClick = { onNetwork(n); onDismiss() })
-                                },
+
+                        FilterPage.Network -> FilterOptionList(
+                            options = listOf("任何") + networks,
+                            selected = query.studio ?: "任何",
+                            onPick = {
+                                onNetwork(if (it == "任何") null else it)
+                                page = FilterPage.Main
+                            },
                         )
-                    },
-                )
-                FilterRow(
-                    label = "出品公司",
-                    value = query.company ?: "任何",
-                    active = query.company != null,
-                    onClick = {
-                        anchor.open(
-                            listOf(PopupChoice("任何", selected = query.company == null, onClick = { onCompany(null); onDismiss() })) +
-                                companies.map { c ->
-                                    PopupChoice(c, selected = query.company == c, onClick = { onCompany(c); onDismiss() })
-                                },
+
+                        FilterPage.Company -> FilterOptionList(
+                            options = listOf("任何") + companies,
+                            selected = query.company ?: "任何",
+                            onPick = {
+                                onCompany(if (it == "任何") null else it)
+                                page = FilterPage.Main
+                            },
                         )
-                    },
-                )
-                Spacer(Modifier.height(8.dp))
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
             }
+        }
+    }
+}
+
+/**
+ * 二级选项列表。
+ *
+ * 用 `LazyColumn` 而不是 `Column`：年份可能有几十项、出品公司也可能很长，
+ * 超过 320dp 后要能滚动，不然底部选项永远点不到。
+ */
+@Composable
+private fun FilterOptionList(
+    options: List<String>,
+    selected: String,
+    onPick: (String) -> Unit,
+) {
+    androidx.compose.foundation.lazy.LazyColumn(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = 320.dp),
+    ) {
+        items(options.size) { index ->
+            val opt = options[index]
+            val isSelected = opt == selected
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onPick(opt) }
+                    .padding(vertical = 13.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    opt,
+                    fontSize = 16.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) Color(0xFF007AFF) else Color(0xFF1C1C1E),
+                    modifier = Modifier.weight(1f),
+                )
+                if (isSelected) {
+                    Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = Color(0xFF007AFF))
+                }
+            }
+            if (index < options.lastIndex) HorizontalDividerLine()
         }
     }
 }
@@ -584,11 +678,11 @@ private fun FilterRow(
     label: String,
     value: String,
     active: Boolean,
-    modifier: Modifier = Modifier,
+    showDivider: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
@@ -601,14 +695,10 @@ private fun FilterRow(
             fontSize = 16.sp,
             color = if (active) Color(0xFF007AFF) else Color(0xFF8E8E93),
         )
-        Icon(
-            Icons.Rounded.ArrowDownward,
-            null,
-            Modifier.size(14.dp),
-            tint = Color(0xFFC7C7CC),
-        )
+        Spacer(Modifier.width(4.dp))
+        Text("›", fontSize = 18.sp, color = Color(0xFFC7C7CC))
     }
-    HorizontalDividerLine()
+    if (showDivider) HorizontalDividerLine()
 }
 
 /** 一行勾选框（收藏）。 */
@@ -627,11 +717,7 @@ private fun FilterCheckRow(label: String, checked: Boolean, onToggle: (Boolean) 
             Modifier
                 .size(22.dp)
                 .clip(RoundedCornerShape(5.dp))
-                .background(if (checked) Color(0xFF007AFF) else Color.Transparent)
-                .then(
-                    if (checked) Modifier
-                    else Modifier.background(Color(0xFFE5E5EA))
-                ),
+                .background(if (checked) Color(0xFF007AFF) else Color(0xFFE5E5EA)),
             contentAlignment = Alignment.Center,
         ) {
             if (checked) {
@@ -642,7 +728,7 @@ private fun FilterCheckRow(label: String, checked: Boolean, onToggle: (Boolean) 
     HorizontalDividerLine()
 }
 
-/** 1px 分隔线（用 #E5E5EA 的 66% 亮度的极细线，避免纯黑）。 */
+/** 0.5dp 分隔线。 */
 @Composable
 private fun HorizontalDividerLine() {
     Box(

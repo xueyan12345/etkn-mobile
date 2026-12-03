@@ -233,29 +233,48 @@ class LibraryViewModel(private val graph: AppGraph, private val libraryId: Strin
     private val _facetCompanies = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
     val facetCompanies: kotlinx.coroutines.flow.StateFlow<List<String>> = _facetCompanies.asStateFlow()
 
-    /** 一次加载三个下拉的选项；失败静默（下拉里就是空的，不影响主列表）。 */
-    suspend fun loadFilterOptions() {
-        runCatching {
-            _facetGenres.value = api.facets(libraryId, "Types")
-                .filter { it.kind == "Genres" }
-                .map { it.name }
+    /**
+     * 一次加载四个下拉的选项；失败静默（下拉里就是空的，不影响主列表）。
+     *
+     * 2026-12-03（#367）**改成并发**。
+     *
+     * 原来四个 `runCatching` 是串行的 —— 用户点开「筛选」后要等
+     * 类型 → 电视网 → 出品公司 → 年份 四个请求**依次**回来（每个 200~800ms，
+     * 年份那个还要拉 200 条），面板打开后两秒内下拉都是空的，
+     * 点进去只看到「任何」一项。
+     *
+     * 四个请求互不依赖，`coroutineScope + launch` 并发，总耗时 = 最慢那个。
+     */
+    suspend fun loadFilterOptions() = kotlinx.coroutines.coroutineScope {
+        launch {
+            runCatching {
+                _facetGenres.value = api.facets(libraryId, "Types")
+                    .filter { it.kind == "Genres" }
+                    .map { it.name }
+            }
         }
-        runCatching {
-            _facetNetworks.value = api.facets(libraryId, "Networks").map { it.name }
+        launch {
+            runCatching {
+                _facetNetworks.value = api.facets(libraryId, "Networks").map { it.name }
+            }
         }
-        runCatching {
-            _facetCompanies.value = api.facets(libraryId, "Companies").map { it.name }
+        launch {
+            runCatching {
+                _facetCompanies.value = api.facets(libraryId, "Companies").map { it.name }
+            }
         }
-        runCatching {
-            val page = api.libraryItems(
-                LibraryQuery(parentId = libraryId, includeTypes = null),
-                start = 0,
-                limit = 200,
-            )
-            _facetYears.value = page.items
-                .mapNotNull { it.productionYear?.toString() }
-                .distinct()
-                .sortedDescending()
+        launch {
+            runCatching {
+                val page = api.libraryItems(
+                    LibraryQuery(parentId = libraryId, includeTypes = null),
+                    start = 0,
+                    limit = 200,
+                )
+                _facetYears.value = page.items
+                    .mapNotNull { it.productionYear?.toString() }
+                    .distinct()
+                    .sortedDescending()
+            }
         }
     }
 
