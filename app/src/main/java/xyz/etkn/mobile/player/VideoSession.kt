@@ -240,9 +240,13 @@ class VideoSession(
      * 不走 `preloadAhead` 那条「额外 400MB 下载器」，避免两条流抢带宽。
      *
      * 依据：日志里最慢一次起播 3.4 秒，加上点开、看片头，
-     * 30 秒足够覆盖「刚点开」这段敏感期；之后用户已在正常观看，感受不到竞争。
+     * 15 秒足够覆盖「刚点开」这段敏感期（实测起播 512~590ms，留了 25 倍余量）；
+     * 之后用户已在正常观看，感受不到竞争。
+     *
+     * 用户口径（2026-12-03）：从 30 秒改成 15 秒 —— 缓存铺得早一点，
+     * 又不至于插在起播最需要带宽的那几秒。
      */
-    private val PRELOAD_DELAY_MS = 30_000L
+    private val PRELOAD_DELAY_MS = 15_000L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     /** Tracks of the current source as last reported (the player clears them on an error). */
     private var lastTracks: Tracks = Tracks.EMPTY
