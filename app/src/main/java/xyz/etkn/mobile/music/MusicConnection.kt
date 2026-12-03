@@ -506,23 +506,11 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         val artwork = memory.primaryTag?.takeIf { it.isNotBlank() }?.let { tag ->
             runCatching { urls?.image(memory.itemId, "Primary", 512, tag) }.getOrNull()
         }
-        /**
-         * 2026-12-03（#345）**artworkUri 优先给本地 file://**。
-         *
-         * 系统（状态栏/控制中心/锁屏）拿到远程 URI 会自己去下载，
-         * 而歌词每换一行都会重发 metadata → 系统重下一遍（实测一次启动 87 次请求）。
-         * 本地有副本就给 file://，命中后系统不再发网络请求。
-         * 没副本时仍给远程 URI（并后台预取，下次就是本地了）。
-         */
-        val localArt = SessionArtwork.local(context.applicationContext, memory.itemId)
-        if (localArt == null) {
-            SessionArtwork.prefetch(context.applicationContext, memory.itemId, artwork, graph.http.images)
-        }
         val metadata = MediaMetadata.Builder()
             .setTitle(memory.name)
             .setArtist(memory.artist.ifEmpty { null })
             .setAlbumTitle(memory.album.ifEmpty { null })
-            .setArtworkUri(localArt ?: artwork?.let(Uri::parse))
+            .setArtworkUri(artwork?.let(Uri::parse))
             /**
              * 用户口径（#1）**duration 必须有值**。
              * 系统控制中心/车机卡片就是靠这个显示总时长（如 00:00 / 04:00），
@@ -3298,11 +3286,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     .setTitle(item.name)
                     .setArtist(item.artistLine.ifEmpty { null })
                     .setAlbumTitle(item.album)
-                    /** 同 resumeMediaItem：本地有封面就用 file://，系统不再重复下载。 */
-                    .setArtworkUri(
-                        SessionArtwork.local(context.applicationContext, item.id)
-                            ?: urls?.music(item, 512)?.let(Uri::parse),
-                    )
+                    .setArtworkUri(urls?.music(item, 512)?.let(Uri::parse))
                     .setDurationMs(item.runtimeMs.takeIf { it > 0 })
                     .setIsPlayable(true)
                     .setIsBrowsable(false)
@@ -3314,20 +3298,11 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     }
 
     private fun toMediaItem(item: Item, urls: ImageUrls?): MediaItem {
-        /**
-         * 同 resumeMediaItem：本地有封面就给 file://。
-         * 顺带在这里触发一次预取 —— 真正播放时用到的就是这条路径。
-         */
-        val remoteArt = urls?.music(item, 512)
-        val localArt = SessionArtwork.local(context.applicationContext, item.id)
-        if (localArt == null && remoteArt != null) {
-            SessionArtwork.prefetch(context.applicationContext, item.id, remoteArt, graph.http.images)
-        }
         val metadata = MediaMetadata.Builder()
             .setTitle(item.name)
             .setArtist(item.artistLine.ifEmpty { null })
             .setAlbumTitle(item.album)
-            .setArtworkUri(localArt ?: remoteArt?.let(Uri::parse))
+            .setArtworkUri(urls?.music(item, 512)?.let(Uri::parse))
             .setDurationMs(item.runtimeMs.takeIf { it > 0 })
             .setIsPlayable(true)
             .setIsBrowsable(false)
