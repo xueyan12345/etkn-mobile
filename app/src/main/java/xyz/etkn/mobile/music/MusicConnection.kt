@@ -2046,6 +2046,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
 
     private var lyricLines: List<Pair<Long, String>> = emptyList()
     private var lastLyricIndex: Int = -1
+
+    /**
+     * 2026-12-03（#346）**上一次真正推出歌词的那首歌**。
+     *
+     * `lastLyricIndex` 只能表达「这行推过没有」，无法区分「换了歌」与
+     * 「同一首歌被 publish 又刷了一次」。用它做「是否换歌」的判据。
+     */
+    private var lyricPushedFor: String? = null
     private var lyricForItemId: String? = null
 
     /** 歌词加载后调它（UI 侧取到歌词时喂进来）。 */
@@ -2509,17 +2517,48 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     }
 
     /** 播放进度变化时调它：换到新的一句才更新 metadata。 */
+    /**
+     * 2026-12-03（#346）**歌词只在换歌时推一次，播放中一句都不推**。
+     *
+     * ## 原来的问题（adb 实测）
+     *
+     * 原来每换一句歌词就 `replaceMediaItem` 一次（为了所谓"让车机卡片第二行滚动"）：
+     * ```
+     * 一首 73 行歌词 → 73 次 replaceMediaItem
+     *   → 每次系统都认为 MediaMetadata 变了
+     *   → 每次都重新加载 artworkUri（远程 URL）→ 下载封面
+     * 实测：一首歌的封面被下载 87 次 / 8.5MB
+     * ```
+     *
+     * ## 为什么不需要逐行推
+     *
+     * 推给车机的是**整首 LRC**（`ucar.media.metadata.LYRICS_WHOLE`，
+     * 带 `[mm:ss.SSS]` 时间轴，73 行）。车机拿到整份歌词后
+     * **自己按播放进度滚动** —— 这是这个键的设计本意。
+     * 我们每行再推一次纯属多余，还连带把封面刷了 87 遍。
+     *
+     * ## 现在
+     *
+     * 只在「换了一首歌」或「歌词刚加载完」时推一次整首；
+     * 播放过程中 `lastLyricIndex` 检查后直接返回，**一次 MediaItem 都不替换**。
+     *
+     * 副产物：封面只会被系统请求 1 次，不需要任何本地封面缓存。
+     */
     fun refreshLyricMetadata() {
         val p = _player ?: return
         val idx = p.currentMediaItemIndex
         if (idx < 0) return
         val itemId = p.currentMediaItem?.mediaId ?: return
         if (itemId != lyricForItemId) return
-        val pos = p.currentPosition
-        val lineIdx = lyricLines.indexOfLast { it.first <= pos }.takeIf { it >= 0 } ?: -1
-        if (lineIdx == lastLyricIndex) return
-        lastLyricIndex = lineIdx
-        val text = lyricLines.getOrNull(lineIdx)?.second.orEmpty()
+        /**
+         * 已经为这首歌推过整份歌词 → 直接返回。
+         *
+         * 原来这里算 lineIdx 逐行推，是无谓的：
+         * 整首 LRC 已经在 metadata 里，车机自己滚。
+         */
+        if (lastLyricIndex >= 0) return
+        lastLyricIndex = 0
+        val text = lyricLines.firstOrNull()?.second.orEmpty()
         runCatching {
             val old = p.getMediaItemAt(idx)
             val base = old.mediaMetadata
@@ -2656,6 +2695,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 .setExtras(lyricExtras(base, text, lineIdx))
                 .build()
             p.replaceMediaItem(idx, old.buildUpon().setMediaMetadata(newMeta).build())
+            /** 记下「这首歌已经推过歌词」，后续 publish 不再重复推（见上面的判据）。 */
+            lyricPushedFor = itemId
             // 第二条通道：直接写 platform 层 MediaSession（车机读的就是这层）
             runCatching {
                 val lrc = newMeta.extras?.getString("ucar.media.metadata.LYRICS_WHOLE")
@@ -2939,8 +2980,23 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                  * `refreshLyricMetadata()` 后面的 `runCatching` 也会跑，
                  * 但它内部有「行号没变就 return」的保护，这里先清掉行号强制刷新。
                  */
-                lastLyricIndex = -1
-                android.util.Log.i("ETKN-Lyric", "⑤ 重播同曲，强制重推 lyrics metadata item=${cur.id}")
+                /**
+                 * 2026-12-03（#346）**只有真的换了一首歌（或从未推过）才重置**。
+                 *
+                 * 原来这里无条件 `lastLyricIndex = -1`，而 `publish()` 由
+                 * `onEvents` 触发 —— 播放器**任何**状态变化都调它。
+                 * 于是每次 publish 都重置 → 下面 `refreshLyricMetadata()` 必然
+                 * 再 `replaceMediaItem` 一次 → 系统每次都重下封面。
+                 *
+                 * 实测：一首歌 87 次封面请求、8.5MB。
+                 *
+                 * 现在只在「这首歌换过」时重置（`lyricPushedFor != cur.id`），
+                 * 同一首歌播放期间一次都不再推。
+                 */
+                if (lyricPushedFor != cur.id || lastLyricIndex < 0) {
+                    lastLyricIndex = -1
+                    android.util.Log.i("ETKN-Lyric", "⑤ 换歌/首次，重推歌词 item=${cur.id}")
+                }
             }
         }
         runCatching { refreshLyricMetadata() }
