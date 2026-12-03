@@ -156,39 +156,23 @@ fun MeScreen() {
          * 整块删除；上面那个 statusBars 留白保留，搜索框直接顶上。
          */
         /**
-         * **加页面大标题**（2026-11-30）。
+         * 2026-12-03（#366）**再删一次页面大标题「我的」**。
          *
-         * 用户原话：
-         * ```
-         * 「人家做的好的地方都给我改吧，反正无非就是我的界面显示效果」
-         * 「就是总感觉人家这个看起来好看，我也说不上来」
-         * ```
+         * 用户原话：「我的界面最上面的那个大的我的俩字删掉，空出来的地方下面的所有内容往上移」
          *
-         * 参考 App 的「设置 / 我的」页顶部有一行**大号粗体标题**，
-         * 紧跟在状态栏下面，给整页一个视觉锚点。
-         * 我们这里原来没有 —— 搜索框直接顶在最上面，页面显得"没有头"。
+         * 这个 34sp 大标题是 2026-11-30 按「参考 App」加回来的（#285 曾经删过一次），
+         * 现在用户再次明确不要 —— 底栏已经高亮「我的」，标题是多余的一层。
          *
-         * iOS 大标题规范：34sp / Bold / 左对齐 / 左右 20dp 边距。
+         * 整块 item 删除，紧跟的搜索框直接顶到状态栏下方（保留上面 12dp 的状态栏留白），
+         * 后续所有分组一并上移，不需要再调整别的间距。
          */
         item {
-            Text(
-                "我的",
-                Modifier.padding(
-                    start = Etkn.space.screen,
-                    end = Etkn.space.screen,
-                    top = 8.dp,
-                    bottom = 4.dp,
-                ),
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
-                // 用主题的 onSurface，深色主题下自动变白（写死 IOSText 黑会看不见）
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        item {
             SearchEntry(
-                // #297：下方 12 → 8dp，配合首组 first=true，收藏标题上方更匀称
-                Modifier.padding(start = Etkn.space.screen, end = Etkn.space.screen, top = 12.dp, bottom = 8.dp),
+                /**
+                 * #297：下方 12 → 8dp，配合首组 first=true，收藏标题上方更匀称。
+                 * 2026-12-03（#366）：大标题删掉后 top 从 12 → 6dp，避免顶部太空。
+                 */
+                Modifier.padding(start = Etkn.space.screen, end = Etkn.space.screen, top = 6.dp, bottom = 8.dp),
                 onClick = { showSearch = true },
             )
         }
