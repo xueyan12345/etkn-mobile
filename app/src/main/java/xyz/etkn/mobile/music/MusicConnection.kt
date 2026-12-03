@@ -2692,7 +2692,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 // 拆箭头音乐后确认：歌词应该走 android.media.metadata.LYRICS 标准键，
                 // artist 保持原样，CarLife 自己解析 LRC 时间轴。
                 .setArtist(base.artist)
-                .setExtras(lyricExtras(base, text, lineIdx))
+                /** lineIdx 恒为 0：整首 LRC 一次推完，不需要「当前第几句」。 */
+                .setExtras(lyricExtras(base, text, 0))
                 .build()
             p.replaceMediaItem(idx, old.buildUpon().setMediaMetadata(newMeta).build())
             /** 记下「这首歌已经推过歌词」，后续 publish 不再重复推（见上面的判据）。 */
@@ -2723,7 +2724,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 val afterExtras = after?.mediaMetadata?.extras
                 android.util.Log.i(
                     "ETKN-CarLyric",
-                    "推送校验 line=$lineIdx text=${text.take(16)} " +
+                    "推送校验（整首一次） text=${text.take(16)} " +
                         "beforeKeys=${newMeta.extras?.keySet()?.size ?: 0} " +
                         "afterLRC=${afterExtras?.getString("ucar.media.metadata.LYRICS_WHOLE")?.length ?: -1} " +
                         "afterLyric=${afterExtras?.getString("music.media.extras.LYRIC")?.length ?: -1} " +
