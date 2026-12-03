@@ -198,6 +198,7 @@ fun LibraryScreen(route: LibraryRoute) {
     val genres by vm.facetGenres.collectAsStateWithLifecycle()
     val networks by vm.facetNetworks.collectAsStateWithLifecycle()
     val years by vm.facetYears.collectAsStateWithLifecycle()
+    val companies by vm.facetCompanies.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val nav = LocalNav.current
     val facets = view.facet != null
@@ -303,6 +304,7 @@ fun LibraryScreen(route: LibraryRoute) {
                                     genres = genres,
                                     networks = networks,
                                     years = years,
+                                    companies = companies,
                                     onDismiss = { filterOpen = false },
                                     onPlayed = vm::setPlayed,
                                     onFavorites = vm::setFavoritesOnly,
@@ -315,6 +317,7 @@ fun LibraryScreen(route: LibraryRoute) {
                                         vm.setGenre(null)
                                         vm.setNetwork(null)
                                         vm.setYear(null)
+                                        vm.setCompany(null)
                                     },
                                 )
                             }
@@ -424,12 +427,14 @@ private fun FilterSheet(
     genres: List<String>,
     networks: List<String>,
     years: List<String>,
+    companies: List<String>,
     onDismiss: () -> Unit,
     onPlayed: (PlayedFilter) -> Unit,
     onFavorites: (Boolean) -> Unit,
     onGenre: (String?) -> Unit,
     onNetwork: (String?) -> Unit,
     onYear: (String?) -> Unit,
+    onCompany: (String?) -> Unit,
     onReset: () -> Unit,
 ) {
     val anchor = rememberPopupAnchor()
@@ -509,6 +514,19 @@ private fun FilterSheet(
                     onToggle = { onFavorites(it) },
                 )
                 FilterRow(
+                    label = "年份",
+                    value = query.year ?: "任何",
+                    active = query.year != null,
+                    onClick = {
+                        anchor.open(
+                            listOf(PopupChoice("任何", selected = query.year == null, onClick = { onYear(null); onDismiss() })) +
+                                years.map { y ->
+                                    PopupChoice(y, selected = query.year == y, onClick = { onYear(y); onDismiss() })
+                                },
+                        )
+                    },
+                )
+                FilterRow(
                     label = "类型",
                     value = query.genre ?: "任何",
                     active = query.genre != null,
@@ -518,19 +536,6 @@ private fun FilterSheet(
                             listOf(PopupChoice("任何", selected = query.genre == null, onClick = { onGenre(null); onDismiss() })) +
                                 genres.map { g ->
                                     PopupChoice(g, selected = query.genre == g, onClick = { onGenre(g); onDismiss() })
-                                },
-                        )
-                    },
-                )
-                FilterRow(
-                    label = "年份",
-                    value = query.year ?: "任何",
-                    active = query.year != null,
-                    onClick = {
-                        anchor.open(
-                            listOf(PopupChoice("任何", selected = query.year == null, onClick = { onYear(null); onDismiss() })) +
-                                years.map { y ->
-                                    PopupChoice(y, selected = query.year == y, onClick = { onYear(y); onDismiss() })
                                 },
                         )
                     },
@@ -548,6 +553,19 @@ private fun FilterSheet(
                         )
                     },
                 )
+                FilterRow(
+                    label = "出品公司",
+                    value = query.company ?: "任何",
+                    active = query.company != null,
+                    onClick = {
+                        anchor.open(
+                            listOf(PopupChoice("任何", selected = query.company == null, onClick = { onCompany(null); onDismiss() })) +
+                                companies.map { c ->
+                                    PopupChoice(c, selected = query.company == c, onClick = { onCompany(c); onDismiss() })
+                                },
+                        )
+                    },
+                )
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -556,7 +574,8 @@ private fun FilterSheet(
 
 /** 面板里「有筛选生效」判定（决定「重置」是否可点）。 */
 private fun hasAny(q: LibraryQuery): Boolean =
-    q.played != null || q.favoritesOnly || q.genre != null || q.year != null || q.studio != null
+    q.played != null || q.favoritesOnly || q.genre != null ||
+        q.year != null || q.studio != null || q.company != null
 
 /** 一行「标题 —— 当前值 ›」。 */
 @Composable

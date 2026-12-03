@@ -92,8 +92,10 @@ data class LibraryQuery(
     val tag: String? = null,
     /** 2026-12-03（#365）年份筛选（如 "2026"）。 */
     val year: String? = null,
-    /** 2026-12-03（#365）出品公司 / 工作室筛选。 */
+    /** 2026-12-03（#365）电视网筛选（`Networks`）。 */
     val studio: String? = null,
+    /** 2026-12-03（#366）出品公司筛选（`Companies`，与电视网是两个不同维度）。 */
+    val company: String? = null,
 )
 
 /**
@@ -232,7 +234,18 @@ class EtknApi(
             "Genres" to q.genre,
             "Tags" to q.tag,
             "Years" to q.year,
-            "Studios" to q.studio,
+            /**
+             * 2026-12-03（#366）**电视网与出品公司是两个参数**。
+             *
+             * ETKN/Emby 里：
+             * - `Studios` 是通用「制片方」字段（但这版接口返回 422，未实现）
+             * - `Networks` 是电视网（CCTV-1、优酷、网飞…）
+             * - `Companies` 是出品公司（华谊兄弟、DC…）
+             *
+             * 两个都按值匹配，互不冲突。
+             */
+            "Networks" to q.studio,
+            "Companies" to q.company,
         )
         val result = get(path)
         val items = result.items()

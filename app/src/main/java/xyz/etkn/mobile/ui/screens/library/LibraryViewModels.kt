@@ -222,6 +222,17 @@ class LibraryViewModel(private val graph: AppGraph, private val libraryId: Strin
     private val _facetYears = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
     val facetYears: kotlinx.coroutines.flow.StateFlow<List<String>> = _facetYears.asStateFlow()
 
+    /**
+     * 2026-12-03（#366）**出品公司**（用户要求补的第四项）。
+     *
+     * 服务端 `Facets?Kind=Companies`：电影库（华语/外语/动画）有 10~12 条，
+     * 但「国产剧集」这个库实测返回 **0 条** —— 不是代码问题，是这个库的条目
+     * 没有写 `Studios` 字段。所以剧集页打开出品公司下拉只会看到「任何」一项，
+     * 属于**数据缺失**而不是按钮坏了。
+     */
+    private val _facetCompanies = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
+    val facetCompanies: kotlinx.coroutines.flow.StateFlow<List<String>> = _facetCompanies.asStateFlow()
+
     /** 一次加载三个下拉的选项；失败静默（下拉里就是空的，不影响主列表）。 */
     suspend fun loadFilterOptions() {
         runCatching {
@@ -231,6 +242,9 @@ class LibraryViewModel(private val graph: AppGraph, private val libraryId: Strin
         }
         runCatching {
             _facetNetworks.value = api.facets(libraryId, "Networks").map { it.name }
+        }
+        runCatching {
+            _facetCompanies.value = api.facets(libraryId, "Companies").map { it.name }
         }
         runCatching {
             val page = api.libraryItems(
@@ -267,6 +281,12 @@ class LibraryViewModel(private val graph: AppGraph, private val libraryId: Strin
         reset()
     }
 
+    /** 2026-12-03（#366）出品公司。 */
+    fun setCompany(company: String?) {
+        _query.update { it.copy(company = company) }
+        reset()
+    }
+
     fun setFavoritesOnly(on: Boolean) {
         if (_query.value.favoritesOnly == on) return
         _query.update { it.copy(favoritesOnly = on) }
@@ -277,7 +297,8 @@ class LibraryViewModel(private val graph: AppGraph, private val libraryId: Strin
     val hasActiveFilter: Boolean
         get() = _query.value.run {
             played != null || favoritesOnly || !genre.isNullOrBlank() ||
-                !tag.isNullOrBlank() || !year.isNullOrBlank() || !studio.isNullOrBlank()
+                !tag.isNullOrBlank() || !year.isNullOrBlank() ||
+                !studio.isNullOrBlank() || !company.isNullOrBlank()
         }
 
     /** Generates or fetches one category card's cover, then re-reads the cards. */
