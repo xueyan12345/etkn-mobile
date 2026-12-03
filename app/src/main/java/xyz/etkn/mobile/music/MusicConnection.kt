@@ -787,8 +787,34 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * 现在早退时也要保证：items map 填好、publish() 一次、
          * 让 state.queue 有内容、sourceId 有值。
          */
-        if (p.mediaItemCount > 0 && p.playbackState != Player.STATE_IDLE) {
-            android.util.Log.i("ETKN-Music", "restore: 已有内容且状态=${p.playbackState}，只补队列状态")
+        /**
+         * 2026-12-03（#369）**`STATE_IDLE` 下也要能拦重复恢复**。
+         *
+         * ## 修的问题（冷启动「跳一下」的最后一块）
+         * 冷启动恢复队列时**故意不调用 `prepare()`**（见下面注释：占位 scheme
+         * prepare 必然失败落到 IDLE），所以装完 601 首之后播放器仍然是 `STATE_IDLE`。
+         *
+         * 于是这个条件 `playbackState != STATE_IDLE` 失效：
+         * ```
+         *  t=0ms    账号切换触发第 1 次 restore → setMediaItems(601 首) → 仍是 IDLE
+         *  t=4ms    登录态就绪触发第 2 次 restore → 条件不成立 → 又 setMediaItems(601 首)
+         * ```
+         * 两次重建 + 主线程排队，实测卡住 1.25 秒，系统卡片上就是那一下跳。
+         *
+         * ## 现在
+         * 除了「不是 IDLE」，再加一条判断：**队列条数对得上、当前曲目也对得上**，
+         * 就认为「已经装好了」，只补 state/queue 即可。
+         * 条数和 id 都对得上还能是巧合的概率基本为零，不会误判掉真正需要重装的场景
+         * （换账号时 memory.itemId 会变，id 就对不上了）。
+         */
+        val expectedCount = memory.queueIds.size.coerceAtLeast(1)
+        val alreadyLoaded = p.mediaItemCount == expectedCount &&
+            p.currentMediaItem?.mediaId == memory.itemId
+        if (p.mediaItemCount > 0 && (p.playbackState != Player.STATE_IDLE || alreadyLoaded)) {
+            android.util.Log.i(
+                "ETKN-Music",
+                "restore: 已有内容(state=${p.playbackState}, sameQueue=$alreadyLoaded)，只补队列状态",
+            )
             /** 把队列重新映射回 items（publish 依赖它）。 */
             memory.queueIds.forEachIndexed { i, id ->
                 if (items[id] == null) {
@@ -809,6 +835,21 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             /** sourceId 也要补回，否则迷你条歌词取不到（#14）。 */
             if (_state.value.sourceId == null && memory.sourceId != null) {
                 _state.value = _state.value.copy(sourceId = memory.sourceId)
+            }
+            /**
+             * 2026-12-03（#369）**状态已经完全一致就不要再 publish()**。
+             *
+             * `publish()` 会重算一遍 `MusicState` 并推给 UI/系统卡片。
+             * 队列条数和 sourceId 都已经对上时再推一次，卡片元数据会闪一帧
+             * （Media3 重新 bind → SystemUI 重绘），这正是「跳一下」的观感来源之一。
+             *
+             * 只有状态确实缺东西（队列为空 / 没有 sourceId）才需要补推。
+             */
+            val queueAlreadyOk = _state.value.queue.size == p.mediaItemCount
+            val sourceAlreadyOk = _state.value.sourceId != null || memory.sourceId == null
+            if (queueAlreadyOk && sourceAlreadyOk) {
+                android.util.Log.i("ETKN-Music", "restore: 队列与 sourceId 均已就绪，跳过重复 publish")
+                return
             }
             publish()
             return

@@ -284,6 +284,18 @@ class VideoSession(
     private var previewKey = ""
     /** 当前集的实际播放地址（含 token，仅用于缓存下载）。 */
     private var currentUrl: String? = null
+
+    /**
+     * 2026-12-03（#369）**直链过期自动刷新的次数保护**（每集最多 2 次）。
+     *
+     * 115 网盘的 `.strm` 直链是带时效的，播到一半过期会返回 **403/410**。
+     * 以前这种行为会走「换内核」分支（Exo → mpv），但换内核拿的还是同一条
+     * 过期 URL，照样失败，用户看到的就是播到一半突然报错。
+     *
+     * 现在先尝试重新拉 `playbackInfo` 拿新直链，从断点续播。
+     * 每集限 2 次，防止服务端一直返回坏链时无限重试。
+     */
+    private var urlRefreshAttempts = 0
     /** 当前集资源总字节数（-1 = 未知）。 */
     private var currentLength: Long = -1L
     /**
@@ -695,6 +707,47 @@ class VideoSession(
             )
             Log.e(TAG, "playback error on ${engine?.label} ${error.errorCodeName}", error)
             if (engine == Engine.Exo && recoverAudio(error)) return
+            /**
+             * 2026-12-03（#369）**直链过期（403/410）→ 重新拉直链续播，不换内核**。
+             *
+             * `.strm` 播放的是 115 网盘的时效直链，长时间暂停 / 后台放很久之后
+             * 再播就会过期。此时 Exo 报 `ERROR_CODE_IO_BAD_HTTP_STATUS`，
+             * `cause` 是 `InvalidResponseCodeException(403/410)`。
+             *
+             * 换内核解决不了（mpv 拿同一串 URL 一样 403），唯一正解是
+             * 重新向服务端要一次 `playbackInfo`，用新直链从当前进度接着播。
+             */
+            val httpCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+                ?.responseCode
+            val isExpiredUrl = !offline && current != null &&
+                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+                (httpCode == 403 || httpCode == 410)
+            if (isExpiredUrl && urlRefreshAttempts < 2) {
+                val activeItem = item
+                if (activeItem != null) {
+                    urlRefreshAttempts++
+                    Log.w(
+                        TAG,
+                        "直链过期(http=$httpCode)，重新拉 playbackInfo 续播 " +
+                            "attempt=$urlRefreshAttempts at ${position / 1000}s",
+                    )
+                    scope.launch {
+                        val fresh = runCatching { api.playbackInfo(activeItem.id) }.getOrNull()
+                        /** 优先选**同一个音视频流**（同 id），这样画质/音轨不跳。 */
+                        val matched = fresh?.sources?.firstOrNull { it.id == current.id }
+                            ?: fresh?.sources?.firstOrNull()
+                        if (fresh != null && matched != null && !released && item?.id == activeItem.id) {
+                            playSession = fresh.playSessionId
+                            _ui.update { it.copy(sources = fresh.sources) }
+                            playSource(matched, position)
+                        } else if (!released && source === current) {
+                            /** 两次都拿不到新链 → 老老实实报错，不再无限重试。 */
+                            _ui.update { it.copy(loading = false, error = describe(error)) }
+                        }
+                    }
+                    return
+                }
+            }
             // One core gave up: the other plays the same source from the same place.
             val failed = engine
             /**
@@ -1117,6 +1170,8 @@ class VideoSession(
      */
     private suspend fun load(itemId: String, startMs: Long, sourceId: String?, known: Item? = null) = coroutineScope {
         stopReporting()
+        /** 2026-12-03（#369）换集/换源就重置直链刷新计数（每集独立配额）。 */
+        urlRefreshAttempts = 0
         loadStartedAt = SystemClock.elapsedRealtime()
         _ui.update { it.copy(loading = true, error = null, next = null, segments = emptyList()) }
         val handoff = PlaybackPrefetch.take(itemId)

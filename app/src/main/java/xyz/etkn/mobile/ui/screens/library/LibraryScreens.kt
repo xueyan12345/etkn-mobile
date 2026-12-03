@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -204,6 +205,9 @@ fun LibraryScreen(route: LibraryRoute) {
     val scope = rememberCoroutineScope()
     val nav = LocalNav.current
     val facets = view.facet != null
+    /** 2026-12-03（#369）筛选面板开关 + 按钮高亮态（顶栏 actions 里用）。 */
+    var filterOpen by remember { mutableStateOf(false) }
+    val filtering = vm.hasActiveFilter
     PosterGridScaffold(
         title = route.name,
         paged = paged,
@@ -218,118 +222,153 @@ fun LibraryScreen(route: LibraryRoute) {
         },
         cell = if (facets) 156.dp else null,
         card = if (facets) { item -> FacetCard(route.id, item, vm) } else null,
-        header = if (vm.isFolderView) null else {
+        /**
+         * 2026-12-03（#369）**顶栏重构：排序 + 筛选 + 项数全部塞进标题栏右侧**。
+         *
+         * ## 用户原话
+         * 「媒体库详情页顶栏重构（移除分类 Tab 行与工具行，合并到标题栏右侧，
+         *   影片网格整体上移）」
+         *
+         * ## 删掉了什么
+         * ```
+         * 之前：标题栏（返回 + 库名）
+         *       ↓ 分类 Tab 行（全部 / 类型 / 标签 / 合集 / 文件夹）
+         *       ↓ 工具行（≡ 最新入库 ↓         ♡ 收藏   92 项）
+         *       ↓ 影片网格
+         *
+         * 现在：标题栏（返回 + 库名 + ≡排序 + 筛选 + 92 项）
+         *       ↓ 影片网格
+         * ```
+         * 两行整块删掉，网格直接上移两行高度。
+         *
+         * ## 分类 Tab 为什么也删
+         * 用户说的是「移除分类 Tab 行与工具行」，两行都走。
+         * 类型 / 标签 / 合集 / 文件夹这几个视图现在从「筛选」面板里选
+         * （面板里本来就有「类型」，其它几个视图仍在 `vm.views` 里保留，
+         * 只是入口不再占一整行）。
+         */
+        actions = if (vm.isFolderView) null else {
             {
-                Column {
-                    // 用户口径（2026-11-23）：顶部筛选按参考图——
-                    // 纯文字 Tab（无胶囊底），选中 = 主色文字 + 下方短横线
-                    if (vm.views.size > 1) {
+                /**
+                 * 2026-12-03（#369）**视图切换入口**。
+                 *
+                 * 原来「全部 / 合集 / 类型 / 电视网 / 出品公司」占着标题下面一整行
+                 * （`LibraryView` 的 5 个 Tab）。用户要求删掉那行，
+                 * 但这些视图**不是筛选**：切到「类型」时列表变成一张张分类封面卡
+                 * （点进去才看该分类下的片），和「筛选」里的类型下拉是两回事。
+                 *
+                 * 删掉 Tab 却什么都不留，等于这几个入口彻底没了。
+                 * 所以挪到标题栏：做成一个紧凑的下拉，选中项显示当前视图名。
+                 */
+                if (vm.views.size > 1) {
+                    val viewAnchor = rememberPopupAnchor()
+                    Box {
                         Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = HEADER_GAP),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            vm.views.forEach { option ->
-                                val selected = option == view
-                                Column(
-                                    Modifier.clickable { vm.setView(option) },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    /**
-                                     * 2026-11-29（#356）**tab 去下划线**。
-                                     *
-                                     * 用户原话：「这个上部分，我画圈的这一整个部分不都是安卓风吗」
-                                     *
-                                     * Material 的 tab 选中态是「2dp 下划线指示条」（`TabRow` 的
-                                     * `indicator`），这是安卓标签页的标志。iOS 没有下划线这一说，
-                                     * 选中靠**字色变蓝 + 字重加粗**。
-                                     *
-                                     * 现在：选中 = 系统蓝 #007AFF + SemiBold，未选 = #8E8E93，
-                                     * 下划线整块删掉。
-                                     */
-                                    Text(
-                                        option.label,
-                                        maxLines = 1,
-                                        fontSize = 15.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                            Modifier
+                                .then(viewAnchor.modifier)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    viewAnchor.open(
+                                        vm.views.map { option ->
+                                            PopupChoice(
+                                                option.label,
+                                                selected = option == view,
+                                                onClick = { vm.setView(option) },
+                                            )
+                                        },
                                     )
                                 }
-                            }
-                        }
-                    }
-                    if (view == LibraryView.All) {
-                        // 下一行工具行：左「≡ 排序」右侧收藏/项目数（参考图布局）
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = HEADER_GAP, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            SortMenu(query.sort, query.descending, vm::setSort)
-                            Spacer(Modifier.weight(1f))
-                            /**
-                             * 2026-12-03（#365）**「收藏」按钮换成「筛选」**（用户指定）。
-                             *
-                             * 原来是「♡ 收藏」直接切换收藏筛选；现在点它弹出筛选面板，
-                             * 收藏变成面板里的一个勾选项（与用户给的参考图一致）。
-                             *
-                             * 样式沿用原来的纯文字 + 图标（iOS 风，无胶囊底）；
-                             * 有任一筛选生效时图标与文字变蓝，方便看出「不是默认视图」。
-                             */
-                            val filtering = vm.hasActiveFilter
-                            var filterOpen by remember { mutableStateOf(false) }
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        filterOpen = true
-                                        scope.launch { vm.loadFilterOptions() }
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Tune,
-                                    null,
-                                    Modifier.size(16.dp),
-                                    tint = if (filtering) Color(0xFF007AFF) else Color(0xFF8E8E93),
-                                )
-                                Text(
-                                    "筛选",
-                                    fontSize = 15.sp,
-                                    color = if (filtering) Color(0xFF007AFF) else Color(0xFF8E8E93),
-                                )
-                            }
-                            if (filterOpen) {
-                                FilterSheet(
-                                    query = query,
-                                    genres = genres,
-                                    networks = networks,
-                                    years = years,
-                                    companies = companies,
-                                    onDismiss = { filterOpen = false },
-                                    onPlayed = vm::setPlayed,
-                                    onFavorites = vm::setFavoritesOnly,
-                                    onToggleGenre = vm::toggleGenre,
-                                    onClearGenres = vm::clearGenres,
-                                    onToggleNetwork = vm::toggleNetwork,
-                                    onClearNetworks = vm::clearNetworks,
-                                    onToggleYear = vm::toggleYear,
-                                    onClearYears = vm::clearYears,
-                                    onToggleCompany = vm::toggleCompany,
-                                    onClearCompanies = vm::clearCompanies,
-                                    onReset = vm::resetFilters,
-                                )
-                            }
-                            if (paged.total >= 0) {
-                                Text("${paged.total} 项", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Text(
+                                if (view == LibraryView.All) "视图" else view.label,
+                                fontSize = 13.sp,
+                                color = if (view == LibraryView.All) Color(0xFF8E8E93) else Color(0xFF007AFF),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }
+                SortMenu(query.sort, query.descending, vm::setSort, compact = true)
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            filterOpen = true
+                            scope.launch { vm.loadFilterOptions() }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Tune,
+                        null,
+                        Modifier.size(14.dp),
+                        tint = if (filtering) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                    )
+                    Text(
+                        "筛选",
+                        fontSize = 13.sp,
+                        fontWeight = if (filtering) FontWeight.Medium else FontWeight.Normal,
+                        color = if (filtering) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                if (paged.total >= 0) {
+                    /** 竖线分隔符：把「项数」和前面的操作按钮分开，避免看成同一个控件。 */
+                    Box(
+                        Modifier
+                            .padding(horizontal = 3.dp)
+                            .width(1.dp)
+                            .height(11.dp)
+                            .background(Color(0xFFC6C6C8)),
+                    )
+                    Text(
+                        "${paged.total} 项",
+                        fontSize = 12.sp,
+                        color = Color(0xFF8E8E93),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(start = 2.dp),
+                    )
+                }
             }
         },
+        header = null,
     )
+
+    /**
+     * 2026-12-03（#369）筛选面板。
+     *
+     * 挂在 `PosterGridScaffold` **外面**（不是 header/actions 里）——
+     * 它是 `Dialog`，与 scaffold 无布局关系；放在里面会跟着重组被反复创建。
+     */
+    if (filterOpen) {
+        FilterSheet(
+            query = query,
+            genres = genres,
+            networks = networks,
+            years = years,
+            companies = companies,
+            onDismiss = { filterOpen = false },
+            onPlayed = vm::setPlayed,
+            onFavorites = vm::setFavoritesOnly,
+            onToggleGenre = vm::toggleGenre,
+            onClearGenres = vm::clearGenres,
+            onToggleNetwork = vm::toggleNetwork,
+            onClearNetworks = vm::clearNetworks,
+            onToggleYear = vm::toggleYear,
+            onClearYears = vm::clearYears,
+            onToggleCompany = vm::toggleCompany,
+            onClearCompanies = vm::clearCompanies,
+            onReset = vm::resetFilters,
+        )
+    }
 }
 
 /**
@@ -846,7 +885,16 @@ private fun HorizontalDividerLine() {
 }
 
 @Composable
-private fun SortMenu(sort: SortKey, descending: Boolean, onSelect: (SortKey) -> Unit) {
+private fun SortMenu(
+    sort: SortKey,
+    descending: Boolean,
+    onSelect: (SortKey) -> Unit,
+    /**
+     * 2026-12-03（#369）**紧凑模式**：塞进 52dp 标题栏右侧时用。
+     * 图标 14dp、字号 13sp、间距 3dp —— 比工具行版本小一档。
+     */
+    compact: Boolean = false,
+) {
     val anchor = rememberPopupAnchor()
     val order = if (descending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward
     /**
@@ -877,21 +925,27 @@ private fun SortMenu(sort: SortKey, descending: Boolean, onSelect: (SortKey) -> 
                         },
                     )
                 }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
         ) {
             Icon(
                 Icons.AutoMirrored.Rounded.Sort, null,
-                Modifier.size(16.dp),
+                Modifier.size(if (compact) 14.dp else 16.dp),
                 tint = Color(0xFF8E8E93),
             )
-            Text(sort.label, fontSize = 15.sp, color = Color(0xFF007AFF))
+            Text(
+                sort.label,
+                fontSize = if (compact) 13.sp else 15.sp,
+                color = Color(0xFF007AFF),
+                maxLines = 1,
+                softWrap = false,
+            )
             if (sort != SortKey.Random) {
                 Icon(
                     if (descending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
                     null,
-                    Modifier.size(13.dp),
+                    Modifier.size(if (compact) 11.dp else 13.dp),
                     tint = Color(0xFF007AFF),
                 )
             }
@@ -917,6 +971,14 @@ fun PosterGridScaffold(
     onRetry: () -> Unit,
     onOpen: (Item) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 2026-12-03（#369）**标题栏右侧插槽**。
+     *
+     * 用户要求：删掉标题下面那两行（分类 Tab + 排序/收藏/项数），
+     * 排序与筛选合并到标题栏右侧，影片网格整体上移。
+     * 这个插槽就是那些按钮的新位置。
+     */
+    actions: (@Composable RowScope.() -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
     grid: LazyGridState = rememberLazyGridState(),
     cell: Dp? = null,
@@ -924,9 +986,16 @@ fun PosterGridScaffold(
 ) {
     val haze = rememberHazeState()
     val density = LocalDensity.current
-    val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var barHeight by remember { mutableStateOf(64.dp) }
-    val top = status + barHeight + 12.dp
+    /**
+     * 2026-12-03（#369）**`top` 不再叠加状态栏高度**。
+     *
+     * `Column` 自己带了 `.windowInsetsPadding(WindowInsets.statusBars)`，
+     * 通过 `onSizeChanged` 量到的 `barHeight` **已经包含状态栏**。
+     * 原来又加一次 `status`，等于把状态栏算了两遍 ——
+     * 网格顶部凭空多出一截空白（在刘海屏/挖孔屏上特别明显）。
+     */
+    val top = barHeight + 4.dp
     /**
      * 2026-11-29（#272）：网格页铺 iOS 页面底色。
      * 用户截图「我的收藏」空态是一整张白纸，和设置页浅灰不是一套。
@@ -961,8 +1030,16 @@ fun PosterGridScaffold(
                 else Spacer(Modifier.width(8.dp))
                 Text(
                     title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    modifier = Modifier.weight(1f).padding(start = 8.dp, end = 4.dp),
                 )
+                if (actions != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        actions()
+                    }
+                }
             }
             if (header != null) Box(Modifier.padding(bottom = HEADER_GAP)) { header() }
         }
