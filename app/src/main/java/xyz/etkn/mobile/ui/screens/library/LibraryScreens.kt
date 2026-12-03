@@ -311,6 +311,7 @@ fun LibraryScreen(route: LibraryRoute) {
                                     onGenre = vm::setGenre,
                                     onNetwork = vm::setNetwork,
                                     onYear = vm::setYear,
+                                    onCompany = vm::setCompany,
                                     onReset = {
                                         vm.setPlayed(PlayedFilter.ANY)
                                         vm.setFavoritesOnly(false)
