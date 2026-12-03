@@ -6,7 +6,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 /**
- * 2026-12-03（#346）**系统 MediaSession 的音乐封面：本地文件 + content://**
+ * 2026-12-03（#346）系统 MediaSession 的音乐封面：本地文件 + content://
  *
  * ## 为什么
  *
