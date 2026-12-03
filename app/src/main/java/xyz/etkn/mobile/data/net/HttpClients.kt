@@ -28,6 +28,14 @@ class HttpClients(currentServer: () -> String?, currentToken: () -> String?, use
         .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
         .connectTimeout(7, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        /**
+         * 2026-12-03（#345）**网络流量记账**。
+         *
+         * 用户反馈启动瞬间冲到 9MB/s，但看不到流量花在哪。
+         * 挂在 base 上，api/images/media 全部继承 —— 启动 20 秒后 dump 一次，
+         * 就能按路径看到「谁占了多少 KB」。
+         */
+        .addNetworkInterceptor(NetStatInterceptor())
         .build()
 
     /** JSON API: no redirects (see ApiClient). */

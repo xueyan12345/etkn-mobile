@@ -32,6 +32,22 @@ class EtknApp : Application(), SingletonImageLoader.Factory {
          * （ColorOS 会清 cacheDir，用户已经踩过这个坑）。
          */
         xyz.etkn.mobile.music.LyricsCache.attach(this)
+        /**
+         * 2026-12-03（#345）**启动流量记账**。
+         *
+         * 用户反馈「一打开 App 网速冲到 4~10MB/s」，但不知道花在哪。
+         * 这里从进程启动开始统计，20 秒后按路径打印排行：
+         * ```
+         * [NetStat] 合计 9120KB / 63 次
+         * [NetStat]   6144KB  19次  /api/tv/Items/<id>/Images/Primary
+         * ```
+         * 只打一次，不刷屏；配合「设置 → 导出日志」能直接看。
+         */
+        xyz.etkn.mobile.data.net.NetStats.reset()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+            { xyz.etkn.mobile.data.net.NetStats.dump() },
+            20_000L,
+        )
         graph = AppGraph(this)
         graph.sessions.restore()
         /**
