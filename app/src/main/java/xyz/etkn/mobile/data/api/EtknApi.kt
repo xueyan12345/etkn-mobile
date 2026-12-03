@@ -77,7 +77,11 @@ enum class SortKey(val wire: String, val label: String) {
  * - [year]：年份（服务端 `Years`）
  * - [studio]：出品公司 / 工作室（服务端 `Studios`）
  *
- * 全为 null / false 时行为与旧版完全一致（不带任何筛选参数）。
+ * 全为空时行为与旧版完全一致（不带任何筛选参数）。
+ *
+ * 2026-12-03（#368）**单值改成集合**，支持多选：
+ * 服务端这几个参数本来就接受逗号分隔的多值（`Genres=剧情,喜剧`），
+ * 之前每项只能选一个，用户要「2026 和 2025 一起看」做不到。
  */
 data class LibraryQuery(
     val parentId: String,
@@ -85,17 +89,18 @@ data class LibraryQuery(
     val sort: SortKey = SortKey.DateCreated,
     val descending: Boolean = true,
     val favoritesOnly: Boolean = false,
-    val genre: String? = null,
-    /** 2026-12-03（#365）播放状态筛选；null = 任何。 */
+    /** 类型（服务端 `Genres`），多选。 */
+    val genres: Set<String> = emptySet(),
+    /** 播放状态；null = 任何。 */
     val played: PlayedFilter? = null,
-    /** 2026-12-03（#365）标签筛选。 */
+    /** 标签（服务端 `Tags`）。 */
     val tag: String? = null,
-    /** 2026-12-03（#365）年份筛选（如 "2026"）。 */
-    val year: String? = null,
-    /** 2026-12-03（#365）电视网筛选（`Networks`）。 */
-    val studio: String? = null,
-    /** 2026-12-03（#366）出品公司筛选（`Companies`，与电视网是两个不同维度）。 */
-    val company: String? = null,
+    /** 年份（服务端 `Years`），多选。 */
+    val years: Set<String> = emptySet(),
+    /** 电视网（服务端 `Networks`），多选。 */
+    val studios: Set<String> = emptySet(),
+    /** 出品公司（服务端 `Companies`），多选。 */
+    val companies: Set<String> = emptySet(),
 )
 
 /**
@@ -231,9 +236,14 @@ class EtknApi(
                 if (q.favoritesOnly) add("IsFavorite")
                 q.played?.wire?.let { add(it) }
             }.takeIf { it.isNotEmpty() }?.joinToString(","),
-            "Genres" to q.genre,
+            /**
+             * 2026-12-03（#368）**多选值用英文逗号拼接**（服务端原生支持）。
+             *
+             * 空集合 = 不带这个参数（等于「任何」），与旧版行为一致。
+             */
+            "Genres" to q.genres.takeIf { it.isNotEmpty() }?.joinToString(","),
             "Tags" to q.tag,
-            "Years" to q.year,
+            "Years" to q.years.takeIf { it.isNotEmpty() }?.joinToString(","),
             /**
              * 2026-12-03（#366）**电视网与出品公司是两个参数**。
              *
@@ -241,11 +251,9 @@ class EtknApi(
              * - `Studios` 是通用「制片方」字段（但这版接口返回 422，未实现）
              * - `Networks` 是电视网（CCTV-1、优酷、网飞…）
              * - `Companies` 是出品公司（华谊兄弟、DC…）
-             *
-             * 两个都按值匹配，互不冲突。
              */
-            "Networks" to q.studio,
-            "Companies" to q.company,
+            "Networks" to q.studios.takeIf { it.isNotEmpty() }?.joinToString(","),
+            "Companies" to q.companies.takeIf { it.isNotEmpty() }?.joinToString(","),
         )
         val result = get(path)
         val items = result.items()

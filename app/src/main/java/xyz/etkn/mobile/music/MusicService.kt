@@ -2123,15 +2123,60 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 MediaSession.MediaItemsWithStartPosition(ImmutableList.of(), 0, 0L),
             )
         }
-        applicationContext.graph.scope.launch {
-            runCatching { music.resumeRemembered() }
+        /**
+         * 2026-12-03（#368）**只在这里返回队列，不再另起协程调 `resumeRemembered()`**。
+         *
+         * ## 为什么删掉那行 `scope.launch { music.resumeRemembered() }`
+         * 两处同时装队列 = 必然二次重建：
+         * ```
+         *  t=0    本方法返回 1 条记忆曲目 → Media3 prepare()+play() → 开始出声
+         *  t=+300ms resumeRemembered() 也跑到 play() → setMediaItems(601 首)
+         *          → 正在播的音频被掐断 → resolve 重来 → 第二次起播
+         * ```
+         * 用户听到/看到的就是「闪一下暂停再继续」。
+         *
+         * 现在一次装完整队列（`queueIds` 全带上），`startIndex` 定位到记忆那首，
+         * 位置用 `positionMs`，Media3 拿到就直接播，中间没有第二个入口。
+         */
+        val queue = buildResumptionQueue(music, remembered)
+        return Futures.immediateFuture(queue)
+    }
+
+    /**
+     * 2026-12-03（#368）按 `MusicMemory` 组装完整的续播队列。
+     *
+     * - `queueIds` 为空（老版本存的记忆）→ 退回单曲，至少能播；
+     * - 记忆里那首在队列中的下标 = `startIndex`；
+     * - 记忆里有名字但缺 metadata 的曲目，用 `queueNames` 补标题，
+     *   避免系统卡片显示空白（尤其 Car+ 和锁屏）。
+     */
+    private fun buildResumptionQueue(
+        music: xyz.etkn.mobile.music.MusicConnection,
+        remembered: xyz.etkn.mobile.music.MusicMemory,
+    ): MediaSession.MediaItemsWithStartPosition {
+        val ids = remembered.queueIds.ifEmpty { listOf(remembered.itemId) }
+        val startIndex = ids.indexOf(remembered.itemId).takeIf { it >= 0 } ?: 0
+        val items = ids.mapIndexed { index, id ->
+            if (index == startIndex) {
+                /** 当前这首用完整记忆（含封面 tag / 时长 / 专辑）。 */
+                music.resumeMediaItem(remembered)
+            } else {
+                /**
+                 * 队列里其它曲目只需能认出「是哪首」：
+                 * 用同一个记忆对象换掉 id 与标题即可，元数据等真正切到它时再刷。
+                 */
+                music.resumeMediaItem(
+                    remembered.copy(
+                        itemId = id,
+                        name = remembered.queueNames.getOrNull(index) ?: remembered.name,
+                    ),
+                )
+            }
         }
-        return Futures.immediateFuture(
-            MediaSession.MediaItemsWithStartPosition(
-                ImmutableList.of(music.resumeMediaItem(remembered)),
-                0,
-                remembered.positionMs,
-            ),
+        return MediaSession.MediaItemsWithStartPosition(
+            ImmutableList.copyOf(items),
+            startIndex,
+            remembered.positionMs,
         )
     }
 
@@ -2378,15 +2423,44 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                      * 队列已经就绪（`onCreate` 预装了那首）时，先 `play()`
                      * 让它立刻出声，`resumeRemembered()` 随后补全队列也不影响。
                      */
-                    if (ready) {
-                        runCatching { applicationContext.graph.music.player.play() }
-                    } else {
+                    /**
+                     * 2026-12-03（#368）**已经在播就别再 resumeRemembered()**。
+                     *
+                     * ## 为什么
+                     * 冷启动点系统卡片时，`onPlaybackResumption` 已经把完整队列装好
+                     * 并开始出声；但 ColorOS 常常**同时**再发一次 `startService`，
+                     * 于是 `onStartCommand` 也走到这里，又调一次 `resumeRemembered()`
+                     * → `setMediaItems()` → 正在播的音频被掐断重来。
+                     * 用户看到的就是「闪一下暂停」。
+                     *
+                     * 判据：播放器里已有内容且「在播 / 已就绪 / 正在缓冲」，
+                     * 三个条件任一成立就认为**另一条路径已经在处理**，这里只补一次
+                     * `play()` 保证出声，绝不重建队列。
+                     */
+                    val p0 = applicationContext.graph.music.player
+                    val alreadyRunning = p0.mediaItemCount > 0 &&
+                        (p0.isPlaying ||
+                            p0.playWhenReady ||
+                            p0.playbackState == Player.STATE_READY ||
+                            p0.playbackState == Player.STATE_BUFFERING)
+                    if (alreadyRunning) {
                         android.util.Log.i(
                             "ETKN-Music",
-                            "onStartCommand: 队列未就绪，跳过空 play()，交给 resumeRemembered 一次装好",
+                            "onStartCommand: 已有队列在跑(count=${p0.mediaItemCount} state=${p0.playbackState})，" +
+                                "跳过 resumeRemembered，避免二次重建",
                         )
+                        if (!p0.isPlaying) runCatching { p0.play() }
+                    } else {
+                        if (ready) {
+                            runCatching { p0.play() }
+                        } else {
+                            android.util.Log.i(
+                                "ETKN-Music",
+                                "onStartCommand: 队列未就绪，跳过空 play()，交给 resumeRemembered 一次装好",
+                            )
+                        }
+                        applicationContext.graph.music.resumeRemembered()
                     }
-                    applicationContext.graph.music.resumeRemembered()
                 }
                 /**
                  * 延迟一拍再读状态，`play()` 之后 isPlaying 不是立刻变 true 的。

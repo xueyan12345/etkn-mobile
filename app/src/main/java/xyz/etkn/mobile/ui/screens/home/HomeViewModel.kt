@@ -92,6 +92,17 @@ class HomeViewModel(
     }
 
     init {
+        /**
+         * 2026-12-03（#368）**构造期就把进程级闸门对齐到当前账号**。
+         *
+         * `EtknRoot` 用 `key(session.key)` 包 `MainShell`，切账号会销毁旧 ViewModel。
+         * 旧实例的 `viewModelScope` 被取消时，「账号变了 → resetHeroGateGlobal()」
+         * 那段协程可能还没跑就被掐断，`gFinalizedKey` 残留上一次的值。
+         * 新实例的 `launcherShuffle()` 一发布就被误判「已定稿」丢弃。
+         *
+         * 放在 `showCached()` 之前 —— 它内部第一个判断就要读闸门。
+         */
+        alignGateTo(sessionKey())
         showCached()
         load()
         // Changes from the item menu: reload the shelves quietly (the hero is kept).
@@ -326,7 +337,25 @@ class HomeViewModel(
                     } else {
                         HeroSrc.FIRST
                     }
-                    publishHero(useHero, src = src)
+                    /**
+                     * 2026-12-03（#368）**缓存里完全没有「继续观看」时，先不出轮播**。
+                     *
+                     * 用户实证：切账号后第 1 页固定显示同一部最新入库影片，
+                     * 而且一直换不掉 —— 因为那一批是 `fallbackHero` 抽的，
+                     * 发出去之后被当成"已有批在显示"，主路径就不敢覆盖（见下面 else 分支）。
+                     *
+                     * 现在：`cached.resume` 为空就不发，等网络 `load()` 带回真实
+                     * 继续列表后由主路径一次性发布。宁可顶部空 1 秒，
+                     * 也不把错的片子钉在第 0 页。
+                     */
+                    if (cached.resume.isEmpty()) {
+                        android.util.Log.i(
+                            "ETKN-Hero",
+                            "showCached: cached.resume 为空，跳过发布，等网络数据",
+                        )
+                    } else {
+                        publishHero(useHero, src = src)
+                    }
                 }
                 /* 已经有批在显示 → 不发，等主路径用网络数据定稿 */
             }
@@ -954,17 +983,45 @@ class HomeViewModel(
          * 后面的池子重建照常执行（它只更新磁盘，不动画面）。
          */
         var skipRoll = false
+        /** 2026-12-03（#368）第 0 页不是继续播放里的片 → 绕过闸门强制覆盖。 */
+        var forceOverride = false
 
         synchronized(heroGate) {
             if (heroSrc == HeroSrc.FINAL && accountKey == heroPublishedKey) {
-                android.util.Log.i(
-                    "ETKN-Hero",
-                    "主路径跳过图：本账号($accountKey)已定稿",
-                )
-                /* 跳过摇号也要同步「上次账号」，否则下一轮同账号会被误判成切账号 */
-                lastShuffleKey = accountKey
-                lastShuffleAt = System.currentTimeMillis()
-                skipRoll = true
+                /**
+                 * 2026-12-03（#368）**定稿也要查第 0 页对不对**。
+                 *
+                 * 用户实证：切账号后第 1 张固定显示同一部最新入库影片，
+                 * 怎么切都换不掉。
+                 *
+                 * 原因：那一批是 `fallbackHero` 抽的占位图，却被标成了 FINAL；
+                 * 定稿之后主路径一进来就走这个分支直接跳过，
+                 * 再也没有机会用真正的 `data.resume` 覆盖。
+                 *
+                 * 现在多一道校验：**如果拿到真实继续列表，而当前第 0 页不在里面**，
+                 * 就不许跳，强制重新摇一批覆盖掉。
+                 */
+                val currentFirst = (_state.value as? Load.Ready)?.value?.hero?.firstOrNull()?.id
+                val resumeIds = data.resume.map { it.id }.toSet()
+                val firstIsValid = currentFirst == null ||
+                    resumeIds.isEmpty() ||
+                    currentFirst in resumeIds
+                if (firstIsValid) {
+                    android.util.Log.i(
+                        "ETKN-Hero",
+                        "主路径跳过图：本账号($accountKey)已定稿",
+                    )
+                    /* 跳过摇号也要同步「上次账号」，否则下一轮同账号会被误判成切账号 */
+                    lastShuffleKey = accountKey
+                    lastShuffleAt = System.currentTimeMillis()
+                    skipRoll = true
+                } else {
+                    android.util.Log.w(
+                        "ETKN-Hero",
+                        "定稿的第0页($currentFirst)不在继续播放列表(${resumeIds.size} 部)里 → 强制重摇",
+                    )
+                    forceOverride = true
+                }
             }
         }
 
@@ -1001,16 +1058,25 @@ class HomeViewModel(
             android.util.Log.i("ETKN-Hero", "摇号防抖跳过（${now - lastShuffleAt}ms 内重复触发）")
             skipRoll = true
         }
-        if (!skipRoll) {
-            lastShuffleAt = now
-            lastShuffleKey = accountKey
-        }
+        /**
+         * 2026-12-03（#368）**防抖时间戳只在「真的发布了」之后才写**。
+         *
+         * 原来这里在判断完 `skipRoll` 就立刻写 `lastShuffleAt = now` ——
+         * 哪怕下面 `hadPool == false`、一张图都没发出去，时间戳也已经占了。
+         * 结果：池子是空的 → 这次没发布 → 池子重建完成后想补摇，
+         * 却被刚才那个"假的"时间戳当成「3 秒内已摇过」直接跳过
+         * → 轮播一直空着，或者停在兜底图上换不掉。
+         *
+         * 现在两处真正发布成功的地方各自写时间戳（见下）。
+         */
+        var shufflePublished = false
 
         /* ① 本地池摇一批，立刻出画面（已定稿则跳过，避免整批换图闪一下） */
         val pool = HeroPool.read(context, accountKey)
         val hadPool = pool.isNotEmpty()
         if (!skipRoll && hadPool) {
-            publishHero(shuffleFromPool(data, pool))
+            publishHero(shuffleFromPool(data, pool), force = forceOverride)
+            shufflePublished = true
         }
 
         /* ② 后台重建池（有变化才写盘），建完再摇一次 */
@@ -1067,8 +1133,16 @@ class HomeViewModel(
                 val built = HeroPool.read(context, accountKey)
                 if (built.isNotEmpty()) {
                     publishHero(shuffleFromPool(data, built))
+                    /** 2026-12-03（#368）补摇成功才记防抖时间。 */
+                    lastShuffleAt = System.currentTimeMillis()
+                    lastShuffleKey = accountKey
                 }
             }
+        }
+        /** 2026-12-03（#368）第 ① 步真发布了才记防抖时间。 */
+        if (shufflePublished) {
+            lastShuffleAt = now
+            lastShuffleKey = accountKey
         }
     }
 
@@ -1276,8 +1350,22 @@ class HomeViewModel(
         return (listOfNotNull(first) + rest).take(HERO_SIZE)
     }
 
+    /**
+     * 2026-12-03（#368）**兜底图也要随机**。
+     *
+     * 原来固定取 `latest` 的第一条（= 最新入库那部电影），
+     * 于是「池子为空 / 缓存里没有继续观看」时，第 0 页**永远是同一部**，
+     * 用户反复看到的都是那一张（截图里就是这种情况）。
+     *
+     * 现在打乱后再取 —— 至少每次不一样，不会固定卡在某部片上。
+     * 注意：这只是**占位**，主路径拿到网络 `data.resume` 后会覆盖（见下面的 src 判定）。
+     */
     private fun fallbackHero(data: HomeData) =
-        data.latest.flatMap { it.items }.filter(::hasBackdrop).distinctBy { it.id }.take(HERO_SIZE)
+        data.latest.flatMap { it.items }
+            .filter(::hasBackdrop)
+            .distinctBy { it.id }
+            .shuffled()
+            .take(HERO_SIZE)
 
     /**
      * 用户口径（2026-11-23）：轮播图只推荐「没看完的 + 完全没看的」，
@@ -1359,6 +1447,21 @@ class HomeViewModel(
     @Volatile
     private var gFinalizedKey: String? = null
 
+    /**
+     * 2026-12-03（#368）**上一次已知的账号 key**。
+     *
+     * `EtknRoot` 用 `key(session.key)` 包 `MainShell` —— 切账号会**销毁旧 ViewModel**，
+     * 旧实例的 `viewModelScope` 被取消时，那段「账号变了就 resetHeroGateGlobal()」
+     * 的协程可能**还没来得及执行就被掐断**。于是进程级闸门 `gFinalizedKey`
+     * 仍然残留着上次访问该账号时的值，新实例的 `launcherShuffle()` 一发布就被
+     * `gFinalizedKey == key` 误判成「已经定稿」丢弃 → 第 0 页卡在兜底图上。
+     *
+     * 现在在实例**构造时**比对一次：账号跟上次不同就直接清闸门，
+     * 不依赖协程能不能跑完。
+     */
+    @Volatile
+    private var gLastAccountKey: String? = null
+
     /** 进程级锁（只包住判断+写标记，摇号那种耗时活不能放进来）。 */
     private val gHeroGate = Any()
 
@@ -1368,6 +1471,17 @@ class HomeViewModel(
             gFinalizedKey = null
         }
     }
+
+    /** 2026-12-03（#368）对齐闸门：见实例里的 `gateAligned`。 */
+    internal fun alignGateTo(accountKey: String?) {
+        synchronized(gHeroGate) {
+            if (accountKey != null && accountKey != gLastAccountKey) {
+                gLastAccountKey = accountKey
+                gFinalizedKey = null
+            }
+        }
+    }
+
 
     /** 后面「全库随机」那把要凑几个（总 7 - 第 1 个继续播放位）。 */
     private const val HERO_RANDOM_SIZE = HERO_SIZE - 1

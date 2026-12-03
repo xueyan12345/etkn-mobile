@@ -133,14 +133,128 @@ enum class LibraryView(val label: String, val facet: String? = null) {
     }
 }
 
+/**
+ * 2026-12-03（#368）**媒体库筛选条件的持久化存储**（按「账号 + 媒体库」隔离）。
+ *
+ * 用户要求：「退出重进固定保留」—— 选完筛选后退出媒体库、甚至杀进程重开，
+ * 再进同一个库依然是那次的条件，直到点「重置」或把条件全部取消。
+ *
+ * ## 为什么按账号隔离
+ * 同一台服务器上不同账号的可播放范围不同（e.g. 儿童账号只看动画库），
+ * 筛选条件跟着账号走才不会串。key 用 `serverId|userId`，
+ * 不是 `server`（地址），换内网/公网地址不会丢。
+ *
+ * ## 为什么存 SharedPreferences 而不是 DataStore
+ * 构造 `LibraryViewModel` 时就要**同步**读到（第一帧列表要是筛过的），
+ * DataStore 只有 suspend API，用 `runBlocking` 读反而更慢。这里数据量极小
+ * （一个 JSON 字符串），SharedPreferences 完全够用。
+ */
+@kotlinx.serialization.Serializable
+internal data class SavedLibraryFilter(
+    val played: String? = null,
+    val favoritesOnly: Boolean = false,
+    val years: Set<String> = emptySet(),
+    val genres: Set<String> = emptySet(),
+    val studios: Set<String> = emptySet(),
+    val companies: Set<String> = emptySet(),
+) {
+    val isEmpty: Boolean
+        get() = played == null && !favoritesOnly && years.isEmpty() &&
+            genres.isEmpty() && studios.isEmpty() && companies.isEmpty()
+}
+
+internal object LibraryFilterStore {
+    private const val FILE = "etkn_library_filters"
+
+    private fun key(accountKey: String?, libraryId: String): String =
+        "${accountKey.orEmpty()}|$libraryId"
+
+    /** 读出上次固定的条件；没有记录或解析失败都返回空条件（= 不过滤）。 */
+    fun read(
+        context: android.content.Context,
+        accountKey: String?,
+        libraryId: String,
+    ): SavedLibraryFilter {
+        val prefs = context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
+        val raw = prefs.getString(key(accountKey, libraryId), null) ?: return SavedLibraryFilter()
+        return runCatching {
+            xyz.etkn.mobile.data.net.EtknJson.decodeFromString(SavedLibraryFilter.serializer(), raw)
+        }.getOrDefault(SavedLibraryFilter())
+    }
+
+    /**
+     * 保存当前条件。
+     *
+     * **空条件时删除记录**而不是存一个空 JSON —— 用户把条件全取消
+     * （或点了重置）就等于「这个库不再固定筛选」，下次进来是默认全量。
+     */
+    fun write(
+        context: android.content.Context,
+        accountKey: String?,
+        libraryId: String,
+        q: LibraryQuery,
+    ) {
+        val k = key(accountKey, libraryId)
+        val prefs = context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
+        val saved = SavedLibraryFilter(
+            played = q.played?.name,
+            favoritesOnly = q.favoritesOnly,
+            years = q.years,
+            genres = q.genres,
+            studios = q.studios,
+            companies = q.companies,
+        )
+        if (saved.isEmpty) {
+            prefs.edit().remove(k).apply()
+            return
+        }
+        runCatching {
+            prefs.edit().putString(
+                k,
+                xyz.etkn.mobile.data.net.EtknJson.encodeToString(SavedLibraryFilter.serializer(), saved),
+            ).apply()
+        }
+    }
+
+    /** 退出登录时清空本机所有账号的筛选记忆（账号已经换了，留着也无意义）。 */
+    fun clearAll(context: android.content.Context) {
+        runCatching {
+            context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE)
+                .edit().clear().apply()
+        }
+    }
+}
+
 class LibraryViewModel(private val graph: AppGraph, private val libraryId: String, private val collectionType: String?) : PagedViewModel() {
     private val api = graph.api
+
+    /**
+     * 2026-12-03（#368）**进库先读回上次固定的筛选条件**。
+     *
+     * 用户要求「退出重进还保留」。读取放在 `_query` 初始化里（构造期同步读
+     * SharedPreferences，几百微秒，可接受），这样第一帧列表就是筛过的，
+     * 不会先闪一下全量再跳成筛过的。
+     */
+    private val savedFilter: SavedLibraryFilter = LibraryFilterStore.read(
+        graph.app,
+        (graph.sessions.state.value as? xyz.etkn.mobile.data.session.SessionState.SignedIn)?.session?.key,
+        libraryId,
+    )
+
     private val _query = MutableStateFlow(
         LibraryQuery(
             parentId = libraryId,
             includeTypes = EtknApi.includeTypesFor(collectionType),
             sort = if (collectionType == "boxsets") SortKey.SortName else SortKey.DateCreated,
             descending = collectionType != "boxsets",
+            favoritesOnly = savedFilter.favoritesOnly,
+            genres = savedFilter.genres,
+            played = savedFilter.played?.let { n ->
+                runCatching { PlayedFilter.valueOf(n) }.getOrNull()
+            },
+            years = savedFilter.years,
+            studios = savedFilter.studios,
+            companies = savedFilter.companies,
         ),
     )
     val query: StateFlow<LibraryQuery> = _query.asStateFlow()
@@ -278,48 +392,75 @@ class LibraryViewModel(private val graph: AppGraph, private val libraryId: Strin
         }
     }
 
-    /** 2026-12-03（#365）播放状态。 */
-    fun setPlayed(played: PlayedFilter) {
-        _query.update { it.copy(played = played) }
+    /**
+     * 2026-12-03（#368）**所有筛选变更统一走这里：改条件 + 落盘 + 重载列表**。
+     *
+     * 为什么要统一：之前每个 `setXxx` 各自 `_query.update` + `reset()`，
+     * 加持久化就得在七八个方法里各贴一遍写盘代码，漏一个就会出现
+     * 「某项筛选重启后不保留」的怪现象。收口成一处，新增筛选维度只改这里。
+     */
+    private fun updateFilter(transform: (LibraryQuery) -> LibraryQuery) {
+        val next = transform(_query.value)
+        _query.value = next
+        LibraryFilterStore.write(graph.app, accountKey(), libraryId, next)
         reset()
     }
 
-    /** 2026-12-03（#365）类型 / 电视网 / 年份，传 null 表示「任何」。 */
-    fun setGenre(genre: String?) {
-        _query.update { it.copy(genre = genre) }
-        reset()
+    /** 当前账号 key（`serverId|userId`），用于筛选条件按账号隔离。 */
+    private fun accountKey(): String? = graph.sessions.current?.key
+
+    fun setPlayed(played: PlayedFilter) = updateFilter {
+        it.copy(played = if (played == PlayedFilter.ANY) null else played)
     }
 
-    fun setNetwork(studio: String?) {
-        _query.update { it.copy(studio = studio) }
-        reset()
+    fun toggleGenre(genre: String) = updateFilter { q ->
+        q.copy(genres = if (genre in q.genres) q.genres - genre else q.genres + genre)
     }
 
-    fun setYear(year: String?) {
-        _query.update { it.copy(year = year) }
-        reset()
+    fun clearGenres() = updateFilter { it.copy(genres = emptySet()) }
+
+    fun toggleYear(year: String) = updateFilter { q ->
+        q.copy(years = if (year in q.years) q.years - year else q.years + year)
     }
 
-    /** 2026-12-03（#366）出品公司。 */
-    fun setCompany(company: String?) {
-        _query.update { it.copy(company = company) }
-        reset()
+    fun clearYears() = updateFilter { it.copy(years = emptySet()) }
+
+    fun toggleNetwork(studio: String) = updateFilter { q ->
+        q.copy(studios = if (studio in q.studios) q.studios - studio else q.studios + studio)
     }
+
+    fun clearNetworks() = updateFilter { it.copy(studios = emptySet()) }
+
+    fun toggleCompany(company: String) = updateFilter { q ->
+        q.copy(companies = if (company in q.companies) q.companies - company else q.companies + company)
+    }
+
+    fun clearCompanies() = updateFilter { it.copy(companies = emptySet()) }
 
     fun setFavoritesOnly(on: Boolean) {
         if (_query.value.favoritesOnly == on) return
-        _query.update { it.copy(favoritesOnly = on) }
-        reset()
+        updateFilter { it.copy(favoritesOnly = on) }
+    }
+
+    /** 清空全部筛选条件（同时擦掉磁盘里的记忆）。 */
+    fun resetFilters() = updateFilter {
+        it.copy(
+            played = null,
+            favoritesOnly = false,
+            years = emptySet(),
+            genres = emptySet(),
+            studios = emptySet(),
+            companies = emptySet(),
+        )
     }
 
     /** 是否有任何筛选生效（用于「筛选」按钮高亮）。 */
     val hasActiveFilter: Boolean
         get() = _query.value.run {
-            played != null || favoritesOnly || !genre.isNullOrBlank() ||
-                !tag.isNullOrBlank() || !year.isNullOrBlank() ||
-                !studio.isNullOrBlank() || !company.isNullOrBlank()
+            played != null || favoritesOnly || genres.isNotEmpty() ||
+                !tag.isNullOrBlank() || years.isNotEmpty() ||
+                studios.isNotEmpty() || companies.isNotEmpty()
         }
-
     /** Generates or fetches one category card's cover, then re-reads the cards. */
     suspend fun makeCover(card: Item): Result<Unit> = runCatching {
         api.generateFacetArtwork(libraryId, card.kind.orEmpty(), card.name)

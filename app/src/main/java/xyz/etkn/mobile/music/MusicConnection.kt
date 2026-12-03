@@ -1170,13 +1170,26 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              *
              * 加一条硬条件：URI 必须是 http/https（`resolve()` 之后的样子）。
              */
-            val curUri = cur?.currentMediaItem?.localConfiguration?.uri
-            val curIsReal = curUri?.scheme.let { it == "http" || it == "https" }
+            /**
+             * 2026-12-03（#368）**删掉 `curIsReal`（http/https）这一条**。
+             *
+             * 这个判断**永远是 false**：我们所有曲目的 URI 都是
+             * `etkn-music://track/<id>`，由 `resolve()` 在加载时才换成 http(s)，
+             * 而 `currentMediaItem.localConfiguration.uri` 拿到的是**未解析的原始
+             * URI**（MediaItem 里存的就是 etkn-music://）。
+             *
+             * 后果：本意是「防误判」的条件反而让 `alreadyOnIt` 恒为 false，
+             * 于是每次都强行 `setMediaItems()` 重建队列 —— 正在播的音频被掐断重来，
+             * 这正是「闪一下暂停再播」里的第二次闪断。
+             *
+             * 真正的防误判已经由下面两条覆盖：
+             * `mediaId == memory.itemId`（同一首）+ 播放中/就绪/缓冲（真在跑）。
+             */
             val alreadyOnIt = cur != null &&
                 cur.mediaItemCount > 0 &&
                 cur.currentMediaItem?.mediaId == memory.itemId &&
-                curIsReal &&
-                (cur.isPlaying || cur.playbackState == Player.STATE_READY ||
+                (cur.isPlaying || cur.playWhenReady ||
+                    cur.playbackState == Player.STATE_READY ||
                     cur.playbackState == Player.STATE_BUFFERING)
             if (alreadyOnIt) {
                 android.util.Log.i(
@@ -1558,7 +1571,36 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     private fun resolve(spec: DataSpec): DataSpec {
         if (spec.uri.scheme != SCHEME) return spec
         val id = spec.uri.lastPathSegment ?: throw IllegalStateException("无效曲目")
-        val active = session ?: throw IllegalStateException("未登录")
+        /**
+         * 2026-12-03（#368）**冷启动窗口里 `session` 还是 null 时不要立刻抛错**。
+         *
+         * ## 这是「系统状态栏点播放闪一下」的真正根因
+         * App 被杀掉后从系统卡片点播放：
+         * ```
+         *  t=0ms    ColorOS 拉起进程 → EtknApp.onCreate 异步 restore() 登录态
+         *  t=~30ms  MusicService.onPlaybackResumption() 返回记忆曲目
+         *           Media3 立刻 prepare() → DataSource 走到这里
+         *  t=~35ms  session 仍为 null → 抛 IllegalStateException("未登录")
+         *           → 播放器报错退回 IDLE → 卡片闪成「暂停」
+         *  t=~230ms 登录态恢复，resumeRemembered() 再 play() 一次
+         * ```
+         * 用户看到的就是「闪一下才继续播」，日志里那条 `未登录` 是证据。
+         *
+         * ## 现在
+         * 在**加载线程**上等登录态恢复（最多 8 秒）。这段本来就跑在
+         * ResolvingDataSource 的后台线程，阻塞是被允许的（下面 `resolved[id]` 也用了
+         * `runBlocking`）。等到就继续正常解析，等不到才报错。
+         */
+        val active = session ?: runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                graph.sessions.state.first {
+                    it is xyz.etkn.mobile.data.session.SessionState.SignedIn
+                } as xyz.etkn.mobile.data.session.SessionState.SignedIn
+            }?.session
+        }?.also {
+            session = it
+            android.util.Log.i("ETKN-Music", "resolve: 等待登录态恢复成功，继续解析")
+        } ?: throw IllegalStateException("未登录")
         android.util.Log.i("ETKN-Music", "resolve 回源 id=$id")
         val entry = resolved[id] ?: runBlocking {
             val info = graph.api.playbackInfo(id, audio = true)

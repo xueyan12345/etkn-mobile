@@ -310,18 +310,15 @@ fun LibraryScreen(route: LibraryRoute) {
                                     onDismiss = { filterOpen = false },
                                     onPlayed = vm::setPlayed,
                                     onFavorites = vm::setFavoritesOnly,
-                                    onGenre = vm::setGenre,
-                                    onNetwork = vm::setNetwork,
-                                    onYear = vm::setYear,
-                                    onCompany = vm::setCompany,
-                                    onReset = {
-                                        vm.setPlayed(PlayedFilter.ANY)
-                                        vm.setFavoritesOnly(false)
-                                        vm.setGenre(null)
-                                        vm.setNetwork(null)
-                                        vm.setYear(null)
-                                        vm.setCompany(null)
-                                    },
+                                    onToggleGenre = vm::toggleGenre,
+                                    onClearGenres = vm::clearGenres,
+                                    onToggleNetwork = vm::toggleNetwork,
+                                    onClearNetworks = vm::clearNetworks,
+                                    onToggleYear = vm::toggleYear,
+                                    onClearYears = vm::clearYears,
+                                    onToggleCompany = vm::toggleCompany,
+                                    onClearCompanies = vm::clearCompanies,
+                                    onReset = vm::resetFilters,
                                 )
                             }
                             if (paged.total >= 0) {
@@ -445,10 +442,14 @@ private fun FilterSheet(
     onDismiss: () -> Unit,
     onPlayed: (PlayedFilter) -> Unit,
     onFavorites: (Boolean) -> Unit,
-    onGenre: (String?) -> Unit,
-    onNetwork: (String?) -> Unit,
-    onYear: (String?) -> Unit,
-    onCompany: (String?) -> Unit,
+    onToggleGenre: (String) -> Unit,
+    onClearGenres: () -> Unit,
+    onToggleNetwork: (String) -> Unit,
+    onClearNetworks: () -> Unit,
+    onToggleYear: (String) -> Unit,
+    onClearYears: () -> Unit,
+    onToggleCompany: (String) -> Unit,
+    onClearCompanies: () -> Unit,
     onReset: () -> Unit,
 ) {
     var page by remember { mutableStateOf(FilterPage.Main) }
@@ -545,26 +546,26 @@ private fun FilterSheet(
                             )
                             FilterRow(
                                 label = "年份",
-                                value = query.year ?: "任何",
-                                active = query.year != null,
+                                value = multiSummary(query.years),
+                                active = query.years.isNotEmpty(),
                                 onClick = { page = FilterPage.Year },
                             )
                             FilterRow(
                                 label = "类型",
-                                value = query.genre ?: "任何",
-                                active = query.genre != null,
+                                value = multiSummary(query.genres),
+                                active = query.genres.isNotEmpty(),
                                 onClick = { page = FilterPage.Genre },
                             )
                             FilterRow(
                                 label = "电视网",
-                                value = query.studio ?: "任何",
-                                active = query.studio != null,
+                                value = multiSummary(query.studios),
+                                active = query.studios.isNotEmpty(),
                                 onClick = { page = FilterPage.Network },
                             )
                             FilterRow(
                                 label = "出品公司",
-                                value = query.company ?: "任何",
-                                active = query.company != null,
+                                value = multiSummary(query.companies),
+                                active = query.companies.isNotEmpty(),
                                 showDivider = false,
                                 onClick = { page = FilterPage.Company },
                             )
@@ -580,40 +581,37 @@ private fun FilterSheet(
                             },
                         )
 
-                        FilterPage.Year -> FilterOptionList(
-                            options = listOf("任何") + years,
-                            selected = query.year ?: "任何",
-                            onPick = {
-                                onYear(if (it == "任何") null else it)
-                                page = FilterPage.Main
-                            },
+                        /**
+                         * 2026-12-03（#368）四个多选项都用 `FilterMultiOptionList`：
+                         * 点一项只切换勾选、不跳回主页，可以连着勾 2026 和 2025。
+                         * 点「任何」= 清空该项并回主页。
+                         */
+                        FilterPage.Year -> FilterMultiOptionList(
+                            options = years,
+                            selected = query.years,
+                            onToggle = onToggleYear,
+                            onClear = { onClearYears(); page = FilterPage.Main },
                         )
 
-                        FilterPage.Genre -> FilterOptionList(
-                            options = listOf("任何") + genres,
-                            selected = query.genre ?: "任何",
-                            onPick = {
-                                onGenre(if (it == "任何") null else it)
-                                page = FilterPage.Main
-                            },
+                        FilterPage.Genre -> FilterMultiOptionList(
+                            options = genres,
+                            selected = query.genres,
+                            onToggle = onToggleGenre,
+                            onClear = { onClearGenres(); page = FilterPage.Main },
                         )
 
-                        FilterPage.Network -> FilterOptionList(
-                            options = listOf("任何") + networks,
-                            selected = query.studio ?: "任何",
-                            onPick = {
-                                onNetwork(if (it == "任何") null else it)
-                                page = FilterPage.Main
-                            },
+                        FilterPage.Network -> FilterMultiOptionList(
+                            options = networks,
+                            selected = query.studios,
+                            onToggle = onToggleNetwork,
+                            onClear = { onClearNetworks(); page = FilterPage.Main },
                         )
 
-                        FilterPage.Company -> FilterOptionList(
-                            options = listOf("任何") + companies,
-                            selected = query.company ?: "任何",
-                            onPick = {
-                                onCompany(if (it == "任何") null else it)
-                                page = FilterPage.Main
-                            },
+                        FilterPage.Company -> FilterMultiOptionList(
+                            options = companies,
+                            selected = query.companies,
+                            onToggle = onToggleCompany,
+                            onClear = { onClearCompanies(); page = FilterPage.Main },
                         )
                     }
                 }
@@ -624,10 +622,9 @@ private fun FilterSheet(
 }
 
 /**
- * 二级选项列表。
+ * 二级选项列表 —— **单选版**（播放状态用）。
  *
- * 用 `LazyColumn` 而不是 `Column`：年份可能有几十项、出品公司也可能很长，
- * 超过 320dp 后要能滚动，不然底部选项永远点不到。
+ * 点一项就生效并回主页面。
  */
 @Composable
 private fun FilterOptionList(
@@ -667,10 +664,119 @@ private fun FilterOptionList(
     }
 }
 
+/**
+ * 2026-12-03（#368）**二级选项列表 —— 多选版**（年份 / 类型 / 电视网 / 出品公司用）。
+ *
+ * ## 交互（用户明确要求）
+ * - 第一行「任何」：`selected` 为空时打勾；点它 = 清空该项已选，然后回主页面；
+ * - 下面每项：点一下**只切换勾选状态、立即生效**，**不跳回主页面** ——
+ *   这样能一次连选「2026」和「2025」，不用每选一个就重新点进来一次；
+ * - 靠左上角「‹ 返回」或右上角「完成」离开。
+ *
+ * ## 勾选图标
+ * 用圆形勾选圈（与 iOS「提醒事项」的多选一致）：选中 = 蓝底白勾，
+ * 未选 = 空心灰圈。不用复选框方块 —— 这个 App 没有方框勾选的语言，
+ * 「收藏」那一行是唯一例外（参考图就是方框）。
+ */
+@Composable
+private fun FilterMultiOptionList(
+    options: List<String>,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    androidx.compose.foundation.lazy.LazyColumn(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = 320.dp),
+    ) {
+        item {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        onClear()
+                    }
+                    .padding(vertical = 13.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "任何",
+                    fontSize = 16.sp,
+                    fontWeight = if (selected.isEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected.isEmpty()) Color(0xFF007AFF) else Color(0xFF1C1C1E),
+                    modifier = Modifier.weight(1f),
+                )
+                if (selected.isEmpty()) {
+                    Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = Color(0xFF007AFF))
+                }
+            }
+            HorizontalDividerLine()
+        }
+        items(options.size) { index ->
+            val opt = options[index]
+            val isSelected = opt in selected
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onToggle(opt) }
+                    .padding(vertical = 13.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    opt,
+                    fontSize = 16.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) Color(0xFF007AFF) else Color(0xFF1C1C1E),
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (isSelected) Color(0xFF007AFF) else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            Icons.Rounded.Check, null,
+                            Modifier.size(14.dp),
+                            tint = Color.White,
+                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .size(20.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color(0xFFE5E5EA)),
+                        )
+                    }
+                }
+            }
+            if (index < options.lastIndex) HorizontalDividerLine()
+        }
+    }
+}
+
+/**
+ * 多选行在主页上的摘要文字。
+ *
+ * - 空 → 「任何」
+ * - 1~2 项 → 直接列名字（`2026、2025`）
+ * - 3 项以上 → `已选 3 项`（避免把行挤爆）
+ */
+private fun multiSummary(selected: Set<String>): String = when {
+    selected.isEmpty() -> "任何"
+    selected.size <= 2 -> selected.sortedDescending().joinToString("、")
+    else -> "已选 ${selected.size} 项"
+}
+
 /** 面板里「有筛选生效」判定（决定「重置」是否可点）。 */
 private fun hasAny(q: LibraryQuery): Boolean =
-    q.played != null || q.favoritesOnly || q.genre != null ||
-        q.year != null || q.studio != null || q.company != null
+    q.played != null || q.favoritesOnly || q.genres.isNotEmpty() ||
+        q.years.isNotEmpty() || q.studios.isNotEmpty() || q.companies.isNotEmpty()
 
 /** 一行「标题 —— 当前值 ›」。 */
 @Composable
