@@ -1423,6 +1423,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     }
                 }
 
+                /**
+                 * 2026-12-03（#345）**真正开播时才建立上报会话**。
+                 *
+                 * `startReport()` 现在带 `isPlaying` 守卫，启动预加载那一次会被跳过，
+                 * 所以 `startedId` 一直是 null。用户点播放 → 这里补建一次，
+                 * 否则后续 `Progress` 全都发不出去（`report()` 第一行就 return）。
+                 */
+                if (isPlaying && startedId == null) startReport()
                 if (startedId != null) report("Progress", completed = false)
                 /**
                  * 用户口径 #74：维护 WiFi 退出的「上膛」状态。
@@ -3173,6 +3181,28 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     private fun startReport() {
         val id = _player?.currentMediaItem?.mediaId ?: return
         if (startedId == id) return
+        /**
+         * 2026-12-03（#345）**只有真正在播放才向服务端建会话**。
+         *
+         * 用户原话：
+         * ``` 「我每次打开app都会触发播放音乐吗？我每次打开app，
+         *     ETKN 的后台都能看到当前音乐正在播放，只不过是暂停状态」 ```
+         *
+         * ## 根因
+         * App 启动时 `restoreForResumption()` 会把上次那首歌
+         * `setMediaItems + prepare()` 塞进播放器（为了系统续播卡片能显示），
+         * 于是 `currentMediaItem != null`；而 `startReport()` 只检查这一条，
+         * `onPlaybackStateChanged(STATE_READY)` 一到就发 `Sessions/Playing`
+         * → ETKN 后台立刻显示「正在播放（暂停）」。
+         *
+         * ## 现在
+         * 加一道 `isPlaying` 守卫：只有真的出声了才建会话。
+         *
+         * ## 不影响上次播放进度
+         * 进度落盘走 `saveMemory` / `playedSinceBoot`（见 onIsPlayingChanged），
+         * 和这里的上报完全独立 —— 跳过上报不会让续播位置归零。
+         */
+        if (_player?.isPlaying != true) return
         startedId = id
         reportedId = id
         report("", completed = false)
