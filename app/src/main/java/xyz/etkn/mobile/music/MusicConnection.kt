@@ -321,6 +321,37 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             )
             return
         }
+        /**
+         * 2026-12-03（#359）**冷启动定位未完成前，禁止把 0 写盘**。
+         *
+         * flash3.log 证据：
+         * ```
+         * 24.432  PLAYING(3) position=0          ← 先播了，位置还是 0
+         * 24.437  saveMemory pos=0               ← 把 0 写进磁盘（后面虽被盖回）
+         * 24.782  BUFFERING position=176617      ← 这才跳到记忆位置
+         * ```
+         * 起播那一瞬间 `currentPosition` 必然是 0，此时写盘就是「进度归零」。
+         * 只有确认位置已落到记忆值附近（±3 秒）才放开写入。
+         */
+        if (!initialSeekSettled && !playedSinceBoot) {
+            val target = _remembered.value?.positionMs ?: 0L
+            if (_remembered.value?.itemId == item.id &&
+                target > 2_000L &&
+                pos <= 500L
+            ) {
+                android.util.Log.i(
+                    "ETKN-Music",
+                    "saveMemory: 跳过（冷启动定位未完成 pos=$pos 目标=$target）",
+                )
+                return
+            }
+            if (_remembered.value?.itemId == item.id &&
+                target > 2_000L &&
+                kotlin.math.abs(pos - target) <= 3_000L
+            ) {
+                initialSeekSettled = true
+            }
+        }
         val existing = _remembered.value?.positionMs ?: 0L
         if (pos <= 500L && existing > 2_000L && !playedSinceBoot) {
             android.util.Log.i(
@@ -767,16 +798,27 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 }
                 val startIndex = ids.indexOf(memory.itemId).coerceAtLeast(0)
                 /**
-                 * 2026-12-03（#356）**第三个参数用 0L**。
+                 * 2026-12-03（#359）**恢复队列时就带上记忆位置，不用 0L**。
                  *
-                 * `setMediaItems(items, startIndex, startPositionMs)` 的第三个参数
-                 * 会让 ExoPlayer **立刻从该位置开始加载数据** —— 冷启动没点播放就拉流，
-                 * 实测一次 22MB。
+                 * ## 为什么不能用 0L（flash3.log 证据）
+                 * ```
+                 * 24.038  restore: remembered pos=176617
+                 * 24.219  PAUSED(2) position=0
+                 * 24.427  AudioTrack start(21729)        ← 从 0 秒出声
+                 * 24.542  play() setMediaItems start=3 isPlayingBefore=true
+                 * 24.777  AudioTrack pause(21729)        ← 被掐断
+                 * 24.863  AudioTrack start(21730)        ← 才从 176.6 秒
+                 * ```
+                 * 位置写 0 的话，只要有任何一条路径让播放器 prepare，
+                 * 它就**从 0 秒开始出声** —— 后面不管怎么 seek/重建，
+                 * 耳朵里已经先听到开头了，闪动必然存在。
                  *
-                 * 位置不靠这里恢复：`play(..., startPositionMs)` 在用户点播放时
-                 * 一次性交给 `setMediaItems`（见 `resumeRemembered`）。
+                 * ## 关于「会不会冷启动拉流」
+                 * 不会。`setMediaItems` 的起始位置只影响**将来 preparse 时的起点**，
+                 * 本身不触发生效；冷启动流程里已经没有任何 `prepare()` 了
+                 * （`publish()` 的自动 prepare 已在 #358 删除）。
                  */
-                p.setMediaItems(list, startIndex, 0L)
+                p.setMediaItems(list, startIndex, memory.positionMs.coerceAtLeast(0L))
             }
             /**
              * 用户口径（#1）**不要对占位 URL 调 prepare**。
@@ -1132,24 +1174,53 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      */
     private val downloadingArt = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
+    /**
+     * 2026-12-03（#359）**冷启动定位是否已完成**。
+     *
+     * 起播瞬间 `currentPosition` 还是 0（seek 未落地），
+     * `saveMemory()` 会把 0 写进磁盘，覆盖记忆位置。
+     * 只有确认「当前曲目 == 记忆曲目 且 位置已接近记忆值（±3 秒）」之后才放开写入。
+     * 见 `saveMemory()` 里的判断。
+     */
+    @Volatile
+    private var initialSeekSettled = false
+
 
     private fun localOrRemoteArtwork(itemId: String, remoteUrl: String?): Uri? {
         if (itemId.isBlank()) return remoteUrl?.let(Uri::parse)
         val dir = java.io.File(context.filesDir, "sessionart")
         val file = java.io.File(dir, itemId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".jpg")
         if (file.exists() && file.length() > 0) {
+            /**
+             * 2026-12-03（#359）**给系统媒体读取方逐个授权，否则 FileProvider 抛
+             * `SecurityException: Permission Denial (not exported)`**。
+             *
+             * flash3.log 里 SystemUI 反复：
+             * ```
+             * SystemUI: content://com.netease.cloudmusic.updates/sessionart/item-25102.jpg
+             *   → SecurityException: Permission Denial
+             * ```
+             * 原因：`grantUriPermission` 只授给了 `com.android.systemui`，
+             * 但读图的实际还有 `MediaDataManager` / 通知栏 / 锁屏等多个进程。
+             * 这里把常见读取方全部授权一遍，同时**保留远程 URL 作为兜底**，
+             * 万一某个进程仍拿不到权限，系统会退回去下载（能显示，只是费流量）。
+             */
             return runCatching {
                 val uri = androidx.core.content.FileProvider.getUriForFile(
                     context,
                     context.packageName + ".updates",
                     file,
                 )
-                runCatching {
-                    context.grantUriPermission(
-                        "com.android.systemui",
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    )
+                listOf(
+                    "com.android.systemui",
+                    "android",
+                    "com.android.providers.media.module",
+                    "com.coloros.systemui",
+                    "com.oplus.systemui",
+                ).forEach { pkg ->
+                    runCatching {
+                        context.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
                 }
                 uri
             }.getOrNull() ?: remoteUrl?.let(Uri::parse)
@@ -1477,9 +1548,44 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             "play() setMediaItems tracks=${tracks.size} start=$start ctx=$contextKey stateBefore=${p.playbackState} isPlayingBefore=${p.isPlaying}\n" +
                 android.util.Log.getStackTraceString(Throwable()),
         )
-        p.setMediaItems(tracks.map { toMediaItem(it, urls) }, start, startPositionMs.coerceAtLeast(0L))
-        p.prepare()
-        p.play()
+        /**
+         * 2026-12-03（#359）**调用 `setMediaItems` 的瞬间二次判重，禁止重建相同队列**。
+         *
+         * ## 为什么不能靠上层 `alreadyOnIt`
+         * `resumeRemembered()` 里那段判断是在**异步操作之前**做的，
+         * 那时 `curUri` 还是占位 `etkn-music://`（`resolve()` 还没跑），
+         * 所以 `alreadyOnIt` 恒为 false → 照常重建 → 掐断正在播的声音。
+         *
+         * ## 正确时机
+         * 就在即将调用 `setMediaItems` 的这一行之前查：
+         * ```text
+         * 播放器里已有内容 && 当前曲目就是目标曲目 && 队列条数一致
+         *   ├─ 位置已经接近目标（±2 秒）→ 只 play()，绝不重建
+         *   └─ 位置偏差大               → seekTo + play()，绝不重建
+         * 否则（队列空 / 换了歌 / 队列条数不一致）→ 才 setMediaItems 一次
+         * ```
+         * 这样即使中途有别的路径先起播了，也不会被再一次重建掐断。
+         */
+        val sameQueueOnAir = p.mediaItemCount == tracks.size &&
+            p.currentMediaItem?.mediaId == tracks[start].id
+        if (sameQueueOnAir) {
+            val cur = p.currentPosition
+            val near = kotlin.math.abs(cur - startPositionMs) <= 2_000L
+            android.util.Log.i(
+                "ETKN-Music",
+                "play(): 队列已在播放器里且同一首，跳过重建 " +
+                    "(cur=$cur target=$startPositionMs near=$near state=${p.playbackState})",
+            )
+            if (!near && startPositionMs > 0L) {
+                runCatching { p.seekTo(startPositionMs) }
+            }
+            if (p.playbackState == Player.STATE_IDLE) runCatching { p.prepare() }
+            p.play()
+        } else {
+            p.setMediaItems(tracks.map { toMediaItem(it, urls) }, start, startPositionMs.coerceAtLeast(0L))
+            p.prepare()
+            p.play()
+        }
         /**
          * 后台补齐「当前这首 + 邻近 2 首」的完整详情。
          * 补齐后替换对应的 MediaItem，不影响正在播放的进度。
