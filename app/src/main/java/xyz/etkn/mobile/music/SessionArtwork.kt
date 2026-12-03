@@ -60,7 +60,9 @@ object SessionArtwork {
     fun local(context: Context, itemId: String): Uri? {
         if (itemId.isBlank()) return null
         val f = fileOf(context, itemId)
-        return if (f.exists() && f.length() > 0) Uri.fromFile(f) else null
+        val hit = f.exists() && f.length() > 0
+        android.util.Log.i("ETKN-Artwork", "local item=$itemId hit=$hit file=${f.absolutePath} len=${if (hit) f.length() else 0}")
+        return if (hit) Uri.fromFile(f) else null
     }
 
     /**
@@ -85,6 +87,7 @@ object SessionArtwork {
         runCatching {
             val req = okhttp3.Request.Builder().url(url).build()
             client.newCall(req).execute().use { resp ->
+                android.util.Log.i("ETKN-Artwork", "prefetch item=$itemId code=${resp.code} len=${resp.body?.contentLength()}")
                 if (!resp.isSuccessful) return@use
                 val body = resp.body ?: return@use
                 if (body.contentLength() > MAX_BYTES) return@use
@@ -92,7 +95,8 @@ object SessionArtwork {
                 if (bytes.size > MAX_BYTES) return@use
                 val tmp = File(f.parentFile, f.name + ".tmp")
                 tmp.writeBytes(bytes)
-                tmp.renameTo(f)
+                val ok = tmp.renameTo(f)
+                android.util.Log.i("ETKN-Artwork", "saved item=$itemId bytes=${bytes.size} ok=$ok path=${f.absolutePath}")
                 trim(context)
             }
         }
