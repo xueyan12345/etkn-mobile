@@ -834,7 +834,26 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         val expectedCount = memory.queueIds.size.coerceAtLeast(1)
         val alreadyLoaded = p.mediaItemCount == expectedCount &&
             p.currentMediaItem?.mediaId == memory.itemId
-        if (p.mediaItemCount > 0 && (p.playbackState != Player.STATE_IDLE || alreadyLoaded)) {
+        /**
+         * 2026-12-03（#372）**只有 1 首预装曲时绝不能早退**，否则播放列表只剩那一首。
+         *
+         * ## 日志实证（1.82.3，01:44:36）
+         * ```
+         * 36.017  同步 prepare+play 生效，mediaItemCount=1 state=2(BUFFERING)
+         * 36.050  restoreForResumption 进入，记忆队列 q=12
+         *          → 旧条件 `state != STATE_IDLE` 成立 → 直接早退
+         *          → 后面的 addMediaItems 补全逻辑根本没跑
+         * 结果：播放列表只剩预装的那 1 首
+         * ```
+         * 冷启动秒播时播放器已经进 BUFFERING，但队列里**只有预装的 1 首**，
+         * 这个状态恰恰是最需要往下走补全的。
+         *
+         * ## 新条件
+         * - `alreadyLoaded`：条数和当前曲目都对上了 → 真已恢复，可早退；
+         * - `mediaItemCount > 1 && state != IDLE`：队列是多首且已进状态 → 可早退；
+         * - 其余（就 1 首 / IDLE）→ 继续往下，走 `addMediaItems` 无感补全。
+         */
+        if (alreadyLoaded || (p.mediaItemCount > 1 && p.playbackState != Player.STATE_IDLE)) {
             android.util.Log.i(
                 "ETKN-Music",
                 "restore: 已有内容(state=${p.playbackState}, sameQueue=$alreadyLoaded)，只补队列状态",
