@@ -95,6 +95,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.ui.text.input.ImeAction
 
 @Composable
 fun DiscoverScreen() {
@@ -367,6 +370,12 @@ private fun DiscoverTopBar(
                         modifier = Modifier.fillMaxWidth(),
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = Color(0xFF000000)),
                         cursorBrush = SolidColor(Color(0xFF007AFF)),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        onKeyboardAction = {
+                            keyboard?.hide()
+                            onSearch(text.text.toString())
+                        },
                     )
                 }
                 Text(

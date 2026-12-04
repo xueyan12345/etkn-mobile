@@ -122,6 +122,9 @@ fun SearchScreen() {
     LaunchedEffect(text) {
         snapshotFlow { text.text.toString() }.collect(vm::onQuery)
     }
+    LaunchedEffect(vm.current, scope, paged.items.firstOrNull()?.id) {
+        grid.scrollToItem(0)
+    }
     // Open with the keyboard up, but only once this is the page shown: as a pre-composed pager
     // neighbour the focus request would scroll the pager here. Leaving the tab drops the keyboard.
     // 用户口径（2026-11-22）：切到搜索页不再自动弹输入法，点了搜索框才弹。
@@ -246,7 +249,8 @@ fun SearchScreen() {
             }
         }
         Column(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
+            Modifier.fillMaxWidth().background(IosSettingsBackground)
+                .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = Etkn.space.screen, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
