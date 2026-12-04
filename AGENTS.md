@@ -20,6 +20,18 @@
 5. **禁止擅自合并 / 删改 `.github/workflows/`**。`android.yml` 和
    `fake-package.yml` 两套并存是有原因的，动之前先问。
 
+6. **发布自动化（2026-12-04 用户定，不需要再问）**：ETKN Android 客户端代码推到 `main`
+   且 CI 的签名任务（`Sign with the fixed release key`）通过后，直接执行下面这套，不必先问版本号：
+   ```text
+   ① 取最新 v* tag，末位 patch +1（满 10 进下一位：1.84.10 → 1.85.0）
+   ② 写 release_notes_v<新版本>.md（简体中文、用户可见）
+   ③ commit → push main
+   ④ git tag -a v<新版本> → push 该 tag
+   ⑤ 触发 fake-package.yml（ref=<tag>，package_name=com.netease.cloudmusic），
+      由它发布 GitHub Release；签名固定用 FAKE_KEYSTORE_* 四件套
+   ```
+   只有 CI 失败、或工作区有未提交改动且来源不明时才停下来问。
+
 - 原生 Android 手机/平板客户端（Kotlin + Jetpack Compose + Material 3 Expressive），最低 Android 8 / API 26，目标 API 36。包名 `xyz.etkn.mobile`，GitHub 仓库 `Alumos/etkn-mobile`。
 - 服务端接口一律走 ETKN 专用 `/api/tv` 路由（接口来源见 ETKN TV 客户端源码与其 `docs/etkn-mobile-api.md`）；不回退到通用 Emby/Jellyfin 路由，不从 ID 拼接播放地址。客户端标识 `ETKN Mobile`。
 - 连接时严格识别 ETKN：`/api/health` → `/api/tv/System/Info/Public`（`ProductName=ETKN`, `TvApiVersion=1`）→ `/api/system/tv-discovery`，跨地址候选须校验同一实例 `Id`。
