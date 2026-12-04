@@ -993,10 +993,28 @@ class EtknApi(
         // 数据在 media.version_analysis.chapter_markers_json 里是全的（谷雨 30/30 集都有）。
         const val DETAIL_FIELDS = "MediaSources,MediaStreams,Overview,Chapters"
 
+        /**
+         * 各 collectionType 对应的服务端条目类型过滤。
+         *
+         * ## homevideos 必须同时包含 Video 和 Series（2026-12-04 修）
+         *
+         * ETKN 在 homevideos 库里建的条目类型**不统一**，同一套后端两种形态：
+         *   · LTX破解（library-17）      → 848 条全是 Video
+         *   · 国产视频合集（library-24）  → 25 条全是 Series（按合集分季）
+         *   · 推送下载（library-18）      → 14 Video + 1 Series
+         *
+         * 原来这里写死 `"Video"`，于是「国产视频合集」请求回来的
+         * TotalRecordCount=0 → 列表页显示「这里还没有内容」。
+         * 但「继续播放」走 /Items/Resume 不按类型过滤，所以那些片子
+         * 在续播里点得动 —— 用户看到的就是「库里空了但还能播」。
+         *
+         * 不能改成只 "Series"（LTX破解 848 条会全消失），
+         * 必须两个都要；服务端对逗号分隔的多类型是 OR 关系。
+         */
         fun includeTypesFor(collectionType: String?): String? = when (collectionType) {
             "movies" -> "Movie"
             "tvshows" -> "Series"
-            "homevideos" -> "Video"
+            "homevideos" -> "Video,Series"
             "boxsets" -> "BoxSet"
             "musicvideos" -> "MusicVideo"
             else -> "Movie,Series,Video"
