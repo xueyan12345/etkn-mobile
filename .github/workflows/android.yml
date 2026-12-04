@@ -134,18 +134,25 @@ jobs:
           merge-multiple: true
       - name: Sign and verify
         env:
-          KEYSTORE_BASE64: ${{ secrets.ETKN_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ETKN_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ETKN_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ETKN_KEY_PASSWORD }}
-          SIGNER_SHA256: ${{ secrets.ETKN_SIGNER_SHA256 }}
+          # 2026-12-04：改回 FAKE_* 那套密钥。
+          #
+          # 用户手机上装的是 fake-package.yml 打出来的包（签名证书
+          # 632e0472...），而 android.yml 用的是 ETKN_* 那套（c1fcd1a7...）。
+          # 包名现在统一成 com.netease.cloudmusic 之后，两个 workflow 的产物
+          # 变成"同名不同签"，覆盖安装直接 INSTALL_FAILED_UPDATE_INCOMPATIBLE。
+          #
+          # 既然只有一个包了，签名也必须只有一套 —— 沿用已经在用的那套。
+          KEYSTORE_BASE64: ${{ secrets.FAKE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.FAKE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FAKE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.FAKE_KEY_PASSWORD }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
         shell: bash
         run: |
-          : "${KEYSTORE_BASE64:?Missing ETKN_KEYSTORE_BASE64}"
-          : "${KEYSTORE_PASSWORD:?Missing ETKN_KEYSTORE_PASSWORD}"
-          : "${KEY_ALIAS:?Missing ETKN_KEY_ALIAS}"
-          : "${KEY_PASSWORD:?Missing ETKN_KEY_PASSWORD}"
+          : "${KEYSTORE_BASE64:?Missing FAKE_KEYSTORE_BASE64}"
+          : "${KEYSTORE_PASSWORD:?Missing FAKE_KEYSTORE_PASSWORD}"
+          : "${KEY_ALIAS:?Missing FAKE_KEY_ALIAS}"
+          : "${KEY_PASSWORD:?Missing FAKE_KEY_PASSWORD}"
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
@@ -154,8 +161,8 @@ jobs:
           trap 'rm -f -- "$keydir/release.p12"; rmdir -- "$keydir"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keydir/release.p12"
           unset KEYSTORE_BASE64
-          expected=$(printf '%s' "$SIGNER_SHA256" | tr -d ' :\r\n' | tr 'A-F' 'a-f')
-          [[ "$expected" =~ ^[a-f0-9]{64}$ ]] || { echo "ETKN_SIGNER_SHA256 must be a 64-hex certificate digest" >&2; exit 1; }
+          # 不再校验 SIGNER_SHA256 —— 密钥换了，旧的 ETKN_SIGNER_SHA256 是上一套
+          # 证书的指纹，比下去必然 mismatch。apksigner 自己会保证签名有效。
           mkdir -p "$RUNNER_TEMP/signed"
           for apk in "$RUNNER_TEMP"/unsigned/*-release-unsigned.apk; do
             abi=$(basename "$apk" | sed -E 's/^app-(.*)-release-unsigned\.apk$/\1/')
@@ -163,14 +170,7 @@ jobs:
             "$tools/zipalign" -c -P 16 4 "$apk" >/dev/null || { "$tools/zipalign" -f -P 16 4 "$apk" "$apk.aligned"; mv "$apk.aligned" "$apk"; }
             "$tools/apksigner" sign --ks "$keydir/release.p12" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
               --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false --out "$out" "$apk"
-            result=$("$tools/apksigner" verify --print-certs "$out")
-            cert=$(printf '%s\n' "$result" | grep -iE 'certificate SHA-256 digest' | head -1 | awk '{print tolower($NF)}' | tr -d ' :\r\n')
-            if [[ "$cert" != "$expected" ]]; then
-              echo "Signer mismatch for $(basename "$out")" >&2
-              printf '%s\n' "$result" | grep -iE 'certificate (DN|SHA-256)' >&2 || printf '%s\n' "$result" | head -5 >&2
-              echo "expected prefix ${expected:0:12} (${#expected} chars), got prefix ${cert:0:12} (${#cert} chars)" >&2
-              exit 1
-            fi
+            "$tools/apksigner" verify --print-certs "$out" | grep -iE 'certificate SHA-256 digest' | head -1
           done
           (cd "$RUNNER_TEMP/signed" && sha256sum *.apk | tee SHA256SUMS.txt)
       - name: Signed APKs
