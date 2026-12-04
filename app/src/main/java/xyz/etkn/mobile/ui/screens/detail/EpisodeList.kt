@@ -161,9 +161,30 @@ class EpisodeList(private val api: EtknApi, private val scope: CoroutineScope) {
                  * ```
                  * 绝大多数情况（新剧第一集、续播前几集）都落在第一支。
                  */
+                /**
+                 * **首屏只拉第 1 页的场景收窄**（2026-12-04 修「区间只到 80」）。
+                 *
+                 * ## 原来的 bug
+                 * ```kotlin
+                 * val anchorInFirstPage = first.items.isEmpty() || anchorId == null ||
+                 *     first.items.any { it.id == anchorId }
+                 * ```
+                 * 从**媒体库列表**点一部片子进来时 `anchorId == null` 恒为真 →
+                 * 只装了 80 集就 `return@launch`，后面的全不加载。
+                 *
+                 * 后果（用户实测「家庭视频」库，`乌拉电报` 5949 集）：
+                 *   · 选集区间只有一个 `1-80`
+                 *   · 区间按钮最多到 80，再往后翻不到
+                 *
+                 * ## 现在
+                 * 只有**确实给了 anchorId 且它就在第 1 页**时才算「够用」。
+                 * `anchorId == null`（从库列表进详情）不再算命中 ——
+                 * 用户要看的是整季，必须把区间算全。
+                 *
+                 * 首屏速度的优化仍然保留：有 anchor 且命中时立刻出画面。
+                 */
                 val anchorInFirstPage = first.items.isEmpty() ||
-                    anchorId == null ||
-                    first.items.any { it.id == anchorId }
+                    (anchorId != null && first.items.any { it.id == anchorId })
                 if (anchorInFirstPage && first.items.isNotEmpty()) {
                     _state.value = EpisodesState(
                         seasonId = seasonId,
