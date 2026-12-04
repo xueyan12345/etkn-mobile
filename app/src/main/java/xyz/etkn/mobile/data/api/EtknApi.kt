@@ -347,10 +347,22 @@ class EtknApi(
         LibraryCounts(movies.await(), series.await(), episodes.await())
     }
 
+    /**
+     * 全局搜索。
+     *
+     * `IncludeItemTypes` 必须带 `Video`：LTX破解 / 推送下载 两个库的条目类型是
+     * `Video`（少数 `Episode`），原来只写 `Movie,Series` 会把它们全部过滤掉——
+     * 实测搜「JUR-887」返回 0 条，加上 Video 立刻命中。
+     *
+     * 不加 `Episode`：家庭库「国产视频合集」有 26597 个 episode，加进来会把
+     * 每集都混进搜索结果，淹没番号。
+     *
+     * 不会串用户：结果由 `Users/{uid}` 的库权限过滤，xy 账号搜这些词仍是 0 条。
+     */
     suspend fun search(term: String, start: Int, limit: Int): ItemsPage {
         val path = query(
             "${u()}/Items",
-            "Recursive" to true, "IncludeItemTypes" to "Movie,Series", "Limit" to limit, "StartIndex" to start,
+            "Recursive" to true, "IncludeItemTypes" to "Movie,Series,Video", "Limit" to limit, "StartIndex" to start,
             "SortBy" to "SortName", "Fields" to "PrimaryImageAspectRatio,Overview,ProductionYear,CommunityRating,TMDbRating,UserData",
             "SearchTerm" to term,
         )
