@@ -443,15 +443,17 @@ private fun SearchResults(
     onRetryOnline: () -> Unit,
     onOpenOnline: (DiscoverItem) -> Unit,
 ) {
+    val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val cols = if (screenW >= 600) 5 else 3
     LazyVerticalGrid(
         state = grid,
-        columns = GridCells.Adaptive(if (LocalWindowLayout.current.wide) 150.dp else 118.dp),
+        columns = GridCells.Fixed(cols),
         contentPadding = PaddingValues(
             start = Etkn.space.screen, end = Etkn.space.screen,
             top = top, bottom = LocalBottomInset.current + 16.dp,
         ),
-        horizontalArrangement = Arrangement.spacedBy(Etkn.space.item),
-        verticalArrangement = Arrangement.spacedBy(Etkn.space.item),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (books.items.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "lib-h") {
