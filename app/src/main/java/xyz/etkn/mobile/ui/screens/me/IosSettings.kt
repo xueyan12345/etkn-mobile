@@ -11,6 +11,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -391,7 +396,14 @@ internal fun IosEntryRow(
     textColor: Color? = null,
     onClick: () -> Unit,
 ) {
-    val chip = chipColor ?: IosChipColor(label)
+    /**
+     * 2026-12-04（#373）**方块底色改成上浅下深的微渐变**。
+     *
+     * 参考图（iOS SF Symbols 那套）的图标底不是纯色，而是自上而下略深的
+     * 竖向渐变，看起来有轻微立体感、不呆板。
+     * 纯色在小尺寸下会显得"贴"在卡片上，渐变能把它"托"起来。
+     */
+    val chipBrush = chipColor?.let { Brush.verticalGradient(listOf(it, it)) } ?: iosChipBrush(label)
     // drawBehind 的 lambda 不是 @Composable 上下文，颜色必须先取出来
     val sepColor2 = iosSeparatorColor()
     Row(
@@ -404,7 +416,7 @@ internal fun IosEntryRow(
                 // 分隔线从图标右侧开始 —— 和 iOS 一致，不穿过彩色方块
                 drawLine(
                     color = sepColor2,
-                    start = Offset(16.dp.toPx() + 36.dp.toPx() + 12.dp.toPx(), y),
+                    start = Offset(16.dp.toPx() + 30.dp.toPx() + 14.dp.toPx(), y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx(),
                 )
@@ -448,23 +460,24 @@ internal fun IosEntryRow(
              * 现在尺寸回 34dp，圆角按用户选择保持 10dp（比原来的 9dp 稍圆一点）。
              * 图标 25dp 不变。
              */
-            Modifier.size(36.dp).background(chip, RoundedCornerShape(11.dp)),
+            /**
+             * 2026-12-04（#373）**方块 30dp / 圆角 8dp / 图标 17dp**。
+             *
+             * 用户要求对齐参考图（iOS SF Symbols）的精致度：
+             * 小一号的方块 + 更细的矢量图标，比原来 36dp 大色块更"精致"。
+             * 图标 17dp / 方块 30dp ≈ 57%，接近参考图的比例。
+             */
+            Modifier.size(30.dp).background(chipBrush, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.material3.Icon(
-                icon, null,
+                imageVector = sfIconFor(label) ?: icon,
+                contentDescription = null,
                 tint = Color.White,
-                /**
-                 * 图标 26dp / 方块 36dp ≈ 72%。
-                 *
-                 * 参考 App 的比例是 60%（44px 图标 / 72px 方块），
-                 * 但 Material 图标本身留白比人家的多，按 60% 会显得又小又空。
-                 * 72% 是让两种图标在色块里的「视觉重量」接近的实测值。
-                 */
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(17.dp),
             )
         }
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
             // #283：危险操作（退出登录）用传入的红色，其余用标准黑
             Text(label, fontSize = 17.sp, color = textColor ?: iosText())
             if (summary != null) {
@@ -564,4 +577,238 @@ private fun IosChipColor(label: String): Color = when {
      */
     label.contains("退出") || label.contains("删除") -> Color(0xFFFF483D)   // systemRed
     else -> Color(0xFF0B80FF)
+}
+
+/**
+ * 2026-12-04（#373）**彩色方块的竖向微渐变**（上浅下深）。
+ *
+ * 与 [IosChipColor] 的区别只在于「一层色」变「两层色」：
+ * 色相完全相同，只是顶部 +8% 亮度、底部 -8% 亮度。
+ * 小尺寸下纯色会贴平，渐变能托出一点体积感。
+ *
+ * 关键词与 [IosChipColor] 保持一致（两处要同步改）。
+ */
+private fun iosChipBrush(label: String): Brush {
+    val (top, bottom) = when {
+        label.contains("收藏") || label.contains("喜欢") -> Color(0xFFFF5C80) to Color(0xFFFF2D55)
+        label.contains("下载") -> Color(0xFF5AD978) to Color(0xFF28B94E)
+        label.contains("外观") || label.contains("主题") -> Color(0xFFC774F0) to Color(0xFFA044D4)
+        label.contains("播放") || label.contains("解码") -> Color(0xFF3699FF) to Color(0xFF006EE6)
+        label.contains("媒体库") -> Color(0xFFFFB240) to Color(0xFFF08800)
+        label.contains("弹幕") || label.contains("字幕") -> Color(0xFFFF6459) to Color(0xFFE83328)
+        label.contains("缓存") -> Color(0xFF5AC8FA) to Color(0xFF2196D3)
+        label.contains("关于") || label.contains("更新") -> Color(0xFF7B79F2) to Color(0xFF5250CC)
+        label.contains("账号") || label.contains("设备") -> Color(0xFF7675E8) to Color(0xFF4F4EC4)
+        label.contains("日志") || label.contains("诊断") -> Color(0xFFFFDF4D) to Color(0xFFF5B800)
+        label.contains("搜索") -> Color(0xFFA8A8AE) to Color(0xFF838388)
+        label.contains("退出") || label.contains("删除") -> Color(0xFFFF6459) to Color(0xFFE83328)
+        else -> Color(0xFF3699FF) to Color(0xFF006EE6)
+    }
+    return Brush.verticalGradient(listOf(top, bottom))
+}
+
+/**
+ * 2026-12-04（#373）**按标签换用更精细的自绘矢量图标**。
+ *
+ * 为什么不用 Material Icons：Material 的线条粗细固定（stroke 约 2/24），
+ * 缩到 17dp 后细节糊成一块，而且很多图标是"实心块"风格，跟 iOS 的
+ * 干净线性/实心混合风格不像。这里按 SF Symbols 的造型手写路径：
+ * 圆角更大、留白更多、负空间（播放三角、弹幕横线、调色板色点）更明确。
+ *
+ * 返回 null → 调用方回退到原来传入的 Material 图标（未覆盖的项行为不变）。
+ */
+private fun sfIconFor(label: String): ImageVector? = when {
+    label.contains("收藏") || label.contains("喜欢") -> sfHeartIcon
+    label.contains("下载") -> sfDownloadCircleIcon
+    label.contains("主题") || label.contains("外观") -> sfPaletteIcon
+    label.contains("媒体库") -> sfGridIcon
+    label.contains("播放") -> sfPlayScreenIcon
+    label.contains("弹幕") -> sfDanmakuBubbleIcon
+    label.contains("缓存") -> sfFolderIcon
+    label.contains("关于") -> sfInfoCircleIcon
+    else -> null
+}
+
+/** 心形（收藏）。 */
+private val sfHeartIcon: ImageVector by lazy {
+    ImageVector.Builder("sf_heart", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(12f, 20.4f)
+            curveTo(11.6f, 20.4f, 3.2f, 15.1f, 3.2f, 8.9f)
+            curveTo(3.2f, 5.8f, 5.6f, 3.6f, 8.3f, 3.6f)
+            curveTo(9.9f, 3.6f, 11.2f, 4.4f, 12f, 5.6f)
+            curveTo(12.8f, 4.4f, 14.1f, 3.6f, 15.7f, 3.6f)
+            curveTo(18.4f, 3.6f, 20.8f, 5.8f, 20.8f, 8.9f)
+            curveTo(20.8f, 15.1f, 12.4f, 20.4f, 12f, 20.4f)
+            close()
+        }
+    }.build()
+}
+
+/** 圆形下载（外圆 + 镂空向下箭头）。 */
+private val sfDownloadCircleIcon: ImageVector by lazy {
+    ImageVector.Builder("sf_download", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+            moveTo(12f, 2.2f)
+            arcTo(9.8f, 9.8f, 0f, true, true, 11.99f, 2.2f)
+            close()
+            moveTo(11.1f, 7.2f)
+            horizontalLineTo(12.9f)
+            verticalLineTo(13.2f)
+            lineTo(15.2f, 10.9f)
+            lineTo(16.5f, 12.2f)
+            lineTo(12f, 16.7f)
+            lineTo(7.5f, 12.2f)
+            lineTo(8.8f, 10.9f)
+            lineTo(11.1f, 13.2f)
+            close()
+        }
+    }.build()
+}
+
+/** 调色板（外观/主题）。 */
+private val sfPaletteIcon: ImageVector by lazy {
+    ImageVector.Builder("sf_palette", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+            moveTo(12f, 2.5f)
+            curveTo(6.75f, 2.5f, 2.5f, 6.75f, 2.5f, 12f)
+            curveTo(2.5f, 17.25f, 6.75f, 21.5f, 12f, 21.5f)
+            curveTo(13.3f, 21.5f, 14.3f, 20.5f, 14.3f, 19.3f)
+            curveTo(14.3f, 18.7f, 14.1f, 18.2f, 13.7f, 17.8f)
+            curveTo(13.3f, 17.4f, 13.1f, 16.9f, 13.1f, 16.4f)
+            curveTo(13.1f, 15.2f, 14.1f, 14.3f, 15.3f, 14.3f)
+            horizontalLineTo(17.6f)
+            curveTo(19.8f, 14.3f, 21.5f, 12.6f, 21.5f, 10.4f)
+            curveTo(21.5f, 5.9f, 17.3f, 2.5f, 12f, 2.5f)
+            close()
+            moveTo(6.8f, 11.2f)
+            arcTo(1.3f, 1.3f, 0f, true, true, 6.79f, 11.2f)
+            close()
+            moveTo(9.3f, 7.2f)
+            arcTo(1.3f, 1.3f, 0f, true, true, 9.29f, 7.2f)
+            close()
+            moveTo(14.5f, 7.2f)
+            arcTo(1.3f, 1.3f, 0f, true, true, 14.49f, 7.2f)
+            close()
+            moveTo(17.3f, 10.7f)
+            arcTo(1.3f, 1.3f, 0f, true, true, 17.29f, 10.7f)
+            close()
+        }
+    }.build()
+}
+
+/** 四宫格（媒体库）。 */
+private val sfGridIcon: ImageVector by lazy {
+    ImageVector.Builder("sf_grid", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.White)) {
+            fun box(x: Float, y: Float, s: Float = 7.6f, r: Float = 2.1f) {
+                moveTo(x + r, y)
+                horizontalLineTo(x + s - r)
+                quadTo(x + s, y, x + s, y + r)
+                verticalLineTo(y + s - r)
+                quadTo(x + s, y + s, x + s - r, y + s)
+                horizontalLineTo(x + r)
+                quadTo(x, y + s, x, y + s - r)
+                verticalLineTo(y + r)
+                quadTo(x, y, x + r, y)
+                close()
+            }
+            box(3.4f, 3.4f)
+            box(13.0f, 3.4f)
+            box(3.4f, 13.0f)
+            box(13.0f, 13.0f)
+        }
+    }.build()
+}
+
+/** 屏幕 + 播放三角（播放设置）。 */
+private val sfPlayScreenIcon: ImageVector by lazy {
+    ImageVector.Builder("sf_play_screen", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+            moveTo(5.2f, 4.5f)
+            horizontalLineTo(18.8f)
+            quadTo(21.2f, 4.5f, 21.2f, 6.9f)
+            verticalLineTo(17.1f)
+            quadTo(21.2f, 19.5f, 18.8f, 19.5f)
+            horizontalLineTo(5.2f)
+            quadTo(2.8f, 19.5f, 2.8f, 17.1f)
+            verticalLineTo(6.9f)
+            quadTo(2.8f, 4.5f, 5.2f, 4.5f)
+            close()
+            moveTo(9.8f, 8.6f)
+            lineTo(15.8f, 12f)
+            lineTo(9.8f, 15.4f)
+            close()
+        }
+    }.build()
+}
+
+/** 弹幕气泡（气泡 + 两条镂空横线）。 */
+private val sfDanmakuBubbleIcon: ImageVector by lazy {
+    ImageVector.Builder("sf_danmaku", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+            moveTo(5.5f, 4.2f)
+            horizontalLineTo(18.5f)
+            quadTo(21f, 4.2f, 21f, 6.7f)
+            verticalLineTo(14.5f)
+            quadTo(21f, 17f, 18.5f, 17f)
+            horizontalLineTo(10.2f)
+            lineTo(6.4f, 20.1f)
+            lineTo(6.4f, 17f)
+            horizontalLineTo(5.5f)
+            quadTo(3f, 17f, 3f, 14.5f)
+            verticalLineTo(6.7f)
+            quadTo(3f, 4.2f, 5.5f, 4.2f)
+            close()
+            moveTo(6.8f, 8.4f)
+            horizontalLineTo(17.2f)
+            verticalLineTo(10.0f)
+            horizontalLineTo(6.8f)
+            close()
+            moveTo(6.8f, 11.6f)
+            horizontalLineTo(14.0f)
+            verticalLineTo(13.2f)
+            horizontalLineTo(6.8f)
+            close()
+        }
+    }.build()
+}
+
+/** 文件夹（缓存管理）。 */
+private val sfFolderIcon: ImageVector by lazy {
+    ImageVector.Builder("sf_folder", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.White)) {
+            moveTo(4.2f, 5.2f)
+            horizontalLineTo(9.2f)
+            lineTo(11.0f, 7.2f)
+            horizontalLineTo(19.8f)
+            quadTo(21.4f, 7.2f, 21.4f, 8.8f)
+            verticalLineTo(17.4f)
+            quadTo(21.4f, 19.0f, 19.8f, 19.0f)
+            horizontalLineTo(4.2f)
+            quadTo(2.6f, 19.0f, 2.6f, 17.4f)
+            verticalLineTo(6.8f)
+            quadTo(2.6f, 5.2f, 4.2f, 5.2f)
+            close()
+        }
+    }.build()
+}
+
+/** 圆形 i（关于软件）。 */
+private val sfInfoCircleIcon: ImageVector by lazy {
+    ImageVector.Builder("sf_info", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.White), pathFillType = PathFillType.EvenOdd) {
+            moveTo(12f, 2.2f)
+            arcTo(9.8f, 9.8f, 0f, true, true, 11.99f, 2.2f)
+            close()
+            moveTo(12f, 6.8f)
+            arcTo(1.1f, 1.1f, 0f, true, true, 11.99f, 6.8f)
+            close()
+            moveTo(11.0f, 10.5f)
+            horizontalLineTo(13.0f)
+            verticalLineTo(17.0f)
+            horizontalLineTo(11.0f)
+            close()
+        }
+    }.build()
 }
