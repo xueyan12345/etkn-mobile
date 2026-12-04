@@ -211,7 +211,10 @@ internal fun FilterSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("隐藏已入库", fontSize = 17.sp, color = Color(0xFF000000), modifier = Modifier.weight(1f))
-                Switch(checked = draft.hideInLibrary, onCheckedChange = { draft = draft.copy(hideInLibrary = it) })
+                xyz.etkn.mobile.ui.screens.me.IosSwitch(
+                    checked = draft.hideInLibrary,
+                    onChange = { draft = draft.copy(hideInLibrary = it) },
+                )
             }
             /**
              * #300：`OutlinedButton` 描边 + `Button` 填色 → iOS 一对按钮。

@@ -1010,9 +1010,9 @@ internal fun WifiExitSettings(settings: Settings) {
                 color = iosText(),
                 modifier = Modifier.weight(1f),
             )
-            Switch(
+            IosSwitch(
                 checked = settings.wifiExitEnabled,
-                onCheckedChange = { on ->
+                onChange = { on ->
                     scope.launch { graph.settings.setWifiExitEnabled(on) }
                     if (on) {
                         xyz.etkn.mobile.music.WifiExitGuard.start(context.applicationContext)

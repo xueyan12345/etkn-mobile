@@ -295,7 +295,7 @@ internal fun IosSwitchRow(
  * 不用 Material3 的 Switch，因为它的轨道形状和颜色都是 Material 语言。
  */
 @Composable
-private fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val trackW = 51.dp
     val trackH = 31.dp
     val knob = 27.dp

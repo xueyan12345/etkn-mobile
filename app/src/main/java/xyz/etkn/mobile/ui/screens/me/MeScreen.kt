@@ -626,7 +626,7 @@ private fun AccountRow(
         if (avatar != null) {
             xyz.etkn.mobile.ui.components.Artwork(
                 avatar,
-                Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)),
+                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape),
                 account.userName,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 background = Color.Transparent,
@@ -634,7 +634,7 @@ private fun AccountRow(
         } else {
             // 没有头像 → 蓝底白人的方块（iOS 设置页里「账号」那一项的样子）
             Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF007AFF)),
+                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF007AFF)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.Person, null, Modifier.size(20.dp), tint = Color.White)

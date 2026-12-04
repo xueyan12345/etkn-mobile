@@ -431,7 +431,10 @@ internal fun ImageSheet(item: Item, menu: ItemMenu) {
                     }
                 }
                 Text("全部语言", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp))
-                Switch(checked = allLanguages, onCheckedChange = { allLanguages = it })
+                xyz.etkn.mobile.ui.screens.me.IosSwitch(
+                    checked = allLanguages,
+                    onChange = { allLanguages = it },
+                )
             }
         }
         val candidates = cache[allLanguages]?.filter { it.str("type").equals(kind.wire, ignoreCase = true) }

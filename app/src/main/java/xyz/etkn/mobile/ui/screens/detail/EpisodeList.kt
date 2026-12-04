@@ -193,11 +193,22 @@ class EpisodeList(private val api: EtknApi, private val scope: CoroutineScope) {
                         anchorId = anchorId,
                         loading = false,
                     )
-                    return@launch
                 }
 
                 // 还需要补的起点列表（每次 80 条）
                 val starts = (first.items.size until total step PAGE_SIZE).toList()
+                if (starts.isEmpty()) {
+                    if (_state.value.loading) {
+                        _state.value = EpisodesState(
+                            seasonId = seasonId,
+                            items = first.items,
+                            total = total,
+                            anchorId = anchorId,
+                            loading = false,
+                        )
+                    }
+                    return@launch
+                }
 
                 /**
                  * 并发拉剩余页，**分批**避免一次打 30 个请求：

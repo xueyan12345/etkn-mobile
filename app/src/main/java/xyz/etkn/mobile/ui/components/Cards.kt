@@ -84,13 +84,22 @@ fun PosterCard(
             Artwork(url, Modifier.fillMaxSize(), item.name, placeholder = Icons.Rounded.Movie)
             PosterBadges(item)
             if (item.progress > 0f && !item.userData.played) {
-                LinearProgressIndicator(
-                    progress = { item.progress },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp).height(4.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = Etkn.tokens.onImageTrack,
-                    drawStopIndicator = {},
-                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(8.dp)
+                        .height(3.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Etkn.tokens.onImageTrack),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(item.progress.coerceIn(0f, 1f))
+                            .background(Color(0xFF007AFF), androidx.compose.foundation.shape.CircleShape),
+                    )
+                }
             }
         }
         if (showMeta) {
@@ -393,14 +402,22 @@ fun WideCard(
                 )
             }
             if (item.progress > 0f) {
-                LinearProgressIndicator(
-                    progress = { item.progress },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp).height(3.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = tokens.onImageTrack,
-                    drawStopIndicator = {},
-                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .height(3.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(tokens.onImageTrack),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(item.progress.coerceIn(0f, 1f))
+                            .background(Color(0xFF007AFF), androidx.compose.foundation.shape.CircleShape),
+                    )
+                }
             }
         }
         /**

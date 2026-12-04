@@ -836,7 +836,19 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
             if (paged.loading) item(span = { GridItemSpan(maxLineSpan) }) { InlineLoading() }
             if (paged.error != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { FilledTonalButton(onClick = vm::retry) { Text("加载失败，重试") } }
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(
+                            "加载失败，点击重试",
+                            fontSize = 15.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                            color = Color(0xFF007AFF),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFE3E3E8))
+                                .clickable(onClick = vm::retry)
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                        )
+                    }
                 }
             }
         }

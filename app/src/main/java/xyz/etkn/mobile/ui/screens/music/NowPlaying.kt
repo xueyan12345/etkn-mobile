@@ -1233,7 +1233,14 @@ fun MusicQueueSheet(
     /** 用户口径（#91）单曲从队列移除。 */
     onRemove: (Int) -> Unit,
 ) {
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+    // 2026-12-04：`isAppDark()` 实际签名是 isAppDark(settings)，别直接无参调。
+    // 复用 IosSettings 里现成的 @Composable 封装 iosDark()（内部就取 LocalSettings）。
+    val darkSheet = xyz.etkn.mobile.ui.screens.me.iosDark()
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        containerColor = if (darkSheet) Color(0xFF1C1C1E) else Color.White,
+    ) {
         /**
          * 用户口径（2026-11-27，#7）**播放列表加一个「一键清空」按钮**。
          *

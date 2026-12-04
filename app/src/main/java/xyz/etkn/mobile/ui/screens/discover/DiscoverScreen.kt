@@ -488,7 +488,17 @@ private fun DiscoverGrid(
         if (paged.error != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    FilledTonalButton(onClick = onRetry) { Text("加载失败，重试") }
+Text(
+                        "加载失败，点击重试",
+                        fontSize = 15.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        color = Color(0xFF007AFF),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFE3E3E8))
+                            .clickable(onClick = onRetry)
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    )
                 }
             }
         }
