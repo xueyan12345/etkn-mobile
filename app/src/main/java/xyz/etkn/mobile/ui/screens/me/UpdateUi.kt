@@ -289,12 +289,25 @@ private fun UpdatePanel(state: UpdateState) {
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         /**
-         * 2026-12-04 用户：「以后更新不加日志了，app里面更新不要显示任何日志，
-         * 只显示版本更新即可」。
+         * 2026-11-29（#262）**更新说明里过滤掉链接和英文串**。
          *
-         * 所以这里不再渲染 release.notes（更新说明正文），只留版本号
-         * ——版本号由调用方在标题区显示。原来那段「过滤链接和英文串」
-         * 的处理随之删掉（没有正文就不需要过滤了）。
+         * 用户原话：
+         *   「这个更新版本，上边的那些英文字母串啥的都不要」
+         *
+         * 截图里那串是 `https://github.com/.../compare/v1.26.7...v1.26.8` ——
+         * 它是 GitHub Release 的 body 里带的（我发版时写的 compare 链接），
+         * 对用户来说没有任何意义。
+         *
+         * 过滤规则：
+         * · 去掉整行 http/https 链接
+         * · 去掉整行只有 URL 或 markdown 链接语法的行
+         * · 去掉 `Full Changelog:` 这类 GitHub 自动追加的行
+         */
+        /**
+         * 2026-12-04 用户：「app内更新说明不要了」。
+         *
+         * 只在 App 里不显示；GitHub Release 正文里的 release_notes_<tag>.md
+         * 照常写（见 AGENTS.md 铁律第 4 条）。
          */
         val running = state.download is DownloadState.Running || state.download is DownloadState.Verifying
         // 用户口径（2026-11-26）：下载源选项框去掉，固定就用**唯一加速源 gh-proxy.com**

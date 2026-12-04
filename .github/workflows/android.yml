@@ -40,14 +40,9 @@ jobs:
           base=$(sed -n 's/^val baseVersionName = "\(.*\)"/\1/p' app/build.gradle.kts)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then name="${GITHUB_REF#refs/tags/v}"; else name="$base"; fi
           [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Invalid version $name" >&2; exit 1; }
-          # versionCode 必须随版本号单调递增（2026-12-04 修）。
-          #
-          # 原来是 code=$(( 1000 + GITHUB_RUN_NUMBER ))，放出 20442 这种两位数
-          # 量级的值；而历史版本用的是 major*1000000+minor*1000+patch（1.84.3
-          # → 1084003），手机上一比就是**降级**，系统直接拒绝安装。
-          #
-          # 现在两种算法取大者：既保证比历史版本高，也保证比上次构建高。
-          #   1.84.4 -> 1*1000000 + 84*1000 + 4 = 1084004
+          # versionCode 必须随版本号单调递增（2026-12-04 用户定的铁律，必须保留）。
+          # v1.84.x 用 1084006 这种七位量级；1000+run_number 只有 20442，
+          # 比它小 → 系统判降级直接拒装。两者取大。
           maj=$(echo "$name" | cut -d. -f1); maj=${maj:-0}
           min=$(echo "$name" | cut -d. -f2); min=${min:-0}
           pat=$(echo "$name" | cut -d. -f3); pat=${pat:-0}
@@ -133,15 +128,11 @@ jobs:
           path: ${{ runner.temp }}/unsigned
           merge-multiple: true
       - name: Sign and verify
+        # 🔴 铁律（2026-12-04 用户定，见仓库根 AGENTS.md）：
+        # 包名 com.netease.cloudmusic，**必须用 FAKE_KEYSTORE_* 四件套签名**。
+        # 绝对禁止改用 ETKN_KEYSTORE_* —— 证书不同（FAKE 632e0472 / ETKN c1fcd1a7），
+        # 用错就是 INSTALL_FAILED_UPDATE_INCOMPATIBLE，用户装不上。
         env:
-          # 2026-12-04：改回 FAKE_* 那套密钥。
-          #
-          # 用户手机上装的是 fake-package.yml 打出来的包（签名证书
-          # 632e0472...），而 android.yml 用的是 ETKN_* 那套（c1fcd1a7...）。
-          # 包名现在统一成 com.netease.cloudmusic 之后，两个 workflow 的产物
-          # 变成"同名不同签"，覆盖安装直接 INSTALL_FAILED_UPDATE_INCOMPATIBLE。
-          #
-          # 既然只有一个包了，签名也必须只有一套 —— 沿用已经在用的那套。
           KEYSTORE_BASE64: ${{ secrets.FAKE_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.FAKE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.FAKE_KEY_ALIAS }}
@@ -161,8 +152,8 @@ jobs:
           trap 'rm -f -- "$keydir/release.p12"; rmdir -- "$keydir"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keydir/release.p12"
           unset KEYSTORE_BASE64
-          # 不再校验 SIGNER_SHA256 —— 密钥换了，旧的 ETKN_SIGNER_SHA256 是上一套
-          # 证书的指纹，比下去必然 mismatch。apksigner 自己会保证签名有效。
+          # 不再比对 ETKN_SIGNER_SHA256：那是 ETKN_* 旧证书的指纹，
+          # 换用 FAKE_* 后必然 mismatch。apksigner 自己保证签名有效。
           mkdir -p "$RUNNER_TEMP/signed"
           for apk in "$RUNNER_TEMP"/unsigned/*-release-unsigned.apk; do
             abi=$(basename "$apk" | sed -E 's/^app-(.*)-release-unsigned\.apk$/\1/')

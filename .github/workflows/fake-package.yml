@@ -1,0 +1,200 @@
+name: Build Fake-Package APK
+
+# 用途：构建一个 applicationId 被替换成白名单包名（默认 com.netease.cloudmusic）的
+# 个人调试版本，让 OPPO「Car+ 车联」认为当前播放器是网易云音乐，
+# 从而启用它在车机卡片上的歌词显示（Car+ 有硬编码白名单，见 app/build.gradle.kts 注释）。
+#
+# 产物：一个独立签名的 APK，与正式版 xyz.etkn.mobile 共存，互不影响。
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_name:
+        description: "伪装的目标包名"
+        required: true
+        default: "com.netease.cloudmusic"
+        type: choice
+        options:
+          - com.netease.cloudmusic
+          - com.heytap.music
+          - com.tencent.qqmusic
+          - com.kugou.android
+      version_name:
+        description: "版本名（留空自动）"
+        required: false
+        default: ""
+      version_code:
+        description: "versionCode（留空自动按构建号递增；发版不要手动填低值）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & sign fake-package APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          base=$(sed -n 's/^val baseVersionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          name="${{ inputs.version_name }}"
+          [ -n "$name" ] || name="${base}-fake"
+          # 2026-12-01：versionCode 原来读死 baseVersionCode（恒 113 → APK 恒 1132），
+          # 导致每次发版 versionCode 都不变：
+          #   · 系统判断「版本相同」→ 覆盖安装直接被跳过（连装都没装上去）
+          #   · 桌面/文件管理的图标缩略图缓存不刷新，一直显示旧图标
+          # 改成和 android.yml 一样的 run_number 递增；手动传 version_code 时优先用它。
+          # 2026-12-02：versionCode 必须随版本号单调递增，不能靠构建序号。
+          # 事故：连续触发多个构建时 run_number 会倒挂（1.79.62 的 run 早、序小，
+          # 1.79.61 反而序大）→ 系统判定 62 是降级 →「安装不上」。
+          # 改成从 version_name 的 major.minor.patch 直接算：
+          #   1.79.64 -> 1*1000000 + 79*1000 + 64 = 1079064
+          # 版本号涨则 code 必涨，永不倒挂。
+          code="${{ inputs.version_code }}"
+          if [ -z "$code" ]; then
+            majors=$(echo "$name" | cut -d. -f1)
+            minors=$(echo "$name" | cut -d. -f2)
+            patches=$(echo "$name" | cut -d. -f3)
+            arms=$(echo "$name" | cut -d. -f4)
+            majors=${majors:-0}; minors=${minors:-0}; patches=${patches:-0}
+            arms=$(( ${arms:-0} / 10 ))
+            code=$(( majors * 1000000 + minors * 1000 + patches + arms ))
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Building $name (code $code) as ${{ inputs.package_name }}"
+
+      - name: Build native bits
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > /dev/null
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          python3 scripts/build_bluray_native.py --ndk "$ANDROID_HOME/ndk/27.2.12479018" --work "$RUNNER_TEMP/bluray" --out app/src/main/jniLibs
+
+      - name: Assemble with fake package id
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          unset ETKN_KEYSTORE_FILE ETKN_KEYSTORE_PASSWORD ETKN_KEY_ALIAS ETKN_KEY_PASSWORD
+          ./gradlew --console=plain --stacktrace \
+            "-PetknVersionName=${{ steps.version.outputs.name }}" \
+            "-PetknVersionCode=${{ steps.version.outputs.code }}" \
+            "-PetknFakePackage=${{ inputs.package_name }}" \
+            :app:assembleRelease
+          ls -la app/build/outputs/apk/release/
+
+      - name: Sign with fixed keystore from secrets
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.FAKE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.FAKE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FAKE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.FAKE_KEY_PASSWORD }}
+        run: |
+          # 2026-12-01：签名材料改为仓库 Secrets 里的固定密钥。
+          # 之前每次构建都用 keytool 现场生成，签名每次都不同，
+          # 导致新包无法覆盖安装旧包（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。
+          # 现在固定一份，跨版本可以连续覆盖升级。
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          [ -d "$BT" ] || BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          : "${KEYSTORE_B64:?Missing FAKE_KEYSTORE_BASE64 secret}"
+          mkdir -p "$RUNNER_TEMP/sign"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sign/fake.keystore"
+          test -s "$RUNNER_TEMP/sign/fake.keystore" || { echo "keystore decode failed" >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/out"
+          shopt -s nullglob
+          for apk in app/build/outputs/apk/release/*.apk; do
+            base=$(basename "$apk" .apk)
+            "$BT/zipalign" -f -P 16 4 "$apk" "$RUNNER_TEMP/out/$base-aligned.apk" || \
+              "$BT/zipalign" -f 4 "$apk" "$RUNNER_TEMP/out/$base-aligned.apk"
+            "$BT/apksigner" sign \
+              --ks "$RUNNER_TEMP/sign/fake.keystore" \
+              --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEY_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+              --out "$RUNNER_TEMP/out/$base-signed.apk" \
+              "$RUNNER_TEMP/out/$base-aligned.apk"
+            "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/out/$base-signed.apk" | head -2
+          done
+          ls -la "$RUNNER_TEMP/out/"
+          rm -f "$RUNNER_TEMP/sign/fake.keystore"
+
+      - name: Verify package id
+        shell: bash
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for apk in "$RUNNER_TEMP"/out/*-signed.apk; do
+            pkg=$("$BT/aapt2" dump badging "$apk" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+            echo "$(basename "$apk") -> $pkg"
+            [ "$pkg" = "${{ inputs.package_name }}" ] || { echo "包名不对: $pkg" >&2; exit 1; }
+          done
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fake-package-apk
+          path: ${{ runner.temp }}/out/*-signed.apk
+          retention-days: 14
+
+  # 2026-12-01：伪装版已转正（applicationId = com.netease.cloudmusic），
+  # 以后就是主力版本。之前这个工作流只产 artifact、不发布 Release，
+  # 导致 App 内「检查更新」看不到新版本。现在补齐：
+  # 手动触发时按输入的版本名建 tag 并发布 GitHub Release。
+  # 版本号已存在就跳过发布（避免重复跑失败）。
+  release:
+    name: Publish GitHub Release
+    needs: [build]
+    if: ${{ inputs.version_name != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: fake-package-apk
+          path: ${{ runner.temp }}/release
+      - name: Rename assets
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/release"
+          V="${{ inputs.version_name }}"
+          for f in *-signed.apk; do
+            abi=$(echo "$f" | sed -E 's/^app-(.*)-release-unsigned-signed\.apk$/\1/')
+            mv "$f" "ETKN-Mobile-${V}-${abi}.apk"
+          done
+          sha256sum *.apk > SHA256SUMS.txt
+          ls -la
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ inputs.version_name }}
+        shell: bash
+        run: |
+          TAG="v${V}"
+          NOTES="release_notes_${TAG}.md"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$TAG 已存在，改为上传/覆盖资产"
+            gh release upload "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --clobber
+          elif [ -f "$NOTES" ]; then
+            gh release create "$TAG" "$RUNNER_TEMP"/release/* \
+              --repo "$GITHUB_REPOSITORY" --title "ETKN Mobile $TAG" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" "$RUNNER_TEMP"/release/* \
+              --repo "$GITHUB_REPOSITORY" --title "ETKN Mobile $TAG" --generate-notes
+          fi

@@ -1,5 +1,25 @@
 # ETKN Mobile 开发边界
 
+## 🔴 发版铁律（2026-12-04 用户定，违反一次就是发出去装不上）
+
+1. **包名固定 `com.netease.cloudmusic`**，只有这一个包。不存在「正式包 / 伪装包」双轨
+   ——「以后要抛弃正式包和伪装包的概念。你说的伪装包就是真正的正式包了。」
+
+2. **必须用 `FAKE_KEYSTORE_BASE64` / `FAKE_KEYSTORE_PASSWORD` / `FAKE_KEY_ALIAS` /
+   `FAKE_KEY_PASSWORD` 这四件套签名。绝对禁止改用 `ETKN_KEYSTORE_*`。**
+   两套密钥证书不同（FAKE `632e0472…` / ETKN `c1fcd1a7…`），用错就是
+   `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，用户装不上。
+
+3. **versionCode 按语义版本号单调递增**：`major*1000000 + minor*1000 + patch`
+   （1.84.6 → 1084006），与 `1000 + run_number` 取大者，防止倒挂判降级。
+
+4. **保留 `release_notes_<tag>.md`**，GitHub Release 正文照常写；
+   **保留 App 内更新说明弹窗**（`UpdateUi.kt` 里的 `release.notes` 渲染），
+   不得擅自删除或隐藏。
+
+5. **禁止擅自合并 / 删改 `.github/workflows/`**。`android.yml` 和
+   `fake-package.yml` 两套并存是有原因的，动之前先问。
+
 - 原生 Android 手机/平板客户端（Kotlin + Jetpack Compose + Material 3 Expressive），最低 Android 8 / API 26，目标 API 36。包名 `xyz.etkn.mobile`，GitHub 仓库 `Alumos/etkn-mobile`。
 - 服务端接口一律走 ETKN 专用 `/api/tv` 路由（接口来源见 ETKN TV 客户端源码与其 `docs/etkn-mobile-api.md`）；不回退到通用 Emby/Jellyfin 路由，不从 ID 拼接播放地址。客户端标识 `ETKN Mobile`。
 - 连接时严格识别 ETKN：`/api/health` → `/api/tv/System/Info/Public`（`ProductName=ETKN`, `TvApiVersion=1`）→ `/api/system/tv-discovery`，跨地址候选须校验同一实例 `Id`。
