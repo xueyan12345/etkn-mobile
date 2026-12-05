@@ -110,49 +110,14 @@ internal fun AboutSettings(
      * 诊断      保存播放日志（开关，从弹窗里提出来）/ 播放器日志（垫底）
      * ```
      */
-    IosGroupTitle("版本", first = true)
-    IosGroup {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("当前版本", fontSize = 17.sp, color = iosText(), modifier = Modifier.weight(1f))
-            Text(
-                "v${BuildConfig.VERSION_NAME}" + when {
-                    state.upToDate -> " · 已是最新"
-                    state.release != null -> " · 可更新到 v${state.release!!.version}"
-                    else -> ""
-                },
-                fontSize = 15.sp,
-                color = IOSValue,
-            )
-        }
-        // #345：**自动检查在上、检查更新在下**（用户要求调换位置）
-        SwitchRow("自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .clickable(enabled = !state.checking) { graph.updates.check() }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "检查更新", fontSize = 17.sp,
-                color = if (state.checking) IOSValue else iosText(),
-                modifier = Modifier.weight(1f),
-            )
-            if (state.checking) {
-                EtknLoading(Modifier.size(20.dp), size = 5.dp)
-            } else {
-                IosChevron()
-            }
-        }
-        state.error?.let {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(it, fontSize = 13.sp, color = Color(0xFFD9534F))
-            }
-        }
-    }
+    /**
+     * 2026-12-05（用户口径）**「版本」整块挪到页面最底部**。
+     *
+     * 用户原话：「把这个版本这个一整块放到最下边」（截图圈的就是「版本 / 当前版本 v1.86.4 / 自动检查」这块）
+     *
+     * 顺序变为：新版本（有更新时）→ 网络 → 诊断 → 版本（垫底）。
+     * 版本块本身内容一字未改，只是位置挪了。
+     */
 
     // 有更新时：版本 + 说明 + 下载按钮（那串 GitHub compare 链接已去掉）
     if (state.release != null) {
@@ -203,8 +168,58 @@ internal fun AboutSettings(
                 }
             }
         }
-        // 播放器日志垫底
         IosValueRow("导出日志", "导出") { onOpenLogs() }
+    }
+
+    /**
+     * 2026-12-05（用户口径）**「版本」块放到页面最底部**。
+     *
+     * 用户原话：「把这个版本这个一整块放到最下边」。
+     * 内容与原来完全一致（当前版本 / 自动检查 / 检查更新 / 错误提示），只换了位置。
+     * 这里是本页最后一块，所以 `IosGroupTitle` 不再传 `first`。
+     */
+    IosGroupTitle("版本")
+    IosGroup {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("当前版本", fontSize = 17.sp, color = iosText(), modifier = Modifier.weight(1f))
+            Text(
+                "v${BuildConfig.VERSION_NAME}" + when {
+                    state.upToDate -> " · 已是最新"
+                    state.release != null -> " · 可更新到 v${state.release!!.version}"
+                    else -> ""
+                },
+                fontSize = 15.sp,
+                color = IOSValue,
+            )
+        }
+        // #345：**自动检查在上、检查更新在下**（用户要求调换位置）
+        SwitchRow("自动检查", settings.autoUpdate) { scope.launch { graph.settings.setAutoUpdate(it) } }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .clickable(enabled = !state.checking) { graph.updates.check() }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "检查更新", fontSize = 17.sp,
+                color = if (state.checking) IOSValue else iosText(),
+                modifier = Modifier.weight(1f),
+            )
+            if (state.checking) {
+                EtknLoading(Modifier.size(20.dp), size = 5.dp)
+            } else {
+                IosChevron()
+            }
+        }
+        state.error?.let {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(it, fontSize = 13.sp, color = Color(0xFFD9534F))
+            }
+        }
     }
 
 }
