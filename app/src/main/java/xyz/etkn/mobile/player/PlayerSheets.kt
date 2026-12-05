@@ -87,6 +87,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import java.io.File
 import kotlin.math.abs
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 
 /** 2026-12-05（在线字幕）面板内的交互蓝，与 iOS 链接色一致。 */
 private val IosBlue = Color(0xFF0A84FF)
