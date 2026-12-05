@@ -92,13 +92,12 @@ fun SectionHeader(
              * 留白节奏由外层控制：`topPadding` 已从 18dp 提到 24dp（见 [Shelf]），
              * 标题到内容的间距反而收紧（4dp），形成"上松下紧"的分组感。
              */
-            style = MaterialTheme.typography.bodyMedium.copy(
-                // #352：13sp 用户反馈「有点太小了，稍微大一点点」→ 15sp
-                fontSize = 15.sp,
-                letterSpacing = 0.1.sp,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 20.sp,
+                letterSpacing = (-0.2).sp,
             ),
-            fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF8E8E93),
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF000000),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = if (arrow) Modifier else Modifier.weight(1f),
@@ -107,8 +106,8 @@ fun SectionHeader(
             Icon(
                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "查看全部",
-                tint = Color(0xFFC7C7CC),
-                modifier = Modifier.size(16.dp).padding(start = 2.dp),
+                tint = Color(0xFF8E8E93),
+                modifier = Modifier.size(20.dp).padding(start = 2.dp, top = 1.dp),
             )
         }
     }
@@ -138,7 +137,7 @@ fun Shelf(
      * 2026-11-29（#295）：用户说「首页媒体库那仨字上面好像有一行空行，可以稍微往上提一提」。
      * 原因是这个 18dp 是给"模块之间"的，第一个区块照吃就多出一行空白。
      */
-    topPadding: androidx.compose.ui.unit.Dp = 24.dp,
+    topPadding: androidx.compose.ui.unit.Dp = 20.dp,
     itemContent: @Composable (Item) -> Unit,
 ) {
     Column(modifier.fillMaxWidth().padding(top = topPadding)) {
@@ -155,7 +154,7 @@ fun Shelf(
             // Starts clear of the side dock but scrolls on under its glass.
             contentPadding = PaddingValues(start = LocalStartInset.current + Etkn.space.screen, end = Etkn.space.screen),
             horizontalArrangement = Arrangement.spacedBy(Etkn.space.item),
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = 10.dp),
         ) {
             items(items, key = { it.id.ifEmpty { it.key ?: it.name } }, contentType = { it.type }) { itemContent(it) }
         }

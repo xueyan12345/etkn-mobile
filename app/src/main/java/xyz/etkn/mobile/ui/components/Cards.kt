@@ -523,18 +523,6 @@ fun LibraryCard(
             Artwork(url, Modifier.fillMaxSize(), item.name, placeholder = libraryIcon(item.collectionType))
             Box(Modifier.fillMaxSize().background(Etkn.tokens.posterScrim))
         }
-        Text(
-            item.name,
-            // 用户口径（2026-11-22）：媒体库分类名（国产剧集/华语电影…）比上一版调大一档，
-            // 参考图里这个字是明显加粗、有分量的；区块标题（最新·xx）保持小一些。
-            // 用户口径（2026-11-23）：分类名居中（照参考图）。
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp, bottom = 4.dp),
-        )
     }
 }
 

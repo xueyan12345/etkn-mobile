@@ -341,9 +341,9 @@ internal fun Controls(
                 if (ui.sources.size > 1) {
                     TopLabeledAction(Icons.Rounded.VideoSettings, "版本", uiScale) { onSheet(Sheet.Versions) }
                 }
-                TopLabeledAction(Icons.Rounded.AspectRatio, resizeLabel, uiScale, onResize)
-                TopLabeledAction(Icons.Rounded.PictureInPictureAlt, "画中画", uiScale, onPip)
-                TopLabeledAction(Icons.Rounded.ScreenRotation, rotateLabel, uiScale, onRotate)
+                TopCustomLabeledAction(resizeLabel, uiScale, onResize) { AspectFitGlyph(uiScale) }
+                TopCustomLabeledAction("画中画", uiScale, onPip) { PipBadgeGlyph(uiScale) }
+                TopCustomLabeledAction(rotateLabel, uiScale, onRotate) { RotateScreenGlyph(uiScale) }
             }
             // 用户口径（2026-11-23）：右上角三点按钮 + 它打开的菜单**整个删掉**。
             // 只删显示 —— 菜单背后的功能全部保留（旋转屏幕顶栏另有按钮、
@@ -993,6 +993,100 @@ private fun TopLabeledAction(
             fontSize = (9.5f * scale).sp,
             maxLines = 1,
         )
+    }
+}
+
+/** 2026-12-05 顶栏带文字标签 + 自绘图标（对齐全套渲染图的车线图标样式）。 */
+@Composable
+private fun TopCustomLabeledAction(
+    label: String,
+    scale: Float,
+    onClick: () -> Unit,
+    glyph: @Composable () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = (7 * scale).dp, vertical = (4 * scale).dp),
+    ) {
+        Box(Modifier.size((21 * scale).dp), contentAlignment = Alignment.Center) { glyph() }
+        Spacer(Modifier.height((2 * scale).dp))
+        Text(
+            label,
+            color = Color.White.copy(alpha = 0.84f),
+            fontSize = (9.5f * scale).sp,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 四角框选 + 内部双箭头的画面比例图标（对齐渲染图样式）。 */
+@Composable
+private fun AspectFitGlyph(scale: Float) {
+    Canvas(Modifier.size((20 * scale).dp)) {
+        val s = 1.7f.dp.toPx()
+        val w = size.width
+        val h = size.height
+        val p = w * 0.12f
+        val arm = w * 0.24f
+        val c = Color.White
+        // 四角框
+        drawLine(c, androidx.compose.ui.geometry.Offset(p, p), androidx.compose.ui.geometry.Offset(p + arm, p), s, StrokeCap.Round)
+        drawLine(c, androidx.compose.ui.geometry.Offset(p, p), androidx.compose.ui.geometry.Offset(p, p + arm), s, StrokeCap.Round)
+        drawLine(c, androidx.compose.ui.geometry.Offset(w - p, p), androidx.compose.ui.geometry.Offset(w - p - arm, p), s, StrokeCap.Round)
+        drawLine(c, androidx.compose.ui.geometry.Offset(w - p, p), androidx.compose.ui.geometry.Offset(w - p, p + arm), s, StrokeCap.Round)
+        drawLine(c, androidx.compose.ui.geometry.Offset(p, h - p), androidx.compose.ui.geometry.Offset(p + arm, h - p), s, StrokeCap.Round)
+        drawLine(c, androidx.compose.ui.geometry.Offset(p, h - p), androidx.compose.ui.geometry.Offset(p, h - p - arm), s, StrokeCap.Round)
+        drawLine(c, androidx.compose.ui.geometry.Offset(w - p, h - p), androidx.compose.ui.geometry.Offset(w - p - arm, h - p), s, StrokeCap.Round)
+        drawLine(c, androidx.compose.ui.geometry.Offset(w - p, h - p), androidx.compose.ui.geometry.Offset(w - p, h - p - arm), s, StrokeCap.Round)
+        // 内部斜向缩放线
+        drawLine(c, androidx.compose.ui.geometry.Offset(w * 0.36f, h * 0.64f), androidx.compose.ui.geometry.Offset(w * 0.64f, h * 0.36f), s, StrokeCap.Round)
+    }
+}
+
+/** 圆角矩形框内嵌「PIP」字样（对齐渲染图样式）。 */
+@Composable
+private fun PipBadgeGlyph(scale: Float) {
+    Box(
+        Modifier
+            .size(width = (21 * scale).dp, height = (15 * scale).dp)
+            .border((1.5f * scale).dp, Color.White, RoundedCornerShape((3.5f * scale).dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "PIP",
+            color = Color.White,
+            fontSize = (7.2f * scale).sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = (8 * scale).sp,
+        )
+    }
+}
+
+/** 环形双向旋转箭头（对齐渲染图样式）。 */
+@Composable
+private fun RotateScreenGlyph(scale: Float) {
+    Canvas(Modifier.size((20 * scale).dp)) {
+        val s = 1.7f.dp.toPx()
+        val inset = size.width * 0.14f
+        val arcSize = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
+        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+        drawArc(
+            color = Color.White,
+            startAngle = 210f,
+            sweepAngle = 250f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = s, cap = StrokeCap.Round),
+        )
+        // 右上角箭头尖端
+        val ax = size.width * 0.72f
+        val ay = size.height * 0.22f
+        drawLine(Color.White, androidx.compose.ui.geometry.Offset(ax, ay), androidx.compose.ui.geometry.Offset(ax - 3.5f.dp.toPx(), ay - 1.5f.dp.toPx()), s, StrokeCap.Round)
+        drawLine(Color.White, androidx.compose.ui.geometry.Offset(ax, ay), androidx.compose.ui.geometry.Offset(ax - 0.5f.dp.toPx(), ay + 3.5f.dp.toPx()), s, StrokeCap.Round)
     }
 }
 

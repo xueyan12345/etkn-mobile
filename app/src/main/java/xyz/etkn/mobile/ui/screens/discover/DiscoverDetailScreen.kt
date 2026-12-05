@@ -235,7 +235,7 @@ private fun DiscoverHeader(item: DiscoverItem) {
     val tokens = Etkn.tokens
     Box(Modifier.fillMaxWidth()) {
         Artwork(
-            urls.tmdb(item.backdropPath, "w1280") ?: urls.tmdb(item.posterPath, "w780"),
+            urls.tmdb(item.backdropPath, "w1280"),
             Modifier.fillMaxWidth().then(if (LocalWindowLayout.current.wide) Modifier.height(420.dp) else Modifier.aspectRatio(16f / 10f)),
             item.title,
             placeholder = Icons.Rounded.Movie,
