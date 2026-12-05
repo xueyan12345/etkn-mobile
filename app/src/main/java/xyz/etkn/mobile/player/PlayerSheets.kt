@@ -163,7 +163,24 @@ internal fun PlayerSheet(
                      */
                     if (ui.textEnabled) {
                         ui.subtitleOffset?.let { SubtitleOffsetRow(it, session) }
-                        PanelGroupTitle("字幕显示")
+                        /** 2026-12-05：分组标题右侧放「恢复默认」，只在动过之后出现，避免常驻一个可点文字。 */
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("字幕显示", color = PanelMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            if (abs(ui.subtitleScale - 1.0f) > 0.02f || ui.subtitleBottomPct != 5) {
+                                Text(
+                                    "恢复默认",
+                                    color = IosBlue,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { session.setSubtitleStyle(1.0f, 5) }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                         PanelSliderRow(
                             label = "字幕大小",
                             value = ui.subtitleScale,
@@ -869,10 +886,20 @@ private fun OnlineSubtitleSearch(
                     .clickable(enabled = !busy && query.isNotBlank()) {
                         busy = true
                         error = null
+                        results = emptyList()
                         scope.launch {
-                            val list = SubtitleSearch.searchAll(graph.http.external, query)
-                            results = list.sortedBy { (it.durationMs?.let { d -> abs(d - videoMs) } ?: Long.MAX_VALUE) }
-                            if (list.isEmpty()) error = "两个源都没搜到，换个关键词试试"
+                            /**
+                             * 2026-12-05（搜索提速）**流式收集**：
+                             * 哪家先返回就先上屏，后面的继续往下追加，不再等最慢那家。
+                             */
+                            var got = 0
+                            SubtitleSearch.searchStream(graph.http.external, query).collect { list ->
+                                got = list.size
+                                results = list.sortedBy {
+                                    it.durationMs?.let { d -> abs(d - videoMs) } ?: Long.MAX_VALUE
+                                }
+                            }
+                            if (got == 0) error = "四个源都没搜到，换个关键词试试"
                             busy = false
                         }
                     }

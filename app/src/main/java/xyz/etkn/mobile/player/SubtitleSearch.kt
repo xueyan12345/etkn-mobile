@@ -16,6 +16,10 @@ import kotlinx.coroutines.withTimeout
 import java.util.zip.ZipInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * 2026-12-05（在线字幕）**纯本地的多源字幕搜索**。
@@ -46,7 +50,7 @@ object SubtitleSearch {
     private const val ZIMUKU = "https://srtku.com/search?q="
 
     /** 单源超时：任何一家挂了都不能拖住整轮搜索。 */
-    private const val SOURCE_TIMEOUT_MS = 8000L
+    private const val SOURCE_TIMEOUT_MS = 3500L
 
     /** 迅雷对同一个词限流时会返回空数组，换个 UA 再试是有效的（实测 4 轮内基本都能出）。 */
     private val UAS = listOf(
@@ -96,6 +100,58 @@ object SubtitleSearch {
         )
         jobs.awaitAll().flatten().distinctBy { it.downloadUrl }
     }
+
+    /**
+     * 2026-12-05（搜索提速）**短超时客户端**。
+     *
+     * 字幕站普遍不快，用播放器那个 20 秒的 client 会把「一个站挂了」变成
+     * 「整个搜索转 20 秒」。这里把连接/读完/整个调用都压到 3.5~4.5 秒。
+     */
+    fun shortClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
+        .connectTimeout(3500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .readTimeout(3500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .callTimeout(4500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        .build()
+
+    /**
+     * 2026-12-05（搜索提速）**流式增量返回**。
+     *
+     * 四家并发，谁先出结果就先推给界面，用户不用等最慢那家。
+     * 每来一批都重新去重并按「与视频时长差」排序交给上层（上层只负责展示）。
+     */
+    fun searchStream(
+        client: OkHttpClient,
+        query: String,
+    ): kotlinx.coroutines.flow.Flow<List<OnlineSubtitle>> = kotlinx.coroutines.flow.channelFlow {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            send(emptyList())
+            return@channelFlow
+        }
+        val c = shortClient(client)
+        val picked = java.util.Collections.synchronizedList(mutableListOf<OnlineSubtitle>())
+        val jobs = listOf(
+            launches(this) { guard { searchXunlei(c, q) } },
+            launches(this) { guard { searchCat(c, q) } },
+            launches(this) { guard { searchA4k(c, q) } },
+            launches(this) { guard { searchZimuku(c, q) } },
+        )
+        jobs.forEach { job ->
+            launch {
+                val got = job.await()
+                if (got.isNotEmpty()) {
+                    picked.addAll(got)
+                    val merged = picked.toList().distinctBy { it.downloadUrl }
+                    send(merged)
+                }
+            }
+        }
+    }
+
+    private fun kotlinx.coroutines.CoroutineScope.launches(
+        scope: kotlinx.coroutines.CoroutineScope,
+        block: suspend () -> List<OnlineSubtitle>,
+    ) = scope.async { block() }
 
     /** 单源超时 + 异常都吞掉，只返回它能给出的部分。 */
     private suspend fun guard(block: suspend () -> List<OnlineSubtitle>): List<OnlineSubtitle> =
@@ -401,4 +457,59 @@ object SubtitleSearch {
             r.body?.string()
         }
     }.getOrNull()
+}
+
+
+/**
+ * 2026-12-05（详情页搜索字幕）**下载一条字幕到本机，返回落地文件**。
+ *
+ * 从 [PlayerSheets] 里抽出来的：播放器和详情页都要同一套
+ * 「取直链 → 下载 → 必要时解 zip → 按扩展名定格式 → 存进 subtitles/<itemId>/」，
+ * 两处各写一遍迟早会走偏（之前一处支持 zip、另一处不支持就是这么来的）。
+ */
+object SubtitleSearchDownloads {
+
+    suspend fun download(
+        context: android.content.Context,
+        client: OkHttpClient,
+        sub: OnlineSubtitle,
+        itemId: String,
+    ): File? = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = when {
+                sub.source == "SubtitleCat" && sub.detailUrl != null ->
+                    SubtitleSearch.resolveCatDownloadUrl(client, sub.detailUrl) ?: return@runCatching null
+                else -> sub.downloadUrl
+            }
+            val referer = when (sub.source) {
+                "SubtitleCat" -> "https://www.subtitlecat.com/"
+                "A4K" -> "https://www.a4k.net/"
+                "Zimuku" -> "https://srtku.com/"
+                else -> null
+            }
+            val req = Request.Builder().url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+                .apply { if (referer != null) header("Referer", referer) }
+                .build()
+            var bytes = client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) return@runCatching null
+                r.body?.bytes() ?: return@runCatching null
+            }
+            if (bytes.isEmpty()) return@runCatching null
+            if (String(bytes, Charsets.UTF_8).trimStart().startsWith("<")) return@runCatching null
+
+            var ext = sub.format.lowercase().ifEmpty { "srt" }
+            if (SubtitleSearch.looksLikeZip(bytes) || ext == "zip") {
+                val picked = SubtitleSearch.extractSubtitleFromZip(bytes) ?: return@runCatching null
+                bytes = picked.first
+                ext = picked.second
+            }
+
+            val dir = SubtitleSearch.localSubDir(context, itemId)
+            val safeName = sub.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60).ifBlank { "subtitle" }
+            val file = File(dir, "$safeName.$ext")
+            file.writeBytes(bytes)
+            file
+        }.getOrNull()
+    }
 }

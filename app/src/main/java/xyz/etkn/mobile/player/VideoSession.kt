@@ -61,7 +61,15 @@ import java.util.Locale
 import java.io.File
 
 @Immutable
-data class TrackOption(val groupIndex: Int, val trackIndex: Int, val label: String, val selected: Boolean, val stream: MediaStream? = null)
+data class TrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val selected: Boolean,
+    val stream: MediaStream? = null,
+    /** 2026-12-05（字幕记忆）轨道 id：`local-<文件名>` / `ext-<index>` / 内嵌轨道的 format.id。 */
+    val formatId: String? = null,
+)
 
 /** 定时关闭: after [minutes], or at the end of the current title (minutes = 0). */
 enum class SleepTimer(val label: String, val minutes: Int) {
@@ -195,6 +203,14 @@ class VideoSession(
 
     /** 2026-12-05（字幕大小 / 位置）播放器偏好，跨集跨片共享；`_ui` 初值要用它，必须先声明。 */
     private val prefs by lazy { context.getSharedPreferences("etkn_player", android.content.Context.MODE_PRIVATE) }
+
+    /**
+     * 2026-12-05（字幕记忆）**每集记一份「上次手动选的字幕」**。
+     *
+     * 单独一个文件：它不是全局偏好，key 带 itemId，条目会随看的片变多而变多，
+     * 和「字幕大小」那种全局设置分开存更好清理。
+     */
+    private val subPrefs by lazy { context.getSharedPreferences("etkn_sub_prefs", android.content.Context.MODE_PRIVATE) }
 
     /**
      * 2026-12-05（字幕大小 / 位置）初值从偏好读，**必须在使用 prefs 之前定义**，
@@ -2594,6 +2610,8 @@ class VideoSession(
     fun attachLocalSubtitle(file: File, diffHint: String? = null) {
         val cur = source ?: return
         val pos = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        // 2026-12-05（字幕记忆）：刚挂上的这条就是用户这次的选择，记下来
+        item?.id?.let { subPrefs.edit().putString("pick_$it", "local:" + file.name).apply() }
         if (!released) {
             runCatching { playSource(cur, pos) }
                 .onFailure { Log.e(TAG, "挂载本地字幕失败", it) }
@@ -2650,7 +2668,7 @@ class VideoSession(
                         val external = format.id?.contains("ext-") == true
                         val stream = if (external) null else discStream(format, textStreams) ?: textStreams.getOrNull(textOrdinal++)
                         val server = stream ?: src?.subtitles?.firstOrNull { external && format.id?.endsWith("ext-${it.index}") == true }
-                        text += TrackOption(g, t, textLabel(format, stream), group.isTrackSelected(t), server)
+                        text += TrackOption(g, t, textLabel(format, stream), group.isTrackSelected(t), server, format.id)
                     }
                 }
             }
@@ -2746,13 +2764,48 @@ class VideoSession(
         val wantedAudioIndex = audioPreference ?: src.defaultAudioIndex
         settle(C.TRACK_TYPE_AUDIO, src.audio.firstOrNull { it.index == wantedAudioIndex }
             ?: src.audio.firstOrNull(), src.audio)
-        val subtitle = subtitlePreference
-            ?: src.defaultSubtitleIndex
-            ?: src.subtitles.firstOrNull { it.isDefault }?.index
+        /**
+         * 2026-12-05（字幕记忆）**优先级：详情页本次传入 > 本集记忆 > 服务端默认**。
+         *
+         * 用户手选过一条字幕，换集回来、退出重进都不该被打回默认。
+         * 只有这三层都没有时才落到 `isDefault`。
+         */
+        val savedPick = savedSubtitlePick()
+        var subtitle = subtitlePreference
+        var localPickName: String? = null
+        if (subtitle == null && savedPick != null) {
+            when {
+                savedPick == "off" -> subtitle = -1
+                savedPick.startsWith("local:") -> localPickName = savedPick.removePrefix("local:")
+                savedPick.startsWith("server:") ->
+                    subtitle = savedPick.removePrefix("server:").toIntOrNull()
+            }
+        }
+        if (subtitle == null) {
+            subtitle = src.defaultSubtitleIndex
+                ?: src.subtitles.firstOrNull { it.isDefault }?.index
+        }
         if (subtitle == -1 && C.TRACK_TYPE_TEXT in pendingDefaults) {
             pendingDefaults -= C.TRACK_TYPE_TEXT
             params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             changed = true
+        }
+        // 记忆命中本地字幕：按轨道 id 精确选中（它不在服务端的 subtitles 列表里）
+        if (localPickName != null && C.TRACK_TYPE_TEXT in pendingDefaults) {
+            val target = "local-" + localPickName
+            for (group in tracks.groups) {
+                if (group.type != C.TRACK_TYPE_TEXT) continue
+                for (t in 0 until group.length) {
+                    if (group.getTrackFormat(t).id == target && group.isTrackSupported(t)) {
+                        pendingDefaults -= C.TRACK_TYPE_TEXT
+                        if (!group.isTrackSelected(t)) {
+                            params.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, t))
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            changed = true
+                        }
+                    }
+                }
+            }
         }
         settle(C.TRACK_TYPE_TEXT, src.subtitles.firstOrNull { it.index == subtitle }, src.subtitles)
         if (changed) player.trackSelectionParameters = params.build()
@@ -2802,6 +2855,22 @@ class VideoSession(
         return true
     }
 
+    /** 把「这次选中的字幕」写成记忆；识别不出来就什么都不写（保持上一次）。 */
+    private fun rememberSubtitlePick(option: TrackOption) {
+        val id = item?.id ?: return
+        val formatId = option.formatId
+        val saved = when {
+            formatId != null && formatId.startsWith("local-") -> "local:" + formatId.removePrefix("local-")
+            option.stream != null -> "server:" + option.stream.index
+            formatId != null && formatId.startsWith("ext-") -> "server:" + formatId.removePrefix("ext-")
+            else -> null
+        } ?: return
+        subPrefs.edit().putString("pick_$id", saved).apply()
+    }
+
+    /** 读这集记住的字幕选择（"off" / "local:<文件名>" / "server:<index>"）。 */
+    private fun savedSubtitlePick(): String? = item?.id?.let { subPrefs.getString("pick_$it", null) }
+
     fun selectTrack(option: TrackOption) {
         val player = player ?: return
         val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
@@ -2810,6 +2879,16 @@ class VideoSession(
             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
             .setTrackTypeDisabled(group.type, false)
             .build()
+        /**
+         * 2026-12-05（字幕记忆）**记住这次手动选的字幕**。
+         *
+         * 之前每集都是「服务端默认优先」，用户手选一条之后换集/重进又被打回默认，
+         * 每次都得重选一遍。这里按轨道 id 分类存三种记忆：
+         *  · `local:<文件名>`  本机下载的字幕（id 形如 `local-xxx.srt`）
+         *  · `server:<index>`  服务端字幕（外挂 id 形如 `ext-3`，内嵌走 stream.index）
+         *  · `off`             用户主动关了字幕
+         */
+        if (group.type == C.TRACK_TYPE_TEXT) rememberSubtitlePick(option)
     }
 
     fun disableSubtitles() {
@@ -2818,6 +2897,7 @@ class VideoSession(
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
+        item?.id?.let { subPrefs.edit().putString("pick_$it", "off").apply() }
     }
 
     // ---------- Hand-off ----------

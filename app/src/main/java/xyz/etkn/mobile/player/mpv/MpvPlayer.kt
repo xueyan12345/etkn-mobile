@@ -560,8 +560,14 @@ class MpvPlayer(
      */
     fun setSubtitleStyle(scale: Float, bottomPct: Int) {
         if (released) return
-        MPVLib.setPropertyDouble("sub-scale", scale.coerceIn(0.6f, 1.8f).toDouble())
-        MPVLib.setPropertyInt("sub-pos", (100 - bottomPct).coerceIn(50, 100))
+        val s = scale.coerceIn(0.6f, 1.8f)
+        val b = bottomPct.coerceIn(0, 35)
+        // 用户动过任一项 → 强制覆盖内嵌样式；回到默认值就交还给 libass 自己的排版。
+        // 不设 sub-ass-override=force 时 ASS/SSA 会用内嵌样式，sub-scale/sub-pos 基本被忽略。
+        val custom = (kotlin.math.abs(s - 1.0f) > 0.02f) || (b != 5)
+        MPVLib.setPropertyString("sub-ass-override", if (custom) "force" else "yes")
+        MPVLib.setPropertyDouble("sub-scale", s.toDouble())
+        MPVLib.setPropertyString("sub-pos", (100 - b).coerceIn(50, 100).toString())
     }
 
     // ---------- mpv callbacks (event thread) ----------

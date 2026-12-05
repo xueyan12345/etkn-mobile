@@ -127,6 +127,19 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
     var lastEnginePref by remember {
         mutableStateOf<xyz.etkn.mobile.data.settings.PlayerEngine?>(null)
     }
+    /**
+     * 2026-12-05（字幕大小 / 位置）**拖动滑块立即重绘**。
+     *
+     * 只在 `update` 里改属性时，SubtitleView 有时要等下一次字幕事件才重排，
+     * 表现为「拖了没反应、过一会儿才变」。这里在值变化时主动套一遍并 `invalidate()`。
+     */
+    androidx.compose.runtime.LaunchedEffect(playerViewRef, ui.subtitleScale, ui.subtitleBottomPct) {
+        playerViewRef?.subtitleView?.apply {
+            applySubtitleGeometry(ui.subtitleScale, ui.subtitleBottomPct)
+            invalidate()
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(enginePrefRaw) {
         val real = enginePrefRaw ?: return@LaunchedEffect
         val prev = lastEnginePref
@@ -161,6 +174,15 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
     androidx.compose.runtime.LaunchedEffect(Unit) {
         runCatching { xyz.etkn.mobile.player.mpv.MpvAssets.prepare(context) }
     }
+
+    /**
+     * 2026-12-05（字幕大小 / 位置）**持有 PlayerView 引用**。
+     *
+     * `update` 只在重组时跑；用户拖滑块时 Compose 一定会重组，但图片层是 AndroidView，
+     * 单纯改属性不保证 SubtitleView 重绘（它自己算好排版才画）。这里留一份引用，
+     * 用一个专门的 LaunchedEffect 在值变化时强制 `invalidate()`。
+     */
+    var playerViewRef by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
     /**
      * 用户口径（2026-11-23 修「所有视频都默认竖屏」）：
      * 原来写 `context as? android.app.Activity` —— Compose 里 LocalContext 常常是
@@ -836,6 +858,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                             PlayerView(ctx)
                         }
                         pv.apply {
+                            playerViewRef = this
                             useController = false
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             setShutterBackgroundColor(android.graphics.Color.BLACK)
@@ -904,8 +927,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                     update = { view ->
                         view.resizeMode = ResizeModes[resize].first
                         view.subtitleView?.apply {
-                            setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 0.828f * ui.subtitleScale)
-                            setBottomPaddingFraction((ui.subtitleBottomPct / 100f).coerceIn(0f, 0.35f))
+                            applySubtitleGeometry(ui.subtitleScale, ui.subtitleBottomPct)
                         }
                     },
                     onRelease = { it.player = null },
@@ -1303,4 +1325,23 @@ private fun android.content.Context.findActivity(): android.app.Activity? {
         c = c.baseContext
     }
     return c as? android.app.Activity
+}
+
+
+/**
+ * 2026-12-05（字幕大小 / 位置）**把大小与底部位置真正套到 SubtitleView 上**。
+ *
+ * 关键一步是 `setApplyEmbeddedStyles(false)` / `setApplyEmbeddedFontSizes(false)`：
+ * 字幕文件自带样式（尤其 ASS/SSA 的 `Style:` 段）时，SubtitleView 默认以内嵌样式为准，
+ * 用户拖的大小/位置会被完全忽略 —— 这就是「拖了不生效」的根因。
+ * 只有在用户回到默认值（1.0× / 距底 5%）时才交还给内嵌样式，保证原始排版不被破坏。
+ */
+private fun SubtitleView.applySubtitleGeometry(scale: Float, bottomPct: Int) {
+    val s = scale.coerceIn(0.6f, 1.8f)
+    val b = bottomPct.coerceIn(0, 35)
+    val custom = kotlin.math.abs(s - 1.0f) > 0.02f || b != 5
+    setApplyEmbeddedStyles(!custom)
+    setApplyEmbeddedFontSizes(!custom)
+    setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 0.828f * s)
+    setBottomPaddingFraction((b / 100f).coerceIn(0f, 0.35f))
 }

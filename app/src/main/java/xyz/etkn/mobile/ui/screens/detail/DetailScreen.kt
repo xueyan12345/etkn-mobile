@@ -161,6 +161,8 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.OutlinedTextField
 
 @Composable
 fun DetailScreen(id: String) {
@@ -2283,6 +2285,9 @@ private fun DetailTopActions(
     val session = graph.sessions.current
     // 剧集下载用的选集面板开关
     var showPicker by remember { mutableStateOf<Item?>(null) }
+    /** 2026-12-05（详情页搜索字幕）弹窗开关。 */
+    var showSubtitleSearch by remember { mutableStateOf(false) }
+    var subtitlePickTick by remember { mutableStateOf(0) }
 
     // 下载（私密账号不给）
     if (session != null && !session.privateAccount) {
@@ -2363,6 +2368,16 @@ private fun DetailTopActions(
      * 已看 → CheckCircle（实心对号圈）+ 蓝色高亮
      * ```
      */
+    /**
+     * 2026-12-05（详情页搜索字幕）：顺序为 下载 → 搜索字幕 → 已播放 → 收藏。
+     * 播放器里也有入口，但用户常常是先在详情页决定要不要看，这里能直接补齐字幕。
+     */
+    ArtworkIconButton(
+        Icons.Rounded.Subtitles,
+        "搜索字幕",
+        onClick = { showSubtitleSearch = true },
+        onGlass = onGlass,
+    )
     ArtworkIconButton(
         if (item.userData.played) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
         if (item.userData.played) "标记未看" else "标记已看",
@@ -2437,6 +2452,16 @@ private fun DetailTopActions(
         DownloadPicker(
             series = series,
             onDismiss = { showPicker = null },
+        )
+    }
+    /** 2026-12-05（详情页搜索字幕）：与播放器里的搜索同一套源、同一套时长排序。 */
+    if (showSubtitleSearch) {
+        DetailSubtitleSearchDialog(
+            item = item,
+            onDismiss = {
+                showSubtitleSearch = false
+                subtitlePickTick++
+            },
         )
     }
 }
@@ -3261,6 +3286,32 @@ private fun MediaTechRows(
     val currentAudio = audios.firstOrNull { it.isDefault } ?: audios.firstOrNull()
     val currentSub = subs.firstOrNull { it.isDefault }
 
+    /**
+     * 2026-12-05（详情页融合本地字幕）**这一集的本地字幕与上次选择**。
+     *
+     * 以前这里只看服务端 `source.subtitles`，用户从搜索字幕下载到本机后，
+     * 这一行还是显示「无字幕」，看起来像没下成功。
+     * 现在把 `filesDir/subtitles/<itemId>/` 里的文件也算进来，
+     * 并用 SharedPreferences 的变更监听保证「刚下载完立刻刷新」。
+     */
+    val ctx = LocalContext.current
+    val localSubPrefs = remember(ctx) { ctx.getSharedPreferences("etkn_sub_prefs", android.content.Context.MODE_PRIVATE) }
+    var localSubs by remember(item.id) { mutableStateOf(xyz.etkn.mobile.player.SubtitleSearch.listLocalSubtitles(ctx, item.id)) }
+    var savedPick by remember(item.id) { mutableStateOf(localSubPrefs.getString("pick_${item.id}", null)) }
+    DisposableEffect(item.id) {
+        localSubs = xyz.etkn.mobile.player.SubtitleSearch.listLocalSubtitles(ctx, item.id)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == "pick_${item.id}") {
+                savedPick = localSubPrefs.getString("pick_${item.id}", null)
+                localSubs = xyz.etkn.mobile.player.SubtitleSearch.listLocalSubtitles(ctx, item.id)
+            }
+        }
+        localSubPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { localSubPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    // 弹窗关闭时把 tick 也带进来，强制这行重算一次（监听回调有延迟，靠它兜底）
+    val pickTick = 0
+
     Column(Modifier.fillMaxWidth()) {
         /**
          * 2026-11-29（#367）**分级徽章放在三行媒体信息的右上角**。
@@ -3368,25 +3419,46 @@ private fun MediaTechRows(
         Divider(color = onPanel.copy(alpha = 0.10f))
 
         // ③ 字幕
-        /** 同 #20：字幕行显示也要跟着用户选择走（-1 = 明确关闭）。 */
+        /**
+         * 同 #20：字幕行显示也要跟着用户选择走（-1 = 明确关闭）。
+         *
+         * 2026-12-05（融合本地字幕）**显示优先级**：
+         *  ① 本次在详情页点过的服务端轨道
+         *  ② 记忆 == "off" / 本次选了 -1 → 关闭
+         *  ③ 记忆命中本地字幕 → 「本地 · 文件名」
+         *  ④ 记忆命中服务端字幕 → 它的标题
+         *  ⑤ 服务端默认字幕
+         *  ⑥ 服务端没有但本地有 → 第一条本地
+         *  ⑦ 两边都没有 → 「无字幕」
+         */
         val shownSub = when {
             selectedSubtitleIndex == -1 -> null
             selectedSubtitleIndex != null -> subs.firstOrNull { it.index == selectedSubtitleIndex }
             else -> currentSub
         }
+        val savedLocal = savedPick?.takeIf { it.startsWith("local:") }?.removePrefix("local:")
+        val shownLocal = savedLocal?.let { name -> localSubs.firstOrNull { it.name == name } }
+            ?: localSubs.firstOrNull().takeIf { savedPick == null && subs.isEmpty() }
+        val hasAnySub = subs.isNotEmpty() || localSubs.isNotEmpty()
+        val subtitleText = when {
+            selectedSubtitleIndex == -1 -> "关闭"
+            shownSub != null -> shownSub.cleanTitle()
+            savedPick == "off" -> "关闭"
+            shownLocal != null -> "本地 · ${shownLocal.nameWithoutExtension}"
+            savedPick?.startsWith("server:") == true ->
+                subs.firstOrNull { "server:${it.index}" == savedPick }?.cleanTitle() ?: "关闭"
+            !hasAnySub -> "无字幕"
+            else -> "关闭"
+        }
         MediaTechRow(
             icon = Icons.Rounded.Subtitles,
-            main = when {
-                subs.isEmpty() -> "无字幕"
-                shownSub != null -> shownSub.cleanTitle()
-                else -> "关闭"
-            },
+            main = subtitleText,
             sub = null,
             onPanel = onPanel,
             muted = muted,
-            expandable = subs.isNotEmpty(),
+            expandable = hasAnySub,
             expanded = expanded == 3,
-            onClick = if (subs.isNotEmpty()) { { expanded = if (expanded == 3) 0 else 3 } } else null,
+            onClick = if (hasAnySub) { { expanded = if (expanded == 3) 0 else 3 } } else null,
             compact = compact,
             onPositioned = { y, x, w ->
                 if (rowYs[3] != y) rowYs = rowYs + (3 to y)
@@ -3406,14 +3478,36 @@ private fun MediaTechRows(
                     label = "关闭",
                     selected = selectedSubtitleIndex == -1 || (selectedSubtitleIndex == null && currentSub == null),
                     onPanel = onPanel,
-                    onClick = { expanded = 0; onSelectSubtitle(-1) },
+                    onClick = {
+                        expanded = 0
+                        onSelectSubtitle(-1)
+                        localSubPrefs.edit().putString("pick_${item.id}", "off").apply()
+                    },
                 )
                 subs.forEach { sub ->
                     MediaTechOption(
                         label = sub.cleanTitle(),
                         selected = (selectedSubtitleIndex ?: currentSub?.index) == sub.index,
                         onPanel = onPanel,
-                        onClick = { expanded = 0; onSelectSubtitle(sub.index) },
+                        onClick = {
+                            expanded = 0
+                            onSelectSubtitle(sub.index)
+                            localSubPrefs.edit().putString("pick_${item.id}", "server:${sub.index}").apply()
+                        },
+                    )
+                }
+                // 2026-12-05：本机下载的字幕也在同一张菜单里，选了就记进记忆
+                localSubs.forEach { f ->
+                    MediaTechOption(
+                        label = "本地 · ${f.nameWithoutExtension}",
+                        selected = savedPick == "local:${f.name}",
+                        onPanel = onPanel,
+                        onClick = {
+                            expanded = 0
+                            // 本地字幕不走服务端轨道，用 -2 之外的语义：记忆驱动播放器选中
+                            onSelectSubtitle(Int.MIN_VALUE)
+                            localSubPrefs.edit().putString("pick_${item.id}", "local:${f.name}").apply()
+                        },
                     )
                 }
             }
@@ -3854,3 +3948,126 @@ private fun MediaTechOption(
  * 正片分段没有 markerType 或为其它值，一律过滤。
  */
 private val SKIP_MARKERS = setOf("IntroStart", "IntroEnd", "CreditsStart")
+
+
+/**
+ * 2026-12-05（详情页搜索字幕）**详情页的在线字幕弹窗**。
+ *
+ * 和播放器里那套搜索共用 [SubtitleSearch]，差别只在落地方式：
+ * 这里没有正在播的播放器，所以下载完只做两件事 ——
+ * 把文件存进 `filesDir/subtitles/<itemId>/`、把 `pick_<itemId>` 记成 `local:<文件名>`，
+ * 然后关弹窗并刷新详情页字幕行，等用户点播放时自动带上。
+ */
+@Composable
+private fun DetailSubtitleSearchDialog(item: Item, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val scope = rememberCoroutineScope()
+    val app = context.applicationContext
+
+    val defaultQuery = remember(item.id) {
+        listOfNotNull(
+            item.seriesName?.takeIf { it.isNotBlank() } ?: item.name.takeIf { it.isNotBlank() },
+            item.episodeCode?.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+    }
+    var query by remember { mutableStateOf(defaultQuery) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var results by remember { mutableStateOf<List<OnlineSubtitle>>(emptyList()) }
+    var working by remember { mutableStateOf<String?>(null) }
+
+    // 时长取片子自己的 runTimeTicks，换算成毫秒
+    val videoMs = remember(item.id) {
+        (item.mediaSources.firstOrNull()?.runTimeTicks?.takeIf { it > 0 } ?: item.runTimeTicks) / 10_000L
+    }
+
+    fun fmt(ms: Long): String {
+        val total = (ms / 1000).toInt()
+        return "%02d:%02d".format(total / 60, total % 60)
+    }
+
+    fun search() {
+        busy = true
+        error = null
+        results = emptyList()
+        scope.launch {
+            var got = 0
+            SubtitleSearch.searchStream(graph.http.external, query).collect { list ->
+                got = list.size
+                results = list.sortedBy { it.durationMs?.let { d -> kotlin.math.abs(d - videoMs) } ?: Long.MAX_VALUE }
+            }
+            if (got == 0) error = "四个源都没搜到，换个关键词试试"
+            busy = false
+        }
+    }
+
+    IosAlertDialog(
+        title = "搜索字幕",
+        message = if (videoMs > 0) "视频时长 ${fmt(videoMs)}" else null,
+        confirmText = if (busy) "搜索中…" else "搜索",
+        dismissText = "关闭",
+        confirmEnabled = !busy && query.isNotBlank(),
+        onConfirm = { search() },
+        onDismiss = onDismiss,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                label = { Text("关键词", fontSize = 13.sp) },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            )
+            error?.let {
+                Text(it, fontSize = 13.sp, color = Color(0xFF8E8E93), modifier = Modifier.padding(vertical = 4.dp))
+            }
+            if (results.isNotEmpty()) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                    items(results.size) { i ->
+                        val sub = results[i]
+                        val (_, label) = SubtitleSearch.matchScoreLabel(sub.durationMs, videoMs)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable(enabled = working == null) {
+                                    working = sub.id
+                                    scope.launch {
+                                        val file = runCatching {
+                                            xyz.etkn.mobile.player.SubtitleSearchDownloads
+                                                .download(app, graph.http.external, sub, item.id)
+                                        }.getOrNull()
+                                        working = null
+                                        if (file != null) {
+                                            app.getSharedPreferences("etkn_sub_prefs", android.content.Context.MODE_PRIVATE)
+                                                .edit().putString("pick_${item.id}", "local:" + file.name).apply()
+                                            onDismiss()
+                                        } else {
+                                            error = "下载失败，换一条试试"
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(sub.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${sub.source} · ${sub.format} · ${sub.language}",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF8E8E93),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (working == sub.id) {
+                                xyz.etkn.mobile.ui.components.EtknLoading(size = 5.dp)
+                            } else {
+                                Text(label, fontSize = 11.5.sp, color = Color(0xFF8E8E93), maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
