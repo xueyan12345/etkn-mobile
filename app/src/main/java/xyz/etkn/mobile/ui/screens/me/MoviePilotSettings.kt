@@ -71,8 +71,7 @@ internal fun MoviePilotSettings() {
     var message by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     Column(
-        Modifier.fillMaxSize().background(IosSettingsBackground)
-            .verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth(),
     ) {
         Spacer(Modifier.height(8.dp))
         IosGroupTitle("连接", first = true)
