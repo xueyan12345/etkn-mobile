@@ -116,6 +116,26 @@ class MoviePilotClient(private val http: OkHttpClient, context: Context) {
     }
 
     /**
+     * 2026-12-05（豆瓣榜单）**拉一个固定榜单的一页**。
+     *
+     * `/api/v1/recommend/*` 只认 `page`/`count`（实测），没有排序/标签参数。
+     * 其余（鉴权头、条目解析、分页判定）与 [fetchDouban] 完全一致，复用 [request] / [doubanItem]。
+     */
+    suspend fun fetchDoubanChart(
+        config: MoviePilotConfig,
+        chart: DoubanChart,
+        page: Int,
+    ): DiscoverPage = withContext(Dispatchers.IO) {
+        if (!config.enabled) throw IOException("MoviePilot 未配置")
+        val path = "${chart.path}?page=$page&count=$PAGE_SIZE"
+        val root = request(config.url, path, config.token)
+        val rows = (root["data"] as? JsonArray)?.mapNotNull { it as? JsonObject }
+            ?: root.objects("data")
+        val items = rows.mapNotNull { raw -> doubanItem(raw, chart.kind) }
+        DiscoverPage(items, if (items.size < PAGE_SIZE) page else page + 1)
+    }
+
+    /**
      * 豆瓣条目 → 统一 [DiscoverItem]。字段名全部按实测：
      * `douban_id`（没有 `id` 这个键）、`title`、`poster_path`（完整 URL）、
      * `vote_average`（double）、`year`（字符串，如 `"1984"`）。

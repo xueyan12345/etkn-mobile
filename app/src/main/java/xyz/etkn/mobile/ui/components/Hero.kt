@@ -121,10 +121,30 @@ fun HeroCarousel(
      * 空白页的问题靠 HomeViewModel 保证「一定凑满 8 个才发布」来解决，
      * 而不是靠这里动态缩页数 —— 那会带来「数量跳变」的新问题。
      */
-    val totalPages = maxOf(pageCount, items.size)
-    val pager = rememberPagerState { totalPages }
     /**
-     * 2026-12-03（#363）**只在 resetKey 真正变化（切账号）时才回到第 0 页**。
+     * 2026-12-05（豆瓣榜单）**轮播图改为双向无限循环**。
+     *
+     * 原来页数就是 `totalPages`，滑到最后一页/第一页就到底（`animateScrollToPage` 还做取模
+     * 直接跳回 0，视觉上是硬切）。现在用「虚拟大页数 + 居中起点」：
+     * ```
+     * virtualPages = totalPages * 1000
+     * startPage    = totalPages * 500   ← 起点在正中间，往前后都还有 500 圈
+     * ```
+     * 页号在渲染时按 `((page % totalPages) + totalPages) % totalPages` 映射回真实页，
+     * 所以最后一页的下一页就是第 1 页、第 1 页的上一页就是最后一页，两个方向都无缝。
+     *
+     * 两件原功能必须保住：
+     *  · 从详情页返回记住当前页 —— `rememberPagerState` 自己会记；
+     *  · 切账号回到第一页 —— `resetKey` 变了才 `scrollToPage(startPage)`。
+     */
+    val totalPages = maxOf(pageCount, items.size)
+    val looping = totalPages > 1
+    val loopFactor = 1000
+    val virtualPages = if (looping) totalPages * loopFactor else totalPages
+    val startPage = if (looping) totalPages * (loopFactor / 2) else 0
+    val pager = rememberPagerState(initialPage = startPage) { virtualPages }
+    /**
+     * 2026-12-03（#363）**只在 resetKey 真正变化（切账号）时才回到初始页**。
      * 从详情页返回主页重新组合时，resetKey 未变，保留 rememberPagerState 记忆的当前页。
      */
     var lastResetKey by androidx.compose.runtime.saveable.rememberSaveable {
@@ -134,7 +154,7 @@ fun HeroCarousel(
         val currentKey = resetKey as? String
         if (currentKey != lastResetKey) {
             lastResetKey = currentKey
-            if (pager.currentPage != 0) pager.scrollToPage(0)
+            if (pager.currentPage != startPage) pager.scrollToPage(startPage)
         }
     }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
@@ -142,9 +162,12 @@ fun HeroCarousel(
         if (!autoAdvance || dragged || totalPages < 2) return@LaunchedEffect
         while (true) {
             delay(7_000)
-            pager.animateScrollToPage((pager.currentPage + 1) % totalPages)
+            // 虚拟页数足够大，直接 +1 就是「无缝到下一页」，包括末页 → 首页
+            pager.animateScrollToPage(pager.currentPage + 1)
         }
     }
+    /** 虚拟页号 → 真实页号（负数也正确回绕）。 */
+    fun realPageOf(page: Int): Int = if (totalPages > 0) ((page % totalPages) + totalPages) % totalPages else 0
     val widthPx = LocalWindowInfo.current.containerSize.width
     /**
      * #340：**轮播图铺满整宽，去掉与其他元素之间的边界**。
@@ -208,7 +231,8 @@ fun HeroCarousel(
              */
             key = { page -> "hero-page-$page" },
         ) { page ->
-            val item = items.getOrNull(page)
+            // 虚拟页号 → 真实页号，末页的下一页自然回到第 1 页（双向无缝）
+            val item = items.getOrNull(realPageOf(page))
             if (item != null) {
                 HeroPage(item, widthPx, scrollOffsetPx, onPlay, onOpen)
             } else {
@@ -228,8 +252,9 @@ fun HeroCarousel(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val currentRealPage = realPageOf(pager.currentPage)
                 repeat(totalPages) { index ->
-                    val selected = index == pager.currentPage
+                    val selected = index == currentRealPage
                     val w by animateDpAsState(if (selected) 18.dp else 6.dp, label = "dot")
                     Box(
                         Modifier.height(6.dp).width(w).background(

@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +70,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
 import xyz.etkn.mobile.data.discover.DiscoverItem
 import xyz.etkn.mobile.data.discover.DiscoverKind
+import xyz.etkn.mobile.data.discover.DoubanChart
 import xyz.etkn.mobile.data.discover.DiscoverSource
 import xyz.etkn.mobile.data.discover.DiscoverStatus
 import xyz.etkn.mobile.ui.common.LocalWindowLayout
@@ -118,6 +120,7 @@ fun DiscoverScreen() {
      * 顶栏/筛选/列表/点击行为与接入前完全一致（txt 的硬要求）。
      */
     val source by vm.source.collectAsStateWithLifecycle()
+    val chart by vm.chart.collectAsStateWithLifecycle()
     val doubanSort by vm.doubanSort.collectAsStateWithLifecycle()
     val doubanTags by vm.doubanTags.collectAsStateWithLifecycle()
     val mpConfig by LocalContext.current.graph.moviePilot.config.collectAsStateWithLifecycle()
@@ -233,7 +236,7 @@ fun DiscoverScreen() {
                      * 会查到错片。这里在协程里换，期间置 `resolving` 防连点；
                      * 换不到就 Toast 提示，不跳转。
                      */
-                    if (source == DiscoverSource.Douban) {
+                    if (source == DiscoverSource.DoubanCharts || source == DiscoverSource.Douban) {
                         if (!resolving) {
                             resolving = true
                             scope.launch {
@@ -263,14 +266,21 @@ fun DiscoverScreen() {
              */
             source = if (mpConfig.enabled) source else null,
             onSource = vm::setSource,
-            filters = if (source == DiscoverSource.Douban) {
-                doubanTags.size + if (doubanSort != "U") 1 else 0
-            } else {
-                filter.active
+            /**
+             * 2026-12-05（豆瓣榜单）榜单模式下服务端只支持 page/count，没有排序与标签，
+             * 所以筛选按钮整个隐藏（传 -1 给顶栏表示「不画这个按钮」）。
+             */
+            filters = when (source) {
+                DiscoverSource.DoubanCharts -> -1
+                DiscoverSource.Douban -> doubanTags.size + if (doubanSort != "U") 1 else 0
+                DiscoverSource.Tmdb -> filter.active
             },
             onFilter = {
                 if (source == DiscoverSource.Douban) doubanFiltering = true else filtering = true
             },
+            /** 榜单栏：仅榜单模式下渲染，横向可滑动。 */
+            chart = if (source == DiscoverSource.DoubanCharts) chart else null,
+            onChart = vm::setChart,
             searching = searching,
             onToggleSearch = {
                 searching = !searching
@@ -283,12 +293,12 @@ fun DiscoverScreen() {
             /**
              * 2026-12-05（豆瓣数据源接入）**搜索与数据源的关系**。
              *
-             * 豆瓣模式没有关键词查询能力，所以在豆瓣模式下回车 → 自动切回 TMDb 搜索
+             * 豆瓣两种模式都没有关键词查询能力，所以回车 → 自动切回 TMDb 搜索
              * （[DiscoverViewModel.searchInTmdb]）；TMDb 模式下行为与接入前完全一致。
              */
             onSearch = { query ->
-                if (source == DiscoverSource.Douban) vm.searchInTmdb(query.trim())
-                else vm.setFilter(filter.copy(query = query.trim()))
+                if (source == DiscoverSource.Tmdb) vm.setFilter(filter.copy(query = query.trim()))
+                else vm.searchInTmdb(query.trim())
             },
             haze = haze,
             modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
@@ -319,8 +329,12 @@ private fun DiscoverTopBar(
     /** null = MoviePilot 未配置 → 不画数据源切换条（UI 与接入前一致）。 */
     source: DiscoverSource?,
     onSource: (DiscoverSource) -> Unit,
+    /** 负数 = 不画筛选按钮（豆瓣榜单模式，服务端没有排序/标签）。 */
     filters: Int,
     onFilter: () -> Unit,
+    /** null = 当前不是榜单模式 → 不画榜单栏。 */
+    chart: DoubanChart?,
+    onChart: (DoubanChart) -> Unit,
     searching: Boolean,
     onToggleSearch: () -> Unit,
     text: TextFieldState,
@@ -405,8 +419,59 @@ private fun DiscoverTopBar(
                 }
             }
         }
+        /**
+         * 2026-12-05（豆瓣榜单）**第二行**。
+         *
+         * 榜单模式下：左边是 6 个榜单胶囊（横向可滑），右边只有搜索图标；
+         * 「电影 | 剧集」分段控件在这一行不出现 —— 榜单自己已经固定了电影/剧集
+         * （`DoubanChart.kind`），再给一个开关只会让人以为能切。
+         * 其它模式（豆瓣 / TMDb / 未配置）保持原来的「电影 | 剧集」一行不动。
+         */
+        if (chart != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // 用 LazyListScope 的成员函数 item（不用扩展 items），
+                    // 避免它与网格的 grid.items 同名 import 冲突；6 个固定项没有性能差异。
+                    DoubanChart.entries.forEach { option ->
+                        item(key = option.name) {
+                            val sel = option == chart
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (sel) Color.White else Color(0xFFE3E3E8))
+                                    .clickable { onChart(option) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    option.label,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+                // 搜索图标（榜单模式：没有筛选按钮）
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onToggleSearch),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
+                        if (searching) "关闭搜索" else "搜索",
+                        tint = Color(0xFF007AFF),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // iOS 分段控件，占满剩余宽度
             Row(
                 Modifier.weight(1f)
                     .clip(RoundedCornerShape(9.dp))
@@ -446,21 +511,24 @@ private fun DiscoverTopBar(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            // 筛选（有筛选条件时右上角一个红点）
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onFilter),
-                contentAlignment = Alignment.Center,
-            ) {
-                BadgedBox(badge = {
-                    if (filters > 0) Badge(containerColor = Color(0xFFFF3B30)) { Text(filters.toString()) }
-                }) {
-                    Icon(
-                        Icons.Rounded.Tune, "筛选",
-                        tint = Color(0xFF007AFF),
-                        modifier = Modifier.size(23.dp),
-                    )
+            // 筛选（有筛选条件时右上角一个红点）；filters < 0 = 当前模式没有筛选（豆瓣榜单）
+            if (filters >= 0) {
+                Box(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onFilter),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BadgedBox(badge = {
+                        if (filters > 0) Badge(containerColor = Color(0xFFFF3B30)) { Text(filters.toString()) }
+                    }) {
+                        Icon(
+                            Icons.Rounded.Tune, "筛选",
+                            tint = Color(0xFF007AFF),
+                            modifier = Modifier.size(23.dp),
+                        )
+                    }
                 }
             }
+        }
         }
         if (searching) {
             Row(

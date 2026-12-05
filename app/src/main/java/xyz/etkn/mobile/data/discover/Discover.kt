@@ -35,8 +35,29 @@ enum class DiscoverKind(val wire: String, val mediaType: String, val label: Stri
  *
  * TMDb 是原有那条链路（ETKN `/api/tv/discover`，id = TMDb id）；
  * 豆瓣走用户自建 MoviePilot，id 是豆瓣 id，点进详情前必须先换成 TMDb id。
+ *
+ * 2026-12-05（豆瓣榜单）顺序改为从左到右：豆瓣榜单 | 豆瓣 | TMDb。
  */
-enum class DiscoverSource(val label: String) { Tmdb("TMDb"), Douban("豆瓣") }
+enum class DiscoverSource(val label: String) {
+    DoubanCharts("豆瓣榜单"),
+    Douban("豆瓣"),
+    Tmdb("TMDb"),
+}
+
+/**
+ * 2026-12-05（豆瓣榜单）**MoviePilot 推荐页的固定榜单**。
+ *
+ * 每个榜单对应一个 `/api/v1/recommend/*` 接口（实测 9 个里取用户点名的 6 个），
+ * 服务端只支持 `page`/`count`，没有排序与标签参数 —— 所以榜单模式下不出筛选按钮。
+ */
+enum class DoubanChart(val label: String, val path: String, val kind: DiscoverKind) {
+    Showing("正在热映", "/api/v1/recommend/douban_showing", DiscoverKind.Movie),
+    TvWeeklyChinese("国产剧周榜", "/api/v1/recommend/douban_tv_weekly_chinese", DiscoverKind.Series),
+    MovieHot("热门电影", "/api/v1/recommend/douban_movie_hot", DiscoverKind.Movie),
+    TvHot("热门电视剧", "/api/v1/recommend/douban_tv_hot", DiscoverKind.Series),
+    TvWeeklyGlobal("全球剧周榜", "/api/v1/recommend/douban_tv_weekly_global", DiscoverKind.Series),
+    TvAnimation("热门动漫", "/api/v1/recommend/douban_tv_animation", DiscoverKind.Series),
+}
 
 @Immutable
 class DiscoverItem(val raw: JsonObject, fallbackKind: DiscoverKind = DiscoverKind.Movie) {
