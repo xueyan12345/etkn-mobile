@@ -127,15 +127,6 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
     var lastEnginePref by remember {
         mutableStateOf<xyz.etkn.mobile.data.settings.PlayerEngine?>(null)
     }
-    /**
-     * 2026-12-05（字幕字体统一）：Exo 的 CaptionStyleCompat 要读 MPV 那个字体文件，
-     * 而字体是 `MpvAssets.prepare` 时才链接进私有目录的。这里提前准备一次，
-     * 否则首次进播放器（还没走 mpv 内核）拿不到 Typeface，字幕会退回系统字体。
-     */
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        runCatching { xyz.etkn.mobile.player.mpv.MpvAssets.prepare(context) }
-    }
-
     androidx.compose.runtime.LaunchedEffect(enginePrefRaw) {
         val real = enginePrefRaw ?: return@LaunchedEffect
         val prev = lastEnginePref
@@ -161,6 +152,15 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
     // 宽 > 高 → 横屏；高 > 宽 → 竖屏。切下一集时视频尺寸会变，这里监听 videoSize 重判，
     // 不用退出播放器。手动旋转按钮仍然可以临时覆盖，换集后会重新跟随视频比例。
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    /**
+     * 2026-12-05（字幕字体统一）：Exo 的 CaptionStyleCompat 要读 MPV 那个字体文件，
+     * 而字体是 `MpvAssets.prepare` 时才链接进私有目录的。这里提前准备一次，
+     * 否则首次进播放器（还没走 mpv 内核）拿不到 Typeface，字幕会退回系统字体。
+     */
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching { xyz.etkn.mobile.player.mpv.MpvAssets.prepare(context) }
+    }
     /**
      * 用户口径（2026-11-23 修「所有视频都默认竖屏」）：
      * 原来写 `context as? android.app.Activity` —— Compose 里 LocalContext 常常是
