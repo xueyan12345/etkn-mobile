@@ -128,6 +128,15 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
         mutableStateOf<xyz.etkn.mobile.data.settings.PlayerEngine?>(null)
     }
     /**
+     * 2026-12-05（字幕大小 / 位置）**持有 PlayerView 引用**。
+     *
+     * `update` 只在重组时跑；用户拖滑块时 Compose 一定会重组，但图片层是 AndroidView，
+     * 单纯改属性不保证 SubtitleView 重绘（它自己算好排版才画）。这里留一份引用，
+     * 用一个专门的 LaunchedEffect 在值变化时强制 `invalidate()`。
+     */
+    var playerViewRef by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
+
+    /**
      * 2026-12-05（字幕大小 / 位置）**拖动滑块立即重绘**。
      *
      * 只在 `update` 里改属性时，SubtitleView 有时要等下一次字幕事件才重排，
@@ -175,14 +184,6 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
         runCatching { xyz.etkn.mobile.player.mpv.MpvAssets.prepare(context) }
     }
 
-    /**
-     * 2026-12-05（字幕大小 / 位置）**持有 PlayerView 引用**。
-     *
-     * `update` 只在重组时跑；用户拖滑块时 Compose 一定会重组，但图片层是 AndroidView，
-     * 单纯改属性不保证 SubtitleView 重绘（它自己算好排版才画）。这里留一份引用，
-     * 用一个专门的 LaunchedEffect 在值变化时强制 `invalidate()`。
-     */
-    var playerViewRef by remember { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
     /**
      * 用户口径（2026-11-23 修「所有视频都默认竖屏」）：
      * 原来写 `context as? android.app.Activity` —— Compose 里 LocalContext 常常是

@@ -163,6 +163,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.OutlinedTextField
+import xyz.etkn.mobile.player.OnlineSubtitle
+import xyz.etkn.mobile.player.SubtitleSearch
+import xyz.etkn.mobile.ui.components.IosAlertDialog
 
 @Composable
 fun DetailScreen(id: String) {
