@@ -2331,9 +2331,39 @@ class VideoSession(
         val uri = Uri.fromFile(file)
         val engineWant = engineForLocal()
         val p = runCatching { ensurePlayer(engineWant) }.getOrNull() ?: return
+        /**
+         * 2026-12-05（本地缓存播本地字幕）**走本地文件这条路时也要挂字幕**。
+         *
+         * 原来这里只 `setUri`，压根没带 SubtitleConfiguration ——
+         * 于是「整集已缓存、播的是本地文件」这种情况下，本地下载的字幕完全不出现，
+         * 用户看到的就是「字幕明明下载了，播起来还是没有」。
+         */
+        val savedPick = subPrefs.getString("pick_${base.id}", null)
+        val localSubtitles = SubtitleSearch.listLocalSubtitles(context, base.id).mapNotNull { subFile ->
+            val mime = subtitleMimeByName(subFile.name) ?: return@mapNotNull null
+            val isPicked = savedPick == "local:${subFile.name}"
+            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(subFile))
+                .setMimeType(mime)
+                .setLanguage("zh")
+                .setLabel("本地 · ${subFile.nameWithoutExtension}")
+                .setId("local-${subFile.name}")
+                .setSelectionFlags(if (isPicked) C.SELECTION_FLAG_DEFAULT else 0)
+                .build()
+        }
+        android.util.Log.i("ETKN-Sub", "playLocalFile id=${base.id} saved=$savedPick localSubs=${localSubtitles.size}")
+        if (savedPick == "off") {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        } else if (savedPick?.startsWith("local:") == true) {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .build()
+        }
         val media = MediaItem.Builder()
             .setUri(uri)
             .setMediaId(base.id)
+            .setSubtitleConfigurations(localSubtitles)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(_ui.value.title)
@@ -2808,35 +2838,54 @@ class VideoSession(
             params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             changed = true
         }
-        // 记忆命中本地字幕：按轨道 id 精确选中（它不在服务端的 subtitles 列表里）
+        android.util.Log.i("ETKN-Sub",
+            "applyServerTracks pending=$pendingDefaults pref=$subtitlePreference saved=$savedPick " +
+                "localPick=$localPickName groups=${tracks.groups.count { it.type == C.TRACK_TYPE_TEXT }}")
+        /**
+         * 记忆命中本地字幕：按轨道 id 精确选中（它不在服务端的 subtitles 列表里）。
+         *
+         * 2026-12-05（本地字幕永远选不上，真根因）
+         * `tracks` 第一次回调时外挂字幕轨常常还没解析出来（MergingMediaSource 要多轮），
+         * 这一轮循环匹配不到 → 进到下面 `settle(..., null, ...)`。
+         * 而 `settle` 一看到 `wanted == null` 就会把 `C.TRACK_TYPE_TEXT` 从 `pendingDefaults`
+         * 里删掉，于是后续那一轮真正有 `local-...` 轨的回调直接被 `pendingDefaults.isEmpty()` 挡在门口，
+         * 永远选不上 —— 表现就是「提示已加载，画面上没字幕」。
+         * 所以：只要用户明确记了本地字幕，就必须**一直等到它出现**，绝不提前清 pending。
+         */
         var localSettled = false
         if (localPickName != null && C.TRACK_TYPE_TEXT in pendingDefaults) {
             val target = "local-" + localPickName
             for (group in tracks.groups) {
                 if (group.type != C.TRACK_TYPE_TEXT) continue
                 for (t in 0 until group.length) {
-                    /**
-                     * 兼容两种 id 形态：MPV 原样 `local-xxx.srt`，Exo 经 MergingMediaSource 后
-                     * 变成 `1:local-xxx.srt`（带来源序号前缀），所以用 endsWith 而不是 ==。
-                     */
-                    if (group.getTrackFormat(t).id?.endsWith(target) == true && group.isTrackSupported(t)) {
+                    val fmt = group.getTrackFormat(t)
+                    android.util.Log.i("ETKN-Sub",
+                        "textTrack id=${fmt.id} supported=${group.isTrackSupported(t)} " +
+                            "selected=${group.isTrackSelected(t)} target=$target")
+                    // 兼容 MPV 的 `local-xxx.srt` 与 Exo MergingMediaSource 的 `1:local-xxx.srt`
+                    if (fmt.id?.endsWith(target) == true && group.isTrackSupported(t)) {
                         pendingDefaults -= C.TRACK_TYPE_TEXT
                         if (!group.isTrackSelected(t)) {
                             params.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, t))
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             changed = true
                         }
-                        // 已经选到本地那条，跳过下面的 settle(服务端字幕)，否则会被它覆盖回默认轨
                         localSettled = true
                         break
                     }
                 }
+                if (localSettled) break
             }
         }
-        if (!localSettled) {
+        // 关键：记了本地字幕但这一轮还没等到该轨时，不能 settle(null) 把 pending 清掉
+        if (!localSettled && localPickName == null) {
             settle(C.TRACK_TYPE_TEXT, src.subtitles.firstOrNull { it.index == subtitle }, src.subtitles)
         }
-        if (changed) player.trackSelectionParameters = params.build()
+        if (changed) {
+            android.util.Log.i("ETKN-Sub",
+                "apply changed=true disabled=${params.build().disabledTrackTypes}")
+            player.trackSelectionParameters = params.build()
+        }
     }
 
     /** The player's track for server stream [wanted] (one of [streams], the source's streams of that type). */
@@ -2901,6 +2950,7 @@ class VideoSession(
             else -> null
         } ?: return
         subPrefs.edit().putString("pick_$id", saved).apply()
+        android.util.Log.i("ETKN-Sub", "remember id=$id saved=$saved formatId=$formatId")
     }
 
     /** 读这集记住的字幕选择（"off" / "local:<文件名>" / "server:<index>"）。 */
@@ -2933,6 +2983,7 @@ class VideoSession(
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
         item?.id?.let { subPrefs.edit().putString("pick_$it", "off").apply() }
+        android.util.Log.i("ETKN-Sub", "disableSubtitles id=${item?.id}")
     }
 
     // ---------- Hand-off ----------

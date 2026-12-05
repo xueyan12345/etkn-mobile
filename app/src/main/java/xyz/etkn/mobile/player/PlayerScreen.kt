@@ -1345,13 +1345,17 @@ private fun SubtitleView.applySubtitleGeometry(scale: Float, bottomPct: Int) {
     setApplyEmbeddedStyles(!custom)
     setApplyEmbeddedFontSizes(!custom)
     setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 0.828f * s)
-    setBottomPaddingFraction((b / 100f).coerceIn(0f, 0.35f))
     /**
-     * 2026-12-05（字幕位置不动）**必须 requestLayout**。
+     * 2026-12-05（字幕位置拖不动）**改用图层平移，而不是只靠底部留白比例**。
      *
-     * `setBottomPaddingFraction` 只改一个字段，真正算位置在 `onLayout` 里；
-     * 只调 `invalidate()` 只会重画、不会重新布局，所以拖动时看起来完全不动。
+     * `setBottomPaddingFraction` 在「字幕自带位置信息」或「没有新 Cue 派发」时
+     * 经常不重排，实测拖滑块画面纹丝不动。改成固定 5% 基准 + `translationY`
+     * 物理平移整块字幕层：零延迟，且对 SRT / ASS / VTT / PGS 一律有效，
+     * 因为它动的是 View 的绘制位置，不经过字幕渲染器的排版逻辑。
      */
+    setBottomPaddingFraction(0.05f)
+    val refH = (height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels).toFloat()
+    translationY = -refH * ((b - 5) / 100f)
     requestLayout()
     invalidate()
 }

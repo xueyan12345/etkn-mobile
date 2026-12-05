@@ -569,8 +569,15 @@ class MpvPlayer(
         // ASS/SSA 自带 MarginV，不打开 force-margins 时 sub-pos/sub-margin-y 基本推不动
         MPVLib.setPropertyString("sub-ass-force-margins", if (custom) "yes" else "no")
         MPVLib.setPropertyDouble("sub-scale", s.toDouble())
-        MPVLib.setPropertyString("sub-pos", (100 - b).coerceIn(50, 100).toString())
-        MPVLib.setPropertyString("sub-margin-y", (b * 4).coerceIn(0, 180).toString())
+        /**
+         * 2026-12-05（MPV 字幕位置不动）**sub-pos 必须用 Double 传**。
+         *
+         * 实测只有 `sub-scale`（Double）生效，`sub-pos` 用 String 写进去会被
+         * mpv 按类型不匹配静默忽略 —— 表现就是大小能调、位置怎么拖都不动。
+         * `sub-margin-y` 是整数字节数，用 Int。
+         */
+        MPVLib.setPropertyDouble("sub-pos", (100 - b).coerceIn(50, 100).toDouble())
+        MPVLib.setPropertyInt("sub-margin-y", (b * 4).coerceIn(0, 180))
     }
 
     // ---------- mpv callbacks (event thread) ----------
