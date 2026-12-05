@@ -117,6 +117,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
+import xyz.etkn.mobile.ui.common.rememberArtworkSeed
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 
 /** Polls the shared player position at [intervalMs] while composed. */
 @Composable
@@ -572,20 +576,44 @@ fun NowPlayingScreen() {
      * 进度条 + 底部控制
      * ```
      */
+    /**
+     * 2026-12-05（音乐播放页氛围背景）**底色改由封面主色推导**。
+     *
+     * 原来背景是「封面重度模糊 + 主题 surface 半透明蒙版」—— 浅色主题下就是一片
+     * 灰白，把封面的颜色全冲掉了。用户要的是「深色氛围」：从封面取一个主色，
+     * 压暗后做竖向渐变，模糊的封面只在下面透一点点纹理。
+     * 取不到主色（纯黑白封面）时退回固定的深灰蓝。
+     */
+    val seed = rememberArtworkSeed(urls.music(track, 320))
+    val moodTop = remember(seed) {
+        if (seed == null) {
+            Color(0xFF1C1C24)
+        } else {
+            // 用 HSV 把封面主色压暗到「深色氛围」那一档：保留色相、压低明度
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(seed, hsv)
+            hsv[1] = (hsv[1] * 0.85f).coerceIn(0.15f, 0.55f)
+            hsv[2] = 0.18f
+            Color(android.graphics.Color.HSVToColor(hsv))
+        }
+    }
+    val moodBottom = Color(0xFF0E0E12)
+
     Box(Modifier.fillMaxSize()) {
-        // 背景：封面严重模糊 + 暗化
+        // 背景：封面严重模糊（只留纹理，不靠它出颜色）
         Artwork(
             urls.music(track, 320),
             Modifier.fillMaxSize().blur(60.dp),
             null,
-            background = MaterialTheme.colorScheme.surface,
+            background = moodTop,
         )
+        // 主色 → 深色氛围渐变，压在模糊层上
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     listOf(
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        moodTop.copy(alpha = 0.62f),
+                        moodBottom.copy(alpha = 0.90f),
                     ),
                 ),
             ),
@@ -643,10 +671,24 @@ fun NowPlayingScreen() {
                     }
                 }
             }
+            /**
+             * 2026-12-05（封面呼吸）**播放时封面轻微放大**。
+             *
+             * 用弹簧曲线而不是线性动画：暂停时缩到 0.90，播放时回 1.0，
+             * 视觉上像「歌在呼吸」，配合阴影同步加深，静止画面也有生命感。
+             */
+            val coverScale by animateFloatAsState(
+                targetValue = if (state.isPlaying) 1f else 0.90f,
+                animationSpec = spring(stiffness = Spring.StiffnessLow),
+                label = "coverScale",
+            )
             Box(Modifier.fillMaxWidth(0.58f).widthIn(max = 240.dp).aspectRatio(1f)) {
                 Artwork(
                     urls.music(track, 1080),
-                    Modifier.fillMaxSize().clip(Corner.panel),
+                    Modifier.fillMaxSize()
+                        .graphicsLayer { scaleX = coverScale; scaleY = coverScale }
+                        .shadow(if (state.isPlaying) 20.dp else 8.dp, Corner.panel)
+                        .clip(Corner.panel),
                     track.name,
                     placeholder = Icons.Rounded.MusicNote,
                 )
@@ -667,7 +709,8 @@ fun NowPlayingScreen() {
                 track.name,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF000000),
+                // 2026-12-05：背景改深色氛围，文字一律转白
+                color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -676,7 +719,8 @@ fun NowPlayingScreen() {
             Text(
                 listOfNotNull(track.artistLine.ifEmpty { null }, track.album).joinToString(" · "),
                 fontSize = 15.sp,
-                color = Color(0xFF8A8A8E),
+                // 2026-12-05：深色背景上歌手行用 68% 白，保持层级但能看清
+                color = Color.White.copy(alpha = 0.68f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -818,18 +862,30 @@ fun NowPlayingScreen() {
                      * 图标本身是 Rounded 材质图标，和 iOS SF Symbols 观感接近，
                      * 不另外自己画。
                      */
-                    IconButton(onClick = music::previous) {
+                    IconButton(
+                        onClick = music::previous,
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    ) {
                         Icon(
                             Icons.Rounded.SkipPrevious, "上一首",
                             Modifier.size(34.dp),
-                            tint = Color(0xFF000000),
+                            tint = Color.White,
                         )
                     }
+                    /**
+                     * 2026-12-05：深色氛围背景上，纯黑实心圆会「糊进背景」看不出边界。
+                     * 改成半透明玻璃圆 + 1dp 白描边，图标仍纯白，边界清楚且不抢。
+                     */
                     Box(
                         Modifier.size(72.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF000000))
-                            .clickable(onClick = music::toggle),
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                                onClick = music::toggle,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -857,8 +913,14 @@ fun NowPlayingScreen() {
                      * 取 **11dp 直径**（约图标 1/3），闪电 8dp。
                      */
                     Box(contentAlignment = Alignment.TopEnd) {
-                        IconButton(onClick = music::next) {
-                            Icon(Icons.Rounded.SkipNext, "下一首", Modifier.size(30.dp))
+                        IconButton(
+                            onClick = music::next,
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        ) {
+                            Icon(
+                                Icons.Rounded.SkipNext, "下一首", Modifier.size(30.dp),
+                                tint = Color.White,
+                            )
                         }
                         if (state.nextReady) {
                             /** 呼吸：0.5 ↔ 1.0，1.6 秒一轮。 */
@@ -1110,9 +1172,13 @@ private fun LyricsPane(track: Item, sourceId: String?) {
                     val line = current.lines.getOrNull(idx)
                     val isCenter = offset == 0
                     val highlighted = isCenter
+                    /**
+                     * 2026-12-05：背景改深色氛围后，歌词必须转白才看得清。
+                     * 当前句纯白加粗、其余 42% 白，层级靠明度拉开而不是靠主题色。
+                     */
                     val color by animateColorAsState(
-                        if (highlighted || !current.synced) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        if (highlighted || !current.synced) Color.White
+                        else Color.White.copy(alpha = 0.42f),
                         label = "lyric",
                     )
                     Box(

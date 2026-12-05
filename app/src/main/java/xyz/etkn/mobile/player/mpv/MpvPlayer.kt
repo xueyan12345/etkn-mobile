@@ -562,12 +562,15 @@ class MpvPlayer(
         if (released) return
         val s = scale.coerceIn(0.6f, 1.8f)
         val b = bottomPct.coerceIn(0, 35)
-        // 用户动过任一项 → 强制覆盖内嵌样式；回到默认值就交还给 libass 自己的排版。
-        // 不设 sub-ass-override=force 时 ASS/SSA 会用内嵌样式，sub-scale/sub-pos 基本被忽略。
-        val custom = (kotlin.math.abs(s - 1.0f) > 0.02f) || (b != 5)
-        MPVLib.setPropertyString("sub-ass-override", if (custom) "force" else "yes")
-        // ASS/SSA 自带 MarginV，不打开 force-margins 时 sub-pos/sub-margin-y 基本推不动
-        MPVLib.setPropertyString("sub-ass-force-margins", if (custom) "yes" else "no")
+        /**
+         * 2026-12-05（1.0× 与 0.9× 断崖）**sub-ass-override 恒为 yes，不再用 force**。
+         *
+         * `force` 会连字号一起覆盖成 libass 的默认体系，而 `yes` 是在原样式上叠加我们的
+         * sub-scale —— 两档之间来回切 override 时，字号体系整个换掉，就是断崖的来源。
+         * 位置（force-margins）仍然只在真正调过位置时才动，不影响字号连续性。
+         */
+        MPVLib.setPropertyString("sub-ass-override", "yes")
+        MPVLib.setPropertyString("sub-ass-force-margins", if (b != 5) "yes" else "no")
         MPVLib.setPropertyDouble("sub-scale", s.toDouble())
         /**
          * 2026-12-05（MPV 字幕位置不动）**sub-pos 必须用 Double 传**。

@@ -112,8 +112,16 @@ fun Modifier.glass(
              * · noiseFactor = 0（去掉颗粒）
              * · 顶部高光从 0.5 降到 0.22，只留一丝"玻璃边"的暗示
              */
+            /**
+             * 2026-12-05（Dock 怎么调都像实心灰条）**底色不能再写死成不透明灰**。
+             *
+             * `glassFlat` 是 #E8E9EE 这种完全不透明的值，它会把下方的海报/内容
+             * 整片遮死，于是再怎么调 `tint` 都只是在灰上再叠灰。
+             * 调用方显式传了（半透明）`tint` 时，底色应交给透明，
+             * 让模糊层自己把底下色彩柔和地带上来；没传 tint 的旧调用保持原样。
+             */
             style = HazeStyle(
-                backgroundColor = tokens.glassFlat,
+                backgroundColor = if (tint != null) Color.Transparent else tokens.glassFlat,
                 tints = listOf(
                     HazeTint(tint ?: tokens.glassTint),
                     HazeTint(Brush.verticalGradient(0f to tokens.glassHighlight, 0.15f to Color.Transparent)),

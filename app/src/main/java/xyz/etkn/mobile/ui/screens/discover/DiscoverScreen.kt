@@ -108,6 +108,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 
 @Composable
 fun DiscoverScreen() {
@@ -389,34 +392,88 @@ private fun DiscoverTopBar(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         /**
-         * 2026-12-05（豆瓣数据源接入）**数据源切换条**（仅 MoviePilot 已配置时出现）。
+         * 2026-12-05（顶栏瘦身）**数据源分段条改成一个紧凑下拉胶囊**。
          *
-         * 放在「电影 | 剧集」分段控件**上方**，同一套视觉：
-         * 浅灰底槽 `#E3E3E8` + 白色选中块 + 9dp 圆角。
-         * `source == null` 时整块不渲染 —— 未配置 MP 的用户看不到任何变化。
+         * 原来是整行通栏的三段条，和下面「电影 | 剧集」、再下面的榜单栏叠成三层，
+         * 手机竖屏时海报区被压得很矮。现在只在左上角放一个小胶囊（当前源名 + ▾），
+         * 点了才出菜单 —— 视觉上从「三层」降到「一层 + 一个角标」。
+         * `source == null`（未配置 MoviePilot）时整块不渲染，行为与接入前一致。
          */
         if (source != null) {
+            var sourceMenu by remember { mutableStateOf(false) }
             Row(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Color(0xFFE3E3E8))
-                    .padding(2.dp),
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                DiscoverSource.entries.forEach { option ->
-                    val sel = option == source
-                    Box(
-                        Modifier.weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
-                            .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
-                            .clickable { onSource(option) }
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
+                Box {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFFE8F0FE))
+                            .clickable { sourceMenu = true }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            option.label,
-                            fontSize = 14.sp,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
+                            source.label,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF007AFF),
+                            maxLines = 1,
+                        )
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "切换数据源",
+                            tint = Color(0xFF007AFF),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
+                        DiscoverSource.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        option.label,
+                                        fontSize = 14.sp,
+                                        color = if (option == source) Color(0xFF007AFF) else Color(0xFF000000),
+                                    )
+                                },
+                                onClick = {
+                                    sourceMenu = false
+                                    if (option != source) onSource(option)
+                                },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                // 右上角：搜索（+ 筛选，若当前模式有）
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(9.dp))
+                        .background(Color(0x12000000))
+                        .clickable(onClick = onToggleSearch),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
+                        if (searching) "关闭搜索" else "搜索",
+                        tint = Color(0xFF007AFF),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                if (filters >= 0) {
+                    Box(
+                        Modifier.size(36.dp).clip(RoundedCornerShape(9.dp))
+                            .background(Color(0x12000000))
+                            .clickable(onClick = onFilter),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Tune,
+                            contentDescription = "筛选",
+                            tint = Color(0xFF007AFF),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
@@ -460,18 +517,7 @@ private fun DiscoverTopBar(
                         }
                     }
                 }
-                // 搜索图标（榜单模式：没有筛选按钮）
-                Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onToggleSearch),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
-                        if (searching) "关闭搜索" else "搜索",
-                        tint = Color(0xFF007AFF),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                // 2026-12-05：搜索按钮已经统一放在第一行右侧，这里不再重复出现
             }
         } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -501,36 +547,7 @@ private fun DiscoverTopBar(
                     }
                 }
             }
-            // 搜索图标（切换内联搜索框）
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onToggleSearch),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
-                    if (searching) "关闭搜索" else "搜索",
-                    tint = Color(0xFF007AFF),
-                    // #353：23 → 20dp，iOS 工具栏图标比 Material 的 24dp 小一号
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            // 筛选（有筛选条件时右上角一个红点）；filters < 0 = 当前模式没有筛选（豆瓣榜单）
-            if (filters >= 0) {
-                Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onFilter),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BadgedBox(badge = {
-                        if (filters > 0) Badge(containerColor = Color(0xFFFF3B30)) { Text(filters.toString()) }
-                    }) {
-                        Icon(
-                            Icons.Rounded.Tune, "筛选",
-                            tint = Color(0xFF007AFF),
-                            modifier = Modifier.size(23.dp),
-                        )
-                    }
-                }
-            }
+            // 2026-12-05：搜索 / 筛选都已统一到第一行右侧，这里删掉避免一排出现两遍
         }
         }
         if (searching) {

@@ -155,6 +155,33 @@ internal fun Dock(
             .padding(horizontal = Etkn.space.screen)
             .height(68.dp)
     }
+    /**
+     * 2026-12-05（Dock 改亮白通透磨砂）**亮暗两套参数在这里定**。
+     *
+     * 用户口径：亮色下要「亮白通透的磨砂玻璃 + 纯黑实心图标」。
+     * 三条一起改才成立：
+     *  · tint 用半透明白（0xC8FFFFFF），配合 glass() 里「传了 tint 就把不透明底色让位」，
+     *    模糊层才透得出来 —— 否则永远是那条实心灰。
+     *  · blur 64 → 24dp：条高只有 68dp，64dp 的半径会把下面的海报糊成一片灰，
+     *    24dp 才留着「能隐约看出色彩轮廓」的档次。
+     *  · 外边框亮色走上白下淡黑，深色反过来，模拟玻璃边缘受光。
+     */
+    val isDarkDock = MaterialTheme.colorScheme.surface.red < 0.5f
+    val dockTint = if (isDarkDock) Color(0xB81C1C1E) else Color(0xC8FFFFFF)
+    val dockBorder = if (isDarkDock) {
+        Brush.verticalGradient(
+            0f to Color(0x3DFFFFFF),
+            0.5f to Color(0x14FFFFFF),
+            1f to Color(0x28000000),
+        )
+    } else {
+        Brush.verticalGradient(
+            0f to Color(0xCCFFFFFF),
+            0.5f to Color(0x44FFFFFF),
+            1f to Color(0x18000000),
+        )
+    }
+
     BoxWithConstraints(
         modifier.then(frame)
             /**
@@ -227,20 +254,12 @@ internal fun Dock(
             .glass(
                 Corner.panel,
                 elevation = 14.dp,
-                tint = Color(0x38FFFFFF),
-                blur = 64.dp,
+                tint = dockTint,
+                blur = 24.dp,
                 border = false,
             )
-            // #347：玻璃厚度——上亮下暗的 1dp 边，沿圆角走
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    0f to Color(0x66FFFFFF),
-                    0.5f to Color(0x22FFFFFF),
-                    1f to Color(0x14000000),
-                ),
-                shape = Corner.panel,
-            )
+            // 外边框：亮色是上白下淡黑（玻璃受光），深色反过来压一层白
+            .border(width = 1.dp, brush = dockBorder, shape = Corner.panel)
             .padding(6.dp),
     ) {
         val slot: Dp = if (vertical) SIDE_SLOT else maxWidth / tabs.size.coerceAtLeast(1)
@@ -295,7 +314,7 @@ internal fun Dock(
                      * #282：参考图选中项背后是一颗**浅灰胶囊底块**（不是 6% 黑，
                      * 而是更明显一点的浅灰 #E5E5EA 半透明），让选中位一眼可辨。
                      */
-                    .background(Color(0x33E5E5EA), pillShape),
+                    .background(if (isDarkDock) Color(0x24FFFFFF) else Color(0x12000000), pillShape),
             )
         }
 
@@ -328,9 +347,10 @@ internal fun Dock(
                  * systemBlue（#007AFF），未选中是 systemGray（#8E8E93）。
                  */
                 val tint by animateColorAsState(
-                    // 未选中是近黑不是灰 —— 视频里量到的、用户也说「黑色图标特别好看」
+                    // 2026-12-05：亮色纯黑、深色浅灰；选中统一 iOS 蓝
                     if (active) androidx.compose.ui.graphics.Color(0xFF007AFF)
-                    else androidx.compose.ui.graphics.Color(0xFF1C1C1E),
+                    else if (isDarkDock) androidx.compose.ui.graphics.Color(0xFFE5E5EA)
+                    else androidx.compose.ui.graphics.Color(0xFF111111),
                     label = "dockTint",
                 )
                 // 用户口径（2026-11-22）：长按底栏「我的」弹快捷切号浮层（不跳页，就地切）。
@@ -382,6 +402,9 @@ internal fun Dock(
                             onLongClickLabel = if (onLongClickTab != null) "切换账号" else null,
                             onLongClick = onLongClickTab,
                             onClick = { nav.top(tab) },
+                            // 2026-12-05：iOS 标签栏没有安卓圆形水波纹
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,

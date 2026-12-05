@@ -1341,9 +1341,17 @@ private fun android.content.Context.findActivity(): android.app.Activity? {
 private fun SubtitleView.applySubtitleGeometry(scale: Float, bottomPct: Int) {
     val s = scale.coerceIn(0.6f, 1.8f)
     val b = bottomPct.coerceIn(0, 35)
-    val custom = kotlin.math.abs(s - 1.0f) > 0.02f || b != 5
-    setApplyEmbeddedStyles(!custom)
-    setApplyEmbeddedFontSizes(!custom)
+    /**
+     * 2026-12-05（1.0× 与 0.9× 断崖）**内嵌字号覆盖必须恒为 false**。
+     *
+     * 之前 `setApplyEmbeddedFontSizes(!custom)` 会在 1.0× 时切回 true →
+     * 用字幕内嵌（ASS 常写很大）的字号；0.9× 时切到 false → 用我们的基准小字。
+     * 两档之间不是连续缩放，而是一次「换了一套字号体系」，所以看着像断崖。
+     * 现在恒定 false，一律以基准字号 × 缩放系数渲染，滑到哪都是连续的。
+     * 内嵌「样式」（颜色/描边）仍按是否调过位置来决定，保持外观不变。
+     */
+    setApplyEmbeddedStyles(b == 5)
+    setApplyEmbeddedFontSizes(false)
     setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 0.828f * s)
     /**
      * 2026-12-05（字幕位置拖不动）**改用图层平移，而不是只靠底部留白比例**。
