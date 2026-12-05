@@ -25,7 +25,11 @@ class ResolvedRedirects(private val upstream: DataSource.Factory) : DataSource.F
         override fun open(dataSpec: DataSpec): Long {
             targets[dataSpec.uri]?.let { target ->
                 try {
-                    return inner.open(dataSpec.withUri(target))
+                    val len = inner.open(dataSpec.withUri(target))
+                    if (dataSpec.position > 0 && len == androidx.media3.common.C.LENGTH_UNSET.toLong()) {
+                        android.util.Log.w("ETKN-Play", "redirect target returned unset length on seek pos=${dataSpec.position}")
+                    }
+                    return len
                 } catch (_: HttpDataSource.HttpDataSourceException) {
                     targets.remove(dataSpec.uri)
                     inner.close()
@@ -33,6 +37,11 @@ class ResolvedRedirects(private val upstream: DataSource.Factory) : DataSource.F
             }
             val length = inner.open(dataSpec)
             val landed = inner.uri
+            val headers = inner.responseHeaders
+            val acceptRanges = headers.entries.firstOrNull { it.key.equals("Accept-Ranges", true) }?.value?.firstOrNull()
+            if (dataSpec.position > 0) {
+                android.util.Log.i("ETKN-Play", "http range open pos=${dataSpec.position} len=$length acceptRanges=$acceptRanges host=${landed?.host}")
+            }
             if (landed != null && landed.host != null && !landed.host.equals(dataSpec.uri.host, ignoreCase = true)) {
                 targets[dataSpec.uri] = landed
             }

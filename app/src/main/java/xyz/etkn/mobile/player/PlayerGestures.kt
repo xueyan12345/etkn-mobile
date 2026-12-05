@@ -368,75 +368,65 @@ internal fun GestureBadge(feedback: GestureFeedback, modifier: Modifier) {
      * 参考图里的底是**能透出画面的深灰**，不是纯黑实心。
      * 0.6 → 0.42，再叠一层很淡的白描边把边缘勾出来。
      */
+    val hudShape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
     Box(
         modifier
-            .clip(Corner.card)
-            .background(Color.Black.copy(alpha = 0.42f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.12f), Corner.card)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .clip(hudShape)
+            .background(Color.Black.copy(alpha = 0.44f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.14f), hudShape)
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
         when (feedback) {
-            /**
-             * 用户口径（2026-11-27）**大字时间与加减秒数放同一行，底部对齐**。
-             *
-             * 需求原文：
-             *  「上面的大字是进度，下边的小字是加减多少时间，你把这个小字和大字移到一行，
-             *    前面是大字时间，那个加减多少时间放在那个大字的后边，还是保持一样的大小就行。
-             *    大字在前面，小字在后边，跟在后边。然后这两个字的底部保持在同一条直线上就行」
-             *
-             * 实现：Row + verticalAlignment = Alignment.Bottom（底部对齐）
-             * 各自字号不变（headlineSmall / labelLarge）。
-             */
-            /**
-             * 用户口径（2026-11-27，#23）**快进提示完全照参考图**。
-             *
-             * 参考图文字：`13:58 / 40:04 [+00:31]`
-             *  · 左边大字 = 快进将要到达的时间
-             *  · ` / ` 后面 = 整个视频的总时长
-             *  · 方括号内 = 本次快进增减（两位补零）
-             * 下面一条缩略进度条：已播白 / 缓存浅灰 / 未播更深，等于底部进度条的缩小版。
-             */
             is GestureFeedback.Seek -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         formatClock(feedback.targetMs),
                         color = Color.White,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     )
                     Text(
                         "/ ${formatClock(feedback.totalMs)}",
                         color = Color.White.copy(alpha = 0.68f),
-                        style = MaterialTheme.typography.titleSmall,
+                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     )
-                    val sign = if (feedback.deltaMs >= 0) "+" else "-"
+                    val forward = feedback.deltaMs >= 0
+                    val sign = if (forward) "+" else "-"
                     Text(
-                        "[$sign${twoPartClock(abs(feedback.deltaMs))}]",
-                        color = Color.White.copy(alpha = 0.68f),
-                        style = MaterialTheme.typography.titleSmall,
+                        "$sign${formatClock(abs(feedback.deltaMs))}",
+                        color = if (forward) Color(0xFFFFB340) else Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                            .background(
+                                if (forward) Color(0xFFFF9F0A).copy(alpha = 0.18f)
+                                else Color.White.copy(alpha = 0.12f),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
                 if (feedback.totalMs > 0) {
                     Spacer(Modifier.height(8.dp))
-                    /** 缩略进度条：宽 200dp、高 3dp，和底部那条比例一致。 */
                     Box(
-                        Modifier.width(200.dp).height(3.dp)
+                        Modifier.width(196.dp).height(4.dp)
                             .clip(Corner.pill)
                             .background(Color.White.copy(alpha = 0.22f)),
                     ) {
                         val total = feedback.totalMs.toFloat().coerceAtLeast(1f)
-                        /** 缓存段（更亮一点的灰）。 */
                         Box(
                             Modifier
                                 .fillMaxWidth((feedback.cachedMs / total).coerceIn(0f, 1f))
                                 .fillMaxHeight()
                                 .background(Color.White.copy(alpha = 0.34f)),
                         )
-                        /** 已播放（含快进目标）段：纯白。 */
                         Box(
                             Modifier
                                 .fillMaxWidth((feedback.targetMs / total).coerceIn(0f, 1f))

@@ -182,7 +182,14 @@ internal fun Controls(
      * 与缓冲动画下方的网速共用同一个 `rememberNetSpeed()`。
      */
     val netSpeed = rememberNetSpeed()
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 2026-12-05（播放面板比例）按画布短边分手机 / 小平板 / 大平板三档自适应缩放
+        val shortEdge = minOf(maxWidth, maxHeight)
+        val uiScale = when {
+            shortEdge < 480.dp -> 0.88f
+            shortEdge < 720.dp -> 1.0f
+            else -> 1.15f
+        }
         /**
          * 2026-11-29（#279）**修「视频播放艺术字有个大黑框」**。
          *
@@ -272,11 +279,11 @@ internal fun Controls(
         // 用户口径（2026-11-23）：功能图标整体下移，明显低于「时间」那一行（照参考图）。
         Row(
             Modifier.fillMaxWidth().then(insetMod)
-                .padding(horizontal = 10.dp).padding(top = 38.dp),
+                .padding(horizontal = (12 * uiScale).dp).padding(top = (34 * uiScale).dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(60.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = Color.White, modifier = Modifier.size(30.dp))
+            IconButton(onClick = onBack, modifier = Modifier.size((44 * uiScale).dp)) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = Color.White, modifier = Modifier.size((24 * uiScale).dp))
             }
             // 用户口径（2026-11-23）：剧名要用服务端挂好的书法艺术字 logo（ImageTags.Logo），
             // 不是普通文字。取不到 logo 才退回文字标题。
@@ -289,8 +296,7 @@ internal fun Controls(
                 if (logoUrl != null) {
                     Artwork(
                         logoUrl,
-                        // 用户口径：剧名艺术字保持 1.5 倍不变
-                        Modifier.height(48.dp).width(240.dp),
+                        Modifier.height((40 * uiScale).dp).width((200 * uiScale).dp),
                         contentDescription = ui.title,
                         contentScale = ContentScale.Fit,
                         background = Color.Transparent,
@@ -301,7 +307,7 @@ internal fun Controls(
                         ui.title,
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium,
-                        fontSize = 20.sp,
+                        fontSize = (18 * uiScale).sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -321,36 +327,50 @@ internal fun Controls(
              * 只有一个同样 60dp 触控区的纯文字按钮（Exo / MPV），
              * 和右边那些图标按钮同一行、同一尺寸、同一视觉重量。
              */
-            if (engineLabel.isNotEmpty()) {
-                IconButton(onClick = onToggleEngine, modifier = Modifier.size(60.dp)) {
-                    Text(
-                        engineLabel,
-                        color = Color.White,
-                        // 和 30dp 图标视觉配平：三个字母（Exo/MPV）用 17sp
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((4 * uiScale).dp),
+            ) {
+                if (engineLabel.isNotEmpty()) {
+                    TopEngineAction(
+                        engineLabel = engineLabel,
+                        scale = uiScale,
+                        onClick = onToggleEngine,
                     )
                 }
+                if (ui.sources.size > 1) {
+                    TopLabeledAction(Icons.Rounded.VideoSettings, "版本", uiScale) { onSheet(Sheet.Versions) }
+                }
+                TopLabeledAction(Icons.Rounded.AspectRatio, resizeLabel, uiScale, onResize)
+                TopLabeledAction(Icons.Rounded.PictureInPictureAlt, "画中画", uiScale, onPip)
+                TopLabeledAction(Icons.Rounded.ScreenRotation, rotateLabel, uiScale, onRotate)
             }
-            if (ui.sources.size > 1) PlayerAction(Icons.Rounded.VideoSettings, "版本") { onSheet(Sheet.Versions) }
-            PlayerAction(Icons.Rounded.AspectRatio, resizeLabel, onResize)
-            PlayerAction(Icons.Rounded.PictureInPictureAlt, "画中画", onPip)
-            PlayerAction(Icons.Rounded.ScreenRotation, rotateLabel, onRotate)
             // 用户口径（2026-11-23）：右上角三点按钮 + 它打开的菜单**整个删掉**。
             // 只删显示 —— 菜单背后的功能全部保留（旋转屏幕顶栏另有按钮、
             // 跳过片头片尾/定时关闭在设置页可改、切换内核由设置页内核选项控制），
             // 不做任何功能删减。
         }
 
-        // ===== 用户口径（2026-11-23）左侧垂直居中：只放锁（从底栏移过来）=====
-        Box(Modifier.align(Alignment.CenterStart).padding(start = 28.dp)) {
-            PlayerAction(Icons.Rounded.LockOpen, "锁定", onLock)
+        // 左侧锁定按钮：半透明圆形底板，与右侧倍速胶囊质感对称
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = (24 * uiScale).dp)
+                .size((44 * uiScale).dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.36f))
+                .border(0.5.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                .clickable(onClick = onLock),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.LockOpen, "锁定", tint = Color.White, modifier = Modifier.size((21 * uiScale).dp))
         }
 
-        // ===== 用户口径（2026-11-23）右侧垂直居中：倍速 + / 1.0x / − =====
+        // 右侧倍速胶囊
         SpeedPad(
             speed = ui.speed,
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 28.dp),
+            scale = uiScale,
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = (24 * uiScale).dp),
             onChange = onSpeed,
             onPick = { onSheet(Sheet.Speed) },
         )
@@ -378,23 +398,22 @@ internal fun Controls(
          * 现在缓冲中整个不渲染它，让三点动画独占中心区域。
          */
         if (!ui.loading) {
-            IconButton(
-                onClick = onPlayPause,
-                /**
-                 * 2026-11-29（#363）**中央播放/暂停按钮缩小**。
-                 *
-                 * 用户原话：「播放视频界面最中间的那个暂停和播放按钮有点太大了，缩小点」
-                 *
-                 * 圆底 72→48dp、图标 75→34dp（约缩到原尺寸的 60%）。
-                 * 这是 iOS 视频播放器（AVPlayerViewController）的中央按钮量级，
-                 * 之前 95/75dp 是电视端的尺寸。
-                 */
-                modifier = Modifier.align(Alignment.Center).size(72.dp),
+            // 中央播放/暂停：轻盈半透明圆形底板
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size((54 * uiScale).dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.36f))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                    .clickable(onClick = onPlayPause),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     if (playing) "暂停" else "播放",
-                    tint = Color.White, modifier = Modifier.size(48.dp),
+                    tint = Color.White,
+                    modifier = Modifier.size((28 * uiScale).dp),
                 )
             }
         }
@@ -426,7 +445,7 @@ internal fun Controls(
                     line,
                     color = Color.White,
                     style = MaterialTheme.typography.titleMedium,
-                    fontSize = 20.sp,
+                    fontSize = (16 * uiScale).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -447,9 +466,9 @@ internal fun Controls(
                             append(formatClock(duration))
                         }
                     },
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontSize = 15.sp,
+                    color = Color.White.copy(alpha = 0.92f),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    fontSize = (13 * uiScale).sp,
                 )
                 Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     val progress = if (scrubbing) scrub
@@ -514,8 +533,8 @@ internal fun Controls(
                             },
                     ) {
                         val cy = size.height / 2f
-                        val trackH = 3.75.dp.toPx()
-                        val thumbR = 8.75.dp.toPx()
+                        val trackH = (3.0f * uiScale).dp.toPx()
+                        val thumbR = (if (scrubbing) 7.5f else 6.0f).let { (it * uiScale).dp.toPx() }
                         val r = androidx.compose.ui.geometry.CornerRadius(trackH / 2f, trackH / 2f)
                         // 未播放轨道（半透明白）
                         drawRoundRect(
@@ -559,11 +578,11 @@ internal fun Controls(
                 // 用户口径（2026-11-23）按参考图：左边 上一集 / 暂停 / 下一集；
                 // 右边 弹幕开关 / 弹幕设置 / 音轨 / 字幕 / 选集（共 5 个）。
                 // 弹幕那两个是这次按用户要求加回来的（之前换成了音轨/字幕/选集）。
-                PlayerAction(Icons.Rounded.SkipPrevious, "上一集", onPrevious)
-                PlayerAction(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "暂停" else "播放", onPlayPause)
+                PlayerAction(Icons.Rounded.SkipPrevious, "上一集", onPrevious, scale = uiScale)
+                PlayerAction(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "暂停" else "播放", onPlayPause, scale = uiScale)
                 // 用户口径（2026-11-23）：只有「下一集已预加载好」时，才在按钮右上角
                 // 显示一个白色小圆 + 黑色闪电。预加载没开 / 没跑完 / 没有下一集 → 完全不显示。
-                NextEpisodeAction(onNext, warmed = ui.nextPreloaded)
+                NextEpisodeAction(onNext, warmed = ui.nextPreloaded, scale = uiScale)
                 Spacer(Modifier.weight(1f))
                 /**
                  * 用户口径（2026-11-27，#22）**弹幕开关和设置合并成一个按钮**。
@@ -583,10 +602,11 @@ internal fun Controls(
                     active = ui.danmakuOn,
                     onClick = onToggleDanmaku,
                     onLongClick = { onSheet(Sheet.Danmaku) },
+                    scale = uiScale,
                 )
-                PlayerAction(Icons.Rounded.Audiotrack, "音轨") { onSheet(Sheet.Audio) }
-                PlayerAction(Icons.Rounded.ClosedCaption, "字幕") { onSheet(Sheet.Subtitle) }
-                if (ui.item?.isEpisode == true) PlayerAction(Icons.AutoMirrored.Rounded.PlaylistPlay, "选集") { onSheet(Sheet.Episodes) }
+                PlayerAction(Icons.Rounded.Audiotrack, "音轨", { onSheet(Sheet.Audio) }, scale = uiScale)
+                PlayerAction(Icons.Rounded.ClosedCaption, "字幕", { onSheet(Sheet.Subtitle) }, scale = uiScale)
+                if (ui.item?.isEpisode == true) PlayerAction(Icons.AutoMirrored.Rounded.PlaylistPlay, "选集", { onSheet(Sheet.Episodes) }, scale = uiScale)
             }
         }
 
@@ -934,13 +954,78 @@ private fun BatteryGlyph(percent: Int) {
 }
 
 @Composable
-private fun PlayerAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    /**
-     * 用户口径（2026-11-23）：播放界面所有元素放大到 1.5 倍。
-     * 默认 Icon 是 24dp、IconButton 是 48dp 触控区，这里按 1.5 倍给足尺寸。
-     */
-    IconButton(onClick = onClick, modifier = Modifier.size(60.dp)) {
-        Icon(icon, label, tint = Color.White, modifier = Modifier.size(30.dp))
+private fun PlayerAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    scale: Float = 1f,
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size((44 * scale).dp)) {
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size((24 * scale).dp))
+    }
+}
+
+/**
+ * 2026-12-05（播放面板比例）**顶栏带文字标签的动作按钮**。
+ *
+ * 原来顶栏只有图标，用户要的是「图标下面有一行小字标出它是什么」，
+ * 这样第一次用的人不用挨个点一遍才知道哪个是画中画、哪个是旋转。
+ */
+@Composable
+private fun TopLabeledAction(
+    icon: ImageVector,
+    label: String,
+    scale: Float,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = (7 * scale).dp, vertical = (4 * scale).dp),
+    ) {
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size((21 * scale).dp))
+        Spacer(Modifier.height((2 * scale).dp))
+        Text(
+            label,
+            color = Color.White.copy(alpha = 0.84f),
+            fontSize = (9.5f * scale).sp,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 2026-12-05 顶栏内核切换按钮（Exo / MPV 文字 + 下面「内核」小字）。 */
+@Composable
+private fun TopEngineAction(
+    engineLabel: String,
+    scale: Float,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = (7 * scale).dp, vertical = (4 * scale).dp),
+    ) {
+        Box(Modifier.height((21 * scale).dp), contentAlignment = Alignment.Center) {
+            Text(
+                engineLabel,
+                color = Color.White,
+                fontSize = (14.5f * scale).sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height((2 * scale).dp))
+        Text(
+            "内核",
+            color = Color.White.copy(alpha = 0.84f),
+            fontSize = (9.5f * scale).sp,
+            maxLines = 1,
+        )
     }
 }
 
@@ -962,11 +1047,12 @@ private fun DanmakuAction(
      * null = 没有长按行为（目前只有弹幕开关会传）。
      */
     onLongClick: (() -> Unit)? = null,
+    scale: Float = 1f,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
-            .size(60.dp)
+            .size((44 * scale).dp)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -976,8 +1062,7 @@ private fun DanmakuAction(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        // 用户口径（2026-11-23）：播放界面元素放大 1.5 倍（24dp → 36dp，线宽同步）
-        Canvas(Modifier.size(30.dp)) {
+        Canvas(Modifier.size((24 * scale).dp)) {
             val tint = if (active) Color.White else Color.White.copy(alpha = 0.55f)
             val w = size.width
             val h = size.height
@@ -1015,33 +1100,46 @@ private fun DanmakuAction(
  * 点数字本身弹出倍速菜单可直接选。
  */
 @Composable
-private fun SpeedPad(speed: Float, modifier: Modifier, onChange: (Float) -> Unit, onPick: () -> Unit) {
+private fun SpeedPad(
+    speed: Float,
+    modifier: Modifier,
+    onChange: (Float) -> Unit,
+    onPick: () -> Unit,
+    scale: Float = 1f,
+) {
     Column(
         modifier
-            .clip(RoundedCornerShape(25.dp))
+            .clip(RoundedCornerShape((22 * scale).dp))
             .background(Color.Black.copy(alpha = 0.36f))
-            .padding(horizontal = 3.dp, vertical = 8.dp),
+            .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape((22 * scale).dp))
+            .padding(horizontal = (3 * scale).dp, vertical = (6 * scale).dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable {
+            Modifier.size((34 * scale).dp).clip(CircleShape).clickable {
                 onChange((((speed * 10).toInt() + 1) / 10f).coerceIn(0.3f, 4f))
             },
             contentAlignment = Alignment.Center,
-        ) { Text("+", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Medium) }
+        ) { Text("+", color = Color.White, fontSize = (19 * scale).sp, fontWeight = FontWeight.Medium) }
 
         Box(
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onPick).padding(horizontal = 8.dp, vertical = 5.dp),
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onPick).padding(horizontal = (6 * scale).dp, vertical = (4 * scale).dp),
         ) {
-            Text(String.format(Locale.ROOT, "%.1fx", speed), color = Color.White, fontSize = 16.25.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                String.format(Locale.ROOT, "%.1fx", speed),
+                color = Color.White,
+                fontSize = (13.5f * scale).sp,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            )
         }
 
         Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable {
+            Modifier.size((34 * scale).dp).clip(CircleShape).clickable {
                 onChange((((speed * 10).toInt() - 1) / 10f).coerceIn(0.3f, 4f))
             },
             contentAlignment = Alignment.Center,
-        ) { Text("−", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Medium) }
+        ) { Text("−", color = Color.White, fontSize = (19 * scale).sp, fontWeight = FontWeight.Medium) }
     }
 }
 
@@ -1079,9 +1177,9 @@ private fun SeekThumbnail(previews: SeekPreviews, fraction: Float, duration: Lon
  *  · 尺寸 17.5dp → 12dp
  *  · 位置从 TopEnd 改成 BottomEnd 的偏移量收小，让它贴着按钮右上角
  */
-private fun NextEpisodeAction(onClick: () -> Unit, warmed: Boolean) {
+private fun NextEpisodeAction(onClick: () -> Unit, warmed: Boolean, scale: Float = 1f) {
     Box(contentAlignment = Alignment.TopEnd) {
-        PlayerAction(Icons.Rounded.SkipNext, "下一集", onClick)
+        PlayerAction(Icons.Rounded.SkipNext, "下一集", onClick, scale = scale)
         if (warmed) {
             /**
              * 用户口径（2026-11-28，#151）**视频播放器的气泡也改成呼吸样式**。
@@ -1191,8 +1289,8 @@ private fun NextEpisodeAction(onClick: () -> Unit, warmed: Boolean) {
                      * ```
                      * 再往外调就会压到图标笔画上了，1.4dp 是「贴着但不重叠」的极限。
                      */
-                    .offset(x = (-7).dp, y = 7.dp)
-                    .size(14.dp)
+                    .offset(x = (-5 * scale).dp, y = (5 * scale).dp)
+                    .size((12 * scale).dp)
                     .graphicsLayer { this.alpha = alpha }
                     .background(Color.White, CircleShape)
                     .shadow(2.dp, CircleShape),
@@ -1201,7 +1299,7 @@ private fun NextEpisodeAction(onClick: () -> Unit, warmed: Boolean) {
                     Icons.Rounded.Bolt,
                     contentDescription = "下一集已预加载",
                     tint = Color.Black,
-                    modifier = Modifier.size(10.dp),
+                    modifier = Modifier.size((8.5f * scale).dp),
                 )
             }
         }

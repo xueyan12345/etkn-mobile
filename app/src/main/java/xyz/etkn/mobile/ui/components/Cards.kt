@@ -134,13 +134,24 @@ fun PosterCard(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp),
             )
-            // #353：评分并入元信息行，不再压在海报上
-            val meta = listOfNotNull(
-                formatRating(item.bestRating),
+            val rating = formatRating(item.bestRating)
+            val tail = listOfNotNull(
                 item.productionYear?.toString(),
                 item.episodeCode,
             ).joinToString(" · ")
-            if (meta.isNotEmpty()) {
+            if (rating != null || tail.isNotEmpty()) {
+                val meta = androidx.compose.ui.text.buildAnnotatedString {
+                    if (rating != null) {
+                        androidx.compose.ui.text.withStyle(
+                            androidx.compose.ui.text.SpanStyle(
+                                color = Color(0xFFFF9F0A),
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                        ) { append("★ $rating") }
+                        if (tail.isNotEmpty()) append(" · ")
+                    }
+                    if (tail.isNotEmpty()) append(tail)
+                }
                 Text(
                     meta,
                     fontSize = 13.sp,

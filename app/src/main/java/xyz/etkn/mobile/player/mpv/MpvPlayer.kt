@@ -459,7 +459,7 @@ class MpvPlayer(
         } else {
             ended = false
             restarted = false
-            MPVLib.command("seek", seconds(target), "absolute")
+            MPVLib.command("seek", seconds(target), "absolute+exact")
         }
         return Futures.immediateVoidFuture()
     }

@@ -42,6 +42,32 @@ internal class PlaybackLog : AnalyticsListener {
         Log.e(TAG, "audio sink error", audioSinkError)
     }
 
+    /**
+     * 2026-12-05（进度条点击回弹排查）**位置跳变与时间线变化入日志**。
+     *
+     * 用户报「点进度条快进，松手回弹到 0:00」。要把锅分清是 seek 没生效、
+     * 还是 seek 生效后服务端不支持 Range 导致播放器重建时间线，就得看这两条：
+     * ```
+     * discontinuity  reason=SEEK  old->new    ← seek 有没有真的落到目标位置
+     * timeline       seekable / dynamic / dur ← 服务端给的时间线是否可 seek
+     * ```
+     */
+    override fun onPositionDiscontinuity(
+        eventTime: AnalyticsListener.EventTime,
+        oldPosition: androidx.media3.common.Player.PositionInfo,
+        newPosition: androidx.media3.common.Player.PositionInfo,
+        reason: Int,
+    ) {
+        info("discontinuity reason=$reason ${oldPosition.positionMs}ms->${newPosition.positionMs}ms")
+    }
+
+    override fun onTimelineChanged(eventTime: AnalyticsListener.EventTime, reason: Int) {
+        if (eventTime.timeline.windowCount > 0) {
+            val w = eventTime.timeline.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window())
+            info("timeline reason=$reason seekable=${w.isSeekable} dynamic=${w.isDynamic} dur=${w.durationMs}ms")
+        }
+    }
+
     private fun info(message: String) {
         Log.i(TAG, message)
     }

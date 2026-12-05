@@ -228,7 +228,11 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
      * 换不到返回 null，由页面提示「未匹配到 TMDb 条目」。
      */
     suspend fun resolveDoubanTmdbId(item: DiscoverItem): String? =
-        runCatching { mp.resolveTmdbId(mp.config.value, item, api) }.getOrNull()
+        runCatching { mp.resolveTmdbId(mp.config.value, item, api) }
+            .getOrNull()
+            ?.also { tmdbId ->
+                graph.discover.put(item.copyWith("id" to JsonPrimitive(tmdbId)))
+            }
 
     private fun loadOptions() {
         val kind = _kind.value

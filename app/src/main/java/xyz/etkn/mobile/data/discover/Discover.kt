@@ -79,7 +79,7 @@ class DiscoverItem(val raw: JsonObject, fallbackKind: DiscoverKind = DiscoverKin
 
     /** Fills overview / tagline / backdrop from a detail payload without overwriting non-empty values. */
     fun enrich(details: JsonObject): DiscoverItem {
-        val extra = listOf("backdrop_path", "overview", "tagline")
+        val extra = listOf("poster_path", "backdrop_path", "overview", "tagline", "vote_average", "release_date", "first_air_date")
             .filter { raw.str(it).isEmpty() && details.str(it).isNotEmpty() }
             .map { it to details[it]!! }
         return if (extra.isEmpty()) this else copyWith(*extra.toTypedArray())
@@ -244,19 +244,15 @@ fun titleOf(raw: JsonObject): String {
     return "未命名"
 }
 
+private val yearRegex = Regex("(19|20)\\d{2}")
+
 fun yearOf(raw: JsonObject): String {
     val date = raw.str("release_date").ifEmpty { raw.str("first_air_date") }
-    if (date.length >= 4) return date.substring(0, 4)
-    /**
-     * 2026-12-05（豆瓣数据源接入）**`year` 是字符串也要能解析**。
-     *
-     * TMDb 侧给的是 int；豆瓣发现接口给的是 `"year": "1984"`（字符串）。
-     * 原来只走 `raw.int("year")`，字符串会被读成 0 → 年份丢空 → 卡片只剩评分。
-     * 现在先取前 4 位数字，凑满 4 位就直接当年份。
-     */
-    raw.str("year").take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }?.let { return it }
-    val year = raw.int("year").takeIf { it > 0 } ?: raw.int("release_year")
-    return if (year > 0) year.toString() else ""
+    yearRegex.find(date)?.value?.let { return it }
+    yearRegex.find(raw.str("year"))?.value?.let { return it }
+    val year = raw.int("year").takeIf { it in 1900..2099 } ?: raw.int("release_year").takeIf { it in 1900..2099 }
+    if (year != null) return year.toString()
+    return yearRegex.find(raw.str("title_year"))?.value.orEmpty()
 }
 
 fun options(raw: JsonObject, key: String): List<DiscoverOption> =

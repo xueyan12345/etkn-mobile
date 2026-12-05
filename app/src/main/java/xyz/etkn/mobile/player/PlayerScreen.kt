@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +57,7 @@ import xyz.etkn.mobile.player.danmaku.DanmakuView
 import xyz.etkn.mobile.player.mpv.MpvPlayer
 import xyz.etkn.mobile.ui.theme.Corner
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.drawWithContent
@@ -1149,12 +1151,20 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                 visible = locked && lockShown,
                 enter = androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.fadeOut(),
-                modifier = Modifier.align(Alignment.CenterStart).padding(16.dp),
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp),
             ) {
-                FilledIconButton(
-                    onClick = { locked = false; controls = true },
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White),
-                ) { Icon(Icons.Rounded.Lock, "解锁") }
+                // 与未锁定态左侧的锁定按钮同一位置、同一半透明圆形风格
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.36f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                        .clickable { locked = false; controls = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Lock, "解锁", tint = Color.White, modifier = Modifier.size(21.dp))
+                }
             }
             // 用户口径（2026-11-23）：自动跳过模式下按钮也要显示，按钮内部用色块填充当 5 秒倒计时。
             // 之前这里是 takeUnless { Auto && Intro } —— Auto 模式直接把片头按钮藏了，所以看不到倒计时。

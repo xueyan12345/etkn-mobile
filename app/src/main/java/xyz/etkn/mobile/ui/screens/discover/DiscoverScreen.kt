@@ -752,16 +752,23 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )
-        // #357：评分并入片名下这行，格式 `8.0 · 2026`
-        // formatRating 返回 String?，year 是 String（可能空串），统一收成 String?
-        val meta: List<String> = listOfNotNull<String>(
-            formatRating(item.vote),
-            item.year.takeIf { it.isNotEmpty() },
-        )
-        val metaText = meta.joinToString(" · ")
-        if (metaText.isNotEmpty()) {
+        val rating = formatRating(item.vote)
+        val year = item.year.takeIf { it.isNotEmpty() }
+        if (rating != null || year != null) {
+            val meta = androidx.compose.ui.text.buildAnnotatedString {
+                if (rating != null) {
+                    androidx.compose.ui.text.withStyle(
+                        androidx.compose.ui.text.SpanStyle(
+                            color = Color(0xFFFF9F0A),
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    ) { append("★ $rating") }
+                    if (year != null) append(" · ")
+                }
+                if (year != null) append(year)
+            }
             Text(
-                metaText,
+                meta,
                 fontSize = 13.sp,
                 color = Color(0xFF8E8E93),
                 maxLines = 1,
