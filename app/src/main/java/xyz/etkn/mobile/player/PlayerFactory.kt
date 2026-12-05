@@ -111,9 +111,37 @@ object PlayerFactory {
         cacheTotalBytes: () -> Long = { -1L },
         cacheDurationMs: () -> Long = { 0L },
         cachePositionMs: () -> Long = { 0L },
+        /**
+         * 2026-12-05（调字幕偏移不再卡顿）**把偏移交给渲染层，而不是重载媒体**。
+         *
+         * 上一版在 Exo 下靠「重写字幕文件 + 重新 playSource」实现偏移，
+         * 整条视频要重新缓冲一次，用户看到的就是明显卡顿。
+         * 拿到渲染层以后只是给 TextRenderer 喂一个平移过的 positionUs，
+         * 下一帧就按新偏移出字幕，媒体本身完全不动。
+         */
+        subtitleOffsetMs: () -> Int = { 0 },
     ): ExoPlayer {
         DolbyVision.init(context)
-        val renderers = NextRenderersFactory(context)
+        val renderers = object : NextRenderersFactory(context) {
+            /**
+             * Exo 的 TextRenderer 是按传入的 `positionUs` 去字幕时间轴里取当前该显示哪一句。
+             * 所以我们把「想要的效果」翻译成「喂给它一个平移过的时间」：
+             *  · offset > 0（字幕推迟）→ 传入更早的时间，字幕来得更晚
+             *  · offset < 0（字幕提前）→ 传入更晚的时间，字幕来得更早
+             * 这就是 ±600 秒范围内连续可调、且对服务端字幕与本地字幕一视同仁的原因。
+             */
+            override fun buildTextRenderers(
+                context: android.content.Context,
+                output: androidx.media3.exoplayer.text.TextOutput,
+                outputLooper: android.os.Looper,
+                extensionRendererMode: Int,
+                out: ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                val raw = ArrayList<androidx.media3.exoplayer.Renderer>()
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, raw)
+                raw.forEach { out.add(OffsetTextRenderer(it, subtitleOffsetMs)) }
+            }
+        }
             .setExtensionRendererMode(
                 when (decoder) {
                     DecoderPreference.Auto -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
@@ -481,5 +509,22 @@ object PlayerFactory {
     fun preferredLanguages(): Array<String> {
         val device = Locale.getDefault().language
         return linkedSetOf("zh", "chi", "zho", device).toTypedArray()
+    }
+}
+
+
+/**
+ * 2026-12-05（字幕偏移零重载）**只重写 render，其余全部委托**。
+ *
+ * Kotlin 的接口委托让这个类不用实现 Renderer 的十几个方法，
+ * 唯一改动的就是喂给 delegate 的时间戳 —— 字幕跟着时间轴平移，视频本身不重新加载。
+ */
+private class OffsetTextRenderer(
+    private val delegate: androidx.media3.exoplayer.Renderer,
+    private val offsetMs: () -> Int,
+) : androidx.media3.exoplayer.Renderer by delegate {
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        val shifted = (positionUs - offsetMs().toLong() * 1_000L).coerceAtLeast(0L)
+        delegate.render(shifted, elapsedRealtimeUs)
     }
 }
