@@ -47,7 +47,7 @@ enum class DiscoverSource(val label: String) {
 /**
  * 2026-12-05（豆瓣榜单）**MoviePilot 推荐页的固定榜单**。
  *
- * 每个榜单对应一个 `/api/v1/recommend/*` 接口（实测 9 个里取用户点名的 6 个），
+ * 每个榜单对应一个 `/api/v1/recommend/` 下的接口（实测 9 个里取用户点名的 6 个），
  * 服务端只支持 `page`/`count`，没有排序与标签参数 —— 所以榜单模式下不出筛选按钮。
  */
 enum class DoubanChart(val label: String, val path: String, val kind: DiscoverKind) {

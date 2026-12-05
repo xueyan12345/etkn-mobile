@@ -118,7 +118,7 @@ class MoviePilotClient(private val http: OkHttpClient, context: Context) {
     /**
      * 2026-12-05（豆瓣榜单）**拉一个固定榜单的一页**。
      *
-     * `/api/v1/recommend/*` 只认 `page`/`count`（实测），没有排序/标签参数。
+     * `/api/v1/recommend/` 下的接口只认 `page`/`count`（实测），没有排序/标签参数。
      * 其余（鉴权头、条目解析、分页判定）与 [fetchDouban] 完全一致，复用 [request] / [doubanItem]。
      */
     suspend fun fetchDoubanChart(
