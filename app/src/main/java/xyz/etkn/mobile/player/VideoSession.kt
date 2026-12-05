@@ -1543,7 +1543,23 @@ class VideoSession(
             val mime = subtitleMimeByName(file.name) ?: return@mapNotNull null
             // 2026-12-05：只有记忆命中/刚下载的那条才标 DEFAULT，否则多条本地字幕互相抢焦点
             val isPicked = savedSubtitlePick() == "local:${file.name}"
-            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
+            /**
+             * 2026-12-05（本地字幕偏移要真生效）**Exo 挂的是平移副本，不是原文件**。
+             *
+             * Exo 没有运行时字幕延迟接口，只能在挂载前把时间轴整体挪好。
+             * 偏移量优先取本次会话值 `offsets[]`，没有就取上次保存的
+             * `offset_<itemId>_<文件名>`（与 saveSubtitleOffset 写入的键一致）。
+             * 轨道 id 必须仍然是 `local-<原文件名>` —— 字幕记忆是靠它比对的，
+             * 换成 .shift 文件名会让「选了本地字幕」的记忆立刻对不上。
+             */
+            val localKey = "local:${file.name}"
+            val offsetMs = offsets[localKey] ?: (subPrefs.getInt("offset_${current.id}_${file.name}", 0))
+            val playFile = if (pickedEngine != Engine.Mpv && offsetMs != 0) {
+                shiftedLocalFile(current.id, file, offsetMs)
+            } else {
+                file
+            }
+            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(playFile))
                 .setMimeType(mime)
                 .setLanguage("zh")
                 .setLabel("本地 · ${file.nameWithoutExtension}")
@@ -2719,7 +2735,7 @@ class VideoSession(
         }
         val textDisabled = player?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) == true
         _ui.update { it.copy(audio = audio, text = text, textEnabled = !textDisabled && text.any { o -> o.selected }) }
-        followSubtitleOffset(text.firstOrNull { it.selected }?.stream?.takeUnless { textDisabled })
+        followSubtitleOffset(text.firstOrNull { it.selected }?.takeUnless { textDisabled })
     }
 
     /**
@@ -3071,23 +3087,46 @@ class VideoSession(
      *  · MPV 直接把毫秒交给 `sub-delay`
      *  · Exo 走 [shiftSubtitles] 里重写字幕副本的办法（Exo 没有运行时延迟接口）
      */
-    private fun followSubtitleOffset(stream: MediaStream?) {
-        if (stream == null || stream.burnedIn || !_ui.value.textEnabled) {
+    private fun followSubtitleOffset(selected: TrackOption?) {
+        /**
+         * 2026-12-05（本地字幕没有偏移栏）**根因：这里原来只认服务端 MediaStream**。
+         *
+         * 从网上搜来存到本机的字幕没有服务端的 stream 对象（`selected.stream == null`），
+         * 旧签名 `followSubtitleOffset(stream: MediaStream?)` 一进来就 `stream == null` 直接
+         * `subtitleOffset = null` 返回 —— 所以用户选了本地字幕后，整条「字幕偏移」行凭空消失。
+         *
+         * 现在改成接收 `TrackOption`：本地字幕用 `local:<文件名>` 当 key，
+         * 服务端字幕仍用 `stream.offsetKey`，两条路都能出偏移控件。
+         */
+        if (selected == null || selected.stream?.burnedIn == true || !_ui.value.textEnabled) {
             _ui.update { it.copy(subtitleOffset = null) }
             return
         }
-        val localKey = localSubtitleKey()
-        val key = stream.offsetKey.ifEmpty { localKey ?: "" }
-        if (key.isEmpty()) {
-            _ui.update { it.copy(subtitleOffset = null) }
-            return
+        val formatId = selected.formatId
+        val key: String
+        val savedMs: Int
+        if (formatId != null && formatId.contains("local-")) {
+            val localName = formatId.substringAfter("local-")
+            key = "local:$localName"
+            savedMs = item?.id?.let { subPrefs.getInt("offset_${it}_$localName", 0) } ?: 0
+        } else {
+            val stream = selected.stream ?: run {
+                _ui.update { it.copy(subtitleOffset = null) }
+                return
+            }
+            key = stream.offsetKey
+            if (key.isEmpty()) {
+                _ui.update { it.copy(subtitleOffset = null) }
+                return
+            }
+            savedMs = stream.offsetMs
         }
         val shown = _ui.value.subtitleOffset
         if (shown?.key == key) return
-        val ms = offsets[key] ?: stream.offsetMs
+        val ms = offsets[key] ?: savedMs
+        offsets[key] = ms
         (player as? MpvPlayer)?.setSubtitleDelay(ms)
-        if (player !is MpvPlayer && ms != 0) applyExoSubtitleShift(ms)
-        _ui.update { it.copy(subtitleOffset = SubtitleOffset(key, ms, stream.offsetMs)) }
+        _ui.update { it.copy(subtitleOffset = SubtitleOffset(key, ms, savedMs)) }
     }
 
     /** 当前选中本地字幕的稳定 key（没有本地字幕返回 null）。 */
@@ -3097,33 +3136,90 @@ class VideoSession(
         return "local:" + first.name
     }
 
+    /** Exo 平移副本的防抖任务：连点 +0.5 时不要每次都整源重开。 */
+    private var exoShiftJob: Job? = null
+
     /**
-     * Exo 侧的偏移：把当前本地字幕整体平移后写成 `<原文件名>.shift.<ext>`，
-     * 再带着当前位置重开播放源，让它作为一条新的本地轨道挂上。
-     * MPV 不支持这里的语义，调用点已排除。
+     * 2026-12-05 **平移副本必须放在独立缓存目录，不能写进字幕目录**。
+     *
+     * 旧实现把 `<名>.shift.srt` 写在 `filesDir/subtitles/<itemId>/` 里，
+     * 那个目录正是 [SubtitleSearch.listLocalSubtitles] 的扫描路径 ——
+     * 每调一次偏移就多出一条".shift"字幕，越调列表越脏，而且它根本没被挂到 Exo 的
+     * MediaItem 上，所以「调了没反应」。
+     *
+     * 现在：ms == 0 直接用原文件；ms != 0 写一份到 `cacheDir/shifted_subs/<itemId>`，
+     * 由 playSource 重新构建 MediaItem 时用它顶替原文件（轨道 id 仍用原文件名）。
      */
-    private fun applyExoSubtitleShift(ms: Int) {
-        if (player is MpvPlayer) return
-        val id = item?.id ?: return
-        val src = SubtitleSearch.listLocalSubtitles(context, id).firstOrNull() ?: return
-        val dst = java.io.File(src.parentFile, src.nameWithoutExtension + ".shift." + src.extension)
+    private fun shiftedLocalFile(itemId: String, src: File, ms: Int): File {
+        if (ms == 0) return src
+        val dir = File(context.cacheDir, "shifted_subs/$itemId").apply { mkdirs() }
+        val dst = File(dir, src.nameWithoutExtension + ".shift." + src.extension)
         runCatching { SubtitleSearch.writeShiftedCopy(src, dst, ms) }
             .onFailure { Log.e(TAG, "平移字幕失败", it) }
+        return if (dst.exists()) dst else src
+    }
+
+    /**
+     * 2026-12-05（手动输入秒数）**统一下设偏移**。
+     *
+     * [shiftSubtitles] 现在只是它的一层加减包装，所以「点 +/-」和「手输 -12.5 秒」
+     * 走的是同一条路：写 offsets、更新 UI、按内核决定怎么让画面立刻生效。
+     *
+     * · MPV：有运行时 `sub-delay`，直接给。
+     * · Exo + 本地字幕：没有运行时延迟接口，只能在平移副本后重开播放源。
+     *   450ms 防抖是为了连点 +0.5 时不至于每一下都整源重开。
+     * · Exo + 服务端字幕：服务端字幕是远端转出来的，本条链路改不了，给一句提示。
+     */
+    fun setSubtitleOffset(targetMs: Int) {
+        val current = _ui.value.subtitleOffset ?: return
+        val ms = targetMs.coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
+        offsets[current.key] = ms
+        _ui.update { it.copy(subtitleOffset = current.copy(ms = ms)) }
+
+        val mpv = player as? MpvPlayer
+        if (mpv != null) {
+            mpv.setSubtitleDelay(ms)
+            return
+        }
+        if (!current.key.startsWith("local:")) {
+            showNotice("Exo 内核下服务端字幕不支持实时平移，请切 MPV 或搜索本地字幕")
+            return
+        }
+        val cur = source ?: return
+        val pos = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        exoShiftJob?.cancel()
+        exoShiftJob = scope.launch {
+            delay(450)
+            if (!released) {
+                runCatching { playSource(cur, pos) }
+                    .onFailure { Log.e(TAG, "应用字幕偏移失败", it) }
+            }
+        }
     }
 
     fun shiftSubtitles(deltaMs: Int) {
         val current = _ui.value.subtitleOffset ?: return
-        val ms = (current.ms + deltaMs).coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
-        offsets[current.key] = ms
-        val mpv = player as? MpvPlayer
-        if (mpv != null) mpv.setSubtitleDelay(ms) else applyExoSubtitleShift(ms)
-        _ui.update { it.copy(subtitleOffset = current.copy(ms = ms)) }
+        setSubtitleOffset(current.ms + deltaMs)
     }
 
     /** Stores the current calibration on the server for this version (only on the user's word). */
     fun saveSubtitleOffset() {
         val current = _ui.value.subtitleOffset ?: return
         val itemId = item?.id ?: return
+        /**
+         * 2026-12-05：本地字幕不归服务端管，调 API 只会被拒。
+         * 它的校准存在本机 `etkn_sub_prefs` 的 `offset_<itemId>_<文件名>`，
+         * 键必须与 followSubtitleOffset / playSource 读取时完全一致。
+         */
+        if (current.key.startsWith("local:")) {
+            val localName = current.key.removePrefix("local:")
+            subPrefs.edit().putInt("offset_${itemId}_$localName", current.ms).apply()
+            _ui.update { ui ->
+                ui.copy(subtitleOffset = ui.subtitleOffset?.takeIf { it.key == current.key }?.copy(saved = current.ms))
+            }
+            showNotice("字幕偏移已保存")
+            return
+        }
         val sourceId = source?.id ?: return
         scope.launch {
             runCatching { api.saveSubtitleOffset(itemId, sourceId, current.key, current.ms) }

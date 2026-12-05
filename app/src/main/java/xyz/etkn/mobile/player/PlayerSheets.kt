@@ -88,6 +88,10 @@ import kotlinx.coroutines.Dispatchers
 import java.io.File
 import kotlin.math.abs
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import xyz.etkn.mobile.ui.components.IosAlertDialog
 
 /** 2026-12-05（在线字幕）面板内的交互蓝，与 iOS 链接色一致。 */
 private val IosBlue = Color(0xFF0A84FF)
@@ -316,17 +320,50 @@ private fun DanmakuSheet(session: VideoSession) {
 @Composable
 private fun SubtitleOffsetRow(offset: SubtitleOffset, session: VideoSession) {
     Column(Modifier.fillMaxWidth()) {
+        /**
+         * 2026-12-05（手动输入秒数）**差 10~30 秒时靠 +0.5 点太累**。
+         *
+         * 右侧数值胶囊改成可点：显示 `+0.0 秒 · ✎`，点开就是输入框，
+         * 预填当前秒数、支持正负号与小数，另配 5 个快捷芯片。
+         */
+        var manualInput by remember { mutableStateOf(false) }
         PanelRow(
             label = "字幕偏移",
             showDivider = false,
             trailing = {
-                Text(
-                    "%+.1f 秒".format(Locale.ROOT, offset.ms / 1000f),
-                    color = if (offset.ms == offset.saved) PanelMuted else PanelAccent,
-                    fontSize = 16.sp,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { manualInput = true }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        "%+.1f 秒".format(Locale.ROOT, offset.ms / 1000f),
+                        color = if (offset.ms == offset.saved) PanelMuted else PanelAccent,
+                        fontSize = 16.sp,
+                    )
+                    Text(
+                        " · ✎",
+                        color = PanelAccent,
+                        fontSize = 14.sp,
+                    )
+                }
             },
         )
+        if (manualInput) {
+            ManualOffsetDialog(
+                startMs = offset.ms,
+                onDismiss = { manualInput = false },
+                onConfirm = { ms ->
+                    session.setSubtitleOffset(ms)
+                    manualInput = false
+                },
+            )
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1064,4 +1101,78 @@ private suspend fun downloadAndAttach(
         withContext(Dispatchers.Main) { session.attachLocalSubtitle(file, hint) }
         true
     }.getOrDefault(false)
+}
+
+
+/**
+ * 2026-12-05（手动输入字幕偏移）**给差十几秒的场景一个直接输入的入口**。
+ *
+ * 用项目已有的 [IosAlertDialog] 承载，正文里放一个数字输入框 + 一排快捷芯片。
+ * 解析规则：允许前置正负号与小数，空值/非法值当作 0（等同清零）。
+ * 输入秒 × 1000 四舍五入成毫秒交给 [VideoSession.setSubtitleOffset]，
+ * 越界由 session 内部按 ±600 秒夹紧。
+ */
+@Composable
+private fun ManualOffsetDialog(
+    startMs: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    var text by remember { mutableStateOf("%.1f".format(Locale.ROOT, startMs / 1000f)) }
+
+    fun commit() {
+        val sec = text.trim().toFloatOrNull() ?: 0f
+        onConfirm((sec * 1000f).roundToInt())
+    }
+
+    IosAlertDialog(
+        title = "手动设置字幕偏移",
+        message = "输入偏移秒数（正数推迟，负数提前，如 -12.5 或 8）",
+        confirmText = "确定",
+        onConfirm = { commit() },
+        onDismiss = onDismiss,
+    ) {
+        BasicTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 17.sp, color = PanelText, textAlign = TextAlign.Center),
+            // Decimal 而非 Number：Number 键盘没有负号键，用户就没法直接输 -12.5
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0x14000000))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(-5f, -1f, 0f, 1f, 5f).forEach { step ->
+                val label = when {
+                    step == 0f -> "清零"
+                    step > 0f -> "+%ds".format(step.toInt())
+                    else -> "%ds".format(step.toInt())
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x14000000))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            val base = text.trim().toFloatOrNull() ?: 0f
+                            text = "%.1f".format(Locale.ROOT, base + step)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = PanelText, fontSize = 13.sp)
+                }
+            }
+        }
+    }
 }
