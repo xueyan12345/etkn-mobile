@@ -201,9 +201,24 @@ private fun dirOf(context: android.content.Context, kind: CacheKind): File? = wh
  * 扫目录加起来 ≠ 用户理解的「缓存了多少片」。
  * `cacheSpace` 是官方维护的真实使用量，和 Exo / mpv 自己判定的完全一致。
  */
+private fun cachedExoBytes(dir: File?): Long {
+    if (dir == null || !dir.exists()) return 0L
+    return runCatching {
+        dir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".exo") }
+            .sumOf { it.length() }
+    }.getOrDefault(0L)
+}
+
 private fun dirBytes(context: android.content.Context, kind: CacheKind): Long = when (kind) {
-    CacheKind.Video -> xyz.etkn.mobile.player.cache.VideoCache.usedBytes()
-    CacheKind.Music -> xyz.etkn.mobile.music.MusicCache.sizeBytes()
+    CacheKind.Video -> {
+        val loaded = xyz.etkn.mobile.player.cache.VideoCache.usedBytes()
+        if (loaded > 0L) loaded else cachedExoBytes(dirOf(context, kind))
+    }
+    CacheKind.Music -> {
+        val loaded = xyz.etkn.mobile.music.MusicCache.sizeBytes()
+        if (loaded > 0L) loaded else cachedExoBytes(dirOf(context, kind))
+    }
     else -> {
         val dir = dirOf(context, kind) ?: return 0L
         if (!dir.exists()) 0L else runCatching {

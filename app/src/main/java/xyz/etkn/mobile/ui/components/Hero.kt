@@ -124,11 +124,18 @@ fun HeroCarousel(
     val totalPages = maxOf(pageCount, items.size)
     val pager = rememberPagerState { totalPages }
     /**
-     * 2026-12-03（#363）**resetKey 变化（切账号）→ 轮播回到第 0 页**。
-     * 见上面 `resetKey` 参数的说明。
+     * 2026-12-03（#363）**只在 resetKey 真正变化（切账号）时才回到第 0 页**。
+     * 从详情页返回主页重新组合时，resetKey 未变，保留 rememberPagerState 记忆的当前页。
      */
+    var lastResetKey by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(resetKey as? String)
+    }
     LaunchedEffect(resetKey) {
-        if (pager.currentPage != 0) pager.scrollToPage(0)
+        val currentKey = resetKey as? String
+        if (currentKey != lastResetKey) {
+            lastResetKey = currentKey
+            if (pager.currentPage != 0) pager.scrollToPage(0)
+        }
     }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(totalPages, dragged, autoAdvance) {
