@@ -2829,11 +2829,21 @@ class VideoSession(
                     subtitle = savedPick.removePrefix("server:").toIntOrNull()
             }
         }
-        if (subtitle == null) {
+        /**
+         * 2026-12-05（本地字幕被 -1 顶掉，日志实锤）
+         *
+         * `savedPick = "local:xxx"` 时只给 `localPickName` 赋了值，`subtitle` 还是 null。
+         * 这里没判断 `localPickName`，就把 `subtitle` 覆盖成服务端默认值；
+         * 本片默认是 `-1`（默认关闭）→ 紧接着的路由把 `TRACK_TYPE_TEXT` 置为禁用。
+         * 于是下面「按 id 匹配本地轨」那段条件不成立，整段被跳过。
+         * 日志原样：`pending=[] ... localPick=xxx` / `apply changed=true disabled=[3]`。
+         * 所以：本地记忆命中时**不回落**，也不许走 -1 关字幕这条。
+         */
+        if (subtitle == null && localPickName == null) {
             subtitle = src.defaultSubtitleIndex
                 ?: src.subtitles.firstOrNull { it.isDefault }?.index
         }
-        if (subtitle == -1 && C.TRACK_TYPE_TEXT in pendingDefaults) {
+        if (localPickName == null && subtitle == -1 && C.TRACK_TYPE_TEXT in pendingDefaults) {
             pendingDefaults -= C.TRACK_TYPE_TEXT
             params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             changed = true
@@ -2865,7 +2875,14 @@ class VideoSession(
                     // 兼容 MPV 的 `local-xxx.srt` 与 Exo MergingMediaSource 的 `1:local-xxx.srt`
                     if (fmt.id?.endsWith(target) == true && group.isTrackSupported(t)) {
                         pendingDefaults -= C.TRACK_TYPE_TEXT
-                        if (!group.isTrackSelected(t)) {
+                        /**
+                         * 2026-12-05：已选中但整类被禁用的情况也要重设一次。
+                         * `isTrackSelected` 在「类型被 disabled」时可能仍返回 true，
+                         * 只看它就会漏掉「选上了却不显示」这一态。
+                         */
+                        if (!group.isTrackSelected(t) ||
+                            C.TRACK_TYPE_TEXT in player.trackSelectionParameters.disabledTrackTypes
+                        ) {
                             params.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, t))
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             changed = true
