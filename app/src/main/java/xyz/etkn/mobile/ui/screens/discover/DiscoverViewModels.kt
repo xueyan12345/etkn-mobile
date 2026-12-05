@@ -20,6 +20,7 @@ import xyz.etkn.mobile.data.discover.DiscoverKind
 import xyz.etkn.mobile.data.discover.DiscoverOptions
 import xyz.etkn.mobile.data.discover.DiscoverPerson
 import xyz.etkn.mobile.data.discover.DiscoverSeason
+import xyz.etkn.mobile.data.discover.DiscoverSource
 import xyz.etkn.mobile.data.discover.PersonMatch
 import xyz.etkn.mobile.data.discover.withValues
 import xyz.etkn.mobile.data.net.objects
@@ -31,6 +32,7 @@ import xyz.etkn.mobile.ui.common.userMessage
 /** Poster wall: page numbers from 1, stops on an empty page or `total_pages` (≤ 500). */
 class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
     private val api = graph.api
+    private val mp = graph.moviePilot
     private val _kind = MutableStateFlow(DiscoverKind.Movie)
     val kind: StateFlow<DiscoverKind> = _kind.asStateFlow()
     private val _filter = MutableStateFlow(DiscoverFilter())
@@ -41,15 +43,37 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
     val options: StateFlow<DiscoverOptions> = _options.asStateFlow()
     private var page = 0
     private var loadJob: Job? = null
+
     /**
-     * 用户口径（2026-11-24）：探索页列表的滚动位置。
-     * 存在 ViewModel 里（导航期间保活），返回时用它恢复，不停在顶部。
+     * 2026-12-05（豆瓣数据源接入）**数据源切换**。
+     *
+     * 默认 TMDb；MoviePilot 一旦被清空（用户点「清空配置」），
+     * 自动切回 TMDb 并 reload —— 否则会停在一个已经用不了的豆瓣列表上。
      */
+    private val _source = MutableStateFlow(DiscoverSource.Tmdb)
+    val source: StateFlow<DiscoverSource> = _source.asStateFlow()
+    /** 豆瓣排序代码：U 综合 / R 最新上映 / S 评分最高 / T 标记最多。 */
+    private val _doubanSort = MutableStateFlow("U")
+    val doubanSort: StateFlow<String> = _doubanSort.asStateFlow()
+    /** 豆瓣标签（风格/地区/年代混选，逗号传给服务端）。 */
+    private val _doubanTags = MutableStateFlow<List<String>>(emptyList())
+    val doubanTags: StateFlow<List<String>> = _doubanTags.asStateFlow()
+
+    /** Poster wall scroll position, kept alive across navigation (see DiscoverScreen). */
     var gridIndex: Int = 0
     var gridOffset: Int = 0
 
     init {
         reload()
+        /** MoviePilot 配置被清空 → 立刻回到 TMDb，不留在失效的豆瓣列表。 */
+        viewModelScope.launch {
+            mp.config.collect { config ->
+                if (!config.enabled && _source.value == DiscoverSource.Douban) {
+                    _source.value = DiscoverSource.Tmdb
+                    reload()
+                }
+            }
+        }
     }
 
     fun setKind(kind: DiscoverKind) {
@@ -62,6 +86,38 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
     fun setFilter(filter: DiscoverFilter) {
         if (filter == _filter.value) return
         _filter.value = filter
+        reload()
+    }
+
+    /** 切换数据源（TMDb ↔ 豆瓣）。同一源重复点不做任何事。 */
+    fun setSource(source: DiscoverSource) {
+        if (source == _source.value) return
+        _source.value = source
+        reload()
+    }
+
+    fun setDoubanSort(sort: String) {
+        if (sort == _doubanSort.value) return
+        _doubanSort.value = sort
+        if (_source.value == DiscoverSource.Douban) reload()
+    }
+
+    fun setDoubanTags(tags: List<String>) {
+        if (tags == _doubanTags.value) return
+        _doubanTags.value = tags
+        if (_source.value == DiscoverSource.Douban) reload()
+    }
+
+    /**
+     * 2026-12-05（豆瓣数据源接入）**豆瓣模式下搜索自动切回 TMDb**。
+     *
+     * MoviePilot 的豆瓣发现接口没有关键词参数（只有 sort/tags/page/count），
+     * 所以豆瓣模式下输入关键词无处可发。用户按了搜索却什么都不发生比提示更糟，
+     * 这里直接切回 TMDb 并带上关键词 —— 搜索框回车行为不变，只是数据源跟着换。
+     */
+    fun searchInTmdb(query: String) {
+        _source.value = DiscoverSource.Tmdb
+        _filter.value = _filter.value.copy(query = query)
         reload()
     }
 
@@ -81,10 +137,14 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
     fun loadMore() {
         val state = _paged.value
         if (!state.canLoadMore) return
-        val kind = _kind.value
-        val filter = _filter.value
         val target = page + 1
         _paged.update { it.copy(loading = true, error = null) }
+        if (_source.value == DiscoverSource.Douban) {
+            loadDouban(target)
+            return
+        }
+        val kind = _kind.value
+        val filter = _filter.value
         loadJob = viewModelScope.launch {
             runCatching { api.discoverQuery(kind, filter.body(kind, target)) }
                 .onSuccess { result ->
@@ -98,6 +158,37 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
                 .onFailure { error -> _paged.update { it.copy(loading = false, error = error.userMessage()) } }
         }
     }
+
+    /**
+     * 豆瓣一页。`totalPages` 由 MoviePilotClient 按「返回不足 30 条即最后一页」算出，
+     * 这里只负责并进列表与结束判定。
+     */
+    private fun loadDouban(target: Int) {
+        val config = mp.config.value
+        val kind = _kind.value
+        val sort = _doubanSort.value
+        val tags = _doubanTags.value
+        loadJob = viewModelScope.launch {
+            runCatching { mp.fetchDouban(config, kind, sort, tags, target) }
+                .onSuccess { result ->
+                    page = target
+                    result.items.forEach(graph.discover::put)
+                    _paged.update {
+                        val items = (it.items + result.items).distinctBy { item -> item.kind to item.id }
+                        it.copy(items = items, loading = false, endReached = result.items.isEmpty() || target >= result.totalPages)
+                    }
+                }
+                .onFailure { error -> _paged.update { it.copy(loading = false, error = error.userMessage()) } }
+        }
+    }
+
+    /**
+     * 点击豆瓣卡片：豆瓣 id → TMDb id，供原有详情页复用
+     * （详情/订阅/115 搜索全走 TMDb id，所以必须先换）。
+     * 换不到返回 null，由页面提示「未匹配到 TMDb 条目」。
+     */
+    suspend fun resolveDoubanTmdbId(item: DiscoverItem): String? =
+        runCatching { mp.resolveTmdbId(mp.config.value, item, api) }.getOrNull()
 
     private fun loadOptions() {
         val kind = _kind.value

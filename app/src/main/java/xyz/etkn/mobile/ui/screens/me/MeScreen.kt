@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -269,6 +270,15 @@ fun MeScreen() {
                 IosGroup {
                     Entry(Icons.Rounded.FolderOpen, "缓存管理") {
                         nav.to(SettingsRoute(SettingsPage.CacheManager.name))
+                    }
+                    /**
+                     * 2026-12-05（豆瓣数据源接入）**MoviePilot 配置入口**。
+                     *
+                     * 放在「缓存管理」上方、「关于软件」之前 —— 属于功能类设置，
+                     * 不该排到「关于软件」那种信息页后面。
+                     */
+                    Entry(Icons.Rounded.Explore, "MoviePilot") {
+                        nav.to(SettingsRoute(SettingsPage.MoviePilot.name))
                     }
                     Entry(Icons.Rounded.Info, "关于软件") {
                         nav.to(SettingsRoute(SettingsPage.Update.name))

@@ -261,7 +261,7 @@ private fun labels(options: List<DiscoverOption>, values: Set<String>): List<Str
     values.map { value -> options.firstOrNull { it.value == value }?.label ?: value }
 
 @Composable
-private fun FilterGroup(title: String, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun FilterGroup(title: String, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     /**
      * 2026-11-29（#300）：分组标题改 iOS 灰字。
      * 原来 `titleSmall` + `colorScheme.primary` 是主题色的 Material 小标题，
@@ -517,7 +517,7 @@ private fun OptionRow(label: String, checked: Boolean, detail: String = "", onCl
  * 改它会连带影响那些页面。这里只给筛选面板做一份。
  */
 @Composable
-private fun IosFilterChip(
+internal fun IosFilterChip(
     checked: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -556,7 +556,7 @@ private fun IosFilterChip(
  * 和多选的 [IosFilterChip] 形成明确区分：分段=单选，标签=多选。
  */
 @Composable
-private fun IosSegmented(
+internal fun IosSegmented(
     options: List<String>,
     selectedIndex: Int,
     onPick: (Int) -> Unit,

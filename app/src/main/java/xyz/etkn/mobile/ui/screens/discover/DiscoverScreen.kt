@@ -49,6 +49,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -56,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +69,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
 import xyz.etkn.mobile.data.discover.DiscoverItem
 import xyz.etkn.mobile.data.discover.DiscoverKind
+import xyz.etkn.mobile.data.discover.DiscoverSource
 import xyz.etkn.mobile.data.discover.DiscoverStatus
 import xyz.etkn.mobile.ui.common.LocalWindowLayout
 import xyz.etkn.mobile.ui.common.Paged
@@ -85,6 +88,7 @@ import xyz.etkn.mobile.ui.components.images
 import xyz.etkn.mobile.ui.nav.DiscoverDetailRoute
 import xyz.etkn.mobile.ui.nav.LocalBottomInset
 import xyz.etkn.mobile.ui.nav.LocalNav
+import xyz.etkn.mobile.graph
 import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.Corner
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -95,6 +99,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.ui.text.input.ImeAction
@@ -106,6 +111,16 @@ fun DiscoverScreen() {
     val filter by vm.filter.collectAsStateWithLifecycle()
     val paged by vm.paged.collectAsStateWithLifecycle()
     val options by vm.options.collectAsStateWithLifecycle()
+    /**
+     * 2026-12-05（豆瓣数据源接入）**数据源与豆瓣筛选状态**。
+     *
+     * `mpConfig.enabled == false` 时整个「TMDb | 豆瓣」切换条不存在，
+     * 顶栏/筛选/列表/点击行为与接入前完全一致（txt 的硬要求）。
+     */
+    val source by vm.source.collectAsStateWithLifecycle()
+    val doubanSort by vm.doubanSort.collectAsStateWithLifecycle()
+    val doubanTags by vm.doubanTags.collectAsStateWithLifecycle()
+    val mpConfig by LocalContext.current.graph.moviePilot.config.collectAsStateWithLifecycle()
     val nav = LocalNav.current
     val haze = rememberHazeState()
     /**
@@ -155,6 +170,12 @@ fun DiscoverScreen() {
     var headerHeight by remember { mutableStateOf(status + 60.dp) }
     var searching by remember { mutableStateOf(filter.query.isNotEmpty()) }
     var filtering by remember { mutableStateOf(false) }
+    /** 豆瓣筛选面板是否打开（与 TMDb 的 [filtering] 分开，两套筛选项不同）。 */
+    var doubanFiltering by remember { mutableStateOf(false) }
+    /** 豆瓣卡片点进详情时的转换中状态：防重复点击 + 轻量提示。 */
+    var resolving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val text = rememberTextFieldState(filter.query)
 
     /**
@@ -205,15 +226,51 @@ fun DiscoverScreen() {
                 paged.items.isEmpty() && paged.error != null -> ErrorState(paged.error!!, vm::retry)
                 paged.items.isEmpty() && paged.endReached -> MessageState("暂无匹配结果，可调整筛选或搜索词", icon = Icons.Rounded.Search)
                 else -> DiscoverGrid(paged, grid, top = headerHeight, onLoadMore = vm::loadMore, onRetry = vm::retry) { item ->
-                    nav.to(DiscoverDetailRoute(item.id, item.kind.wire, item.title))
+                    /**
+                     * 2026-12-05（豆瓣数据源接入）**豆瓣卡片先换 TMDb id 再进详情**。
+                     *
+                     * 原有详情页/订阅/115 搜索全走 TMDb id，豆瓣 id 直接传进去
+                     * 会查到错片。这里在协程里换，期间置 `resolving` 防连点；
+                     * 换不到就 Toast 提示，不跳转。
+                     */
+                    if (source == DiscoverSource.Douban) {
+                        if (!resolving) {
+                            resolving = true
+                            scope.launch {
+                                val tmdbId = vm.resolveDoubanTmdbId(item)
+                                resolving = false
+                                if (tmdbId != null) {
+                                    nav.to(DiscoverDetailRoute(tmdbId, item.kind.wire, item.title))
+                                } else {
+                                    android.widget.Toast
+                                        .makeText(context, "未匹配到 TMDb 条目", android.widget.Toast.LENGTH_SHORT)
+                                        .show()
+                                }
+                            }
+                        }
+                    } else {
+                        nav.to(DiscoverDetailRoute(item.id, item.kind.wire, item.title))
+                    }
                 }
             }
         }
         DiscoverTopBar(
             kind = kind,
             onKind = vm::setKind,
-            filters = filter.active,
-            onFilter = { filtering = true },
+            /**
+             * MoviePilot 未配置时传 null：顶栏内部据此完全不画数据源切换条，
+             * 这就是"未配置时 UI 100% 保持原样"的落点。
+             */
+            source = if (mpConfig.enabled) source else null,
+            onSource = vm::setSource,
+            filters = if (source == DiscoverSource.Douban) {
+                doubanTags.size + if (doubanSort != "U") 1 else 0
+            } else {
+                filter.active
+            },
+            onFilter = {
+                if (source == DiscoverSource.Douban) doubanFiltering = true else filtering = true
+            },
             searching = searching,
             onToggleSearch = {
                 searching = !searching
@@ -223,7 +280,16 @@ fun DiscoverScreen() {
                 }
             },
             text = text,
-            onSearch = { vm.setFilter(filter.copy(query = it.trim())) },
+            /**
+             * 2026-12-05（豆瓣数据源接入）**搜索与数据源的关系**。
+             *
+             * 豆瓣模式没有关键词查询能力，所以在豆瓣模式下回车 → 自动切回 TMDb 搜索
+             * （[DiscoverViewModel.searchInTmdb]）；TMDb 模式下行为与接入前完全一致。
+             */
+            onSearch = { query ->
+                if (source == DiscoverSource.Douban) vm.searchInTmdb(query.trim())
+                else vm.setFilter(filter.copy(query = query.trim()))
+            },
             haze = haze,
             modifier = Modifier.onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
         )
@@ -235,6 +301,14 @@ fun DiscoverScreen() {
             vm.setFilter(next.copy(query = filter.query))
         }
     }
+    /** 2026-12-05（豆瓣数据源接入）豆瓣筛选面板。 */
+    if (doubanFiltering) {
+        DoubanFilterSheet(doubanSort, doubanTags, onDismiss = { doubanFiltering = false }) { sort, tags ->
+            doubanFiltering = false
+            vm.setDoubanSort(sort)
+            vm.setDoubanTags(tags)
+        }
+    }
 }
 
 /** Split glass bar like 首页: 电影 / 剧集 on the left, search and filters on the right, the search field below. */
@@ -242,6 +316,9 @@ fun DiscoverScreen() {
 private fun DiscoverTopBar(
     kind: DiscoverKind,
     onKind: (DiscoverKind) -> Unit,
+    /** null = MoviePilot 未配置 → 不画数据源切换条（UI 与接入前一致）。 */
+    source: DiscoverSource?,
+    onSource: (DiscoverSource) -> Unit,
     filters: Int,
     onFilter: () -> Unit,
     searching: Boolean,
@@ -294,6 +371,40 @@ private fun DiscoverTopBar(
             .padding(horizontal = Etkn.space.screen, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        /**
+         * 2026-12-05（豆瓣数据源接入）**数据源切换条**（仅 MoviePilot 已配置时出现）。
+         *
+         * 放在「电影 | 剧集」分段控件**上方**，同一套视觉：
+         * 浅灰底槽 `#E3E3E8` + 白色选中块 + 9dp 圆角。
+         * `source == null` 时整块不渲染 —— 未配置 MP 的用户看不到任何变化。
+         */
+        if (source != null) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color(0xFFE3E3E8))
+                    .padding(2.dp),
+            ) {
+                DiscoverSource.entries.forEach { option ->
+                    val sel = option == source
+                    Box(
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(7.dp))
+                            .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
+                            .clickable { onSource(option) }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            option.label,
+                            fontSize = 14.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
+                        )
+                    }
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // iOS 分段控件，占满剩余宽度
             Row(

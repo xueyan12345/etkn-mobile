@@ -30,6 +30,14 @@ enum class DiscoverKind(val wire: String, val mediaType: String, val label: Stri
     }
 }
 
+/**
+ * 2026-12-05（豆瓣数据源接入）**探索页数据源**。
+ *
+ * TMDb 是原有那条链路（ETKN `/api/tv/discover`，id = TMDb id）；
+ * 豆瓣走用户自建 MoviePilot，id 是豆瓣 id，点进详情前必须先换成 TMDb id。
+ */
+enum class DiscoverSource(val label: String) { Tmdb("TMDb"), Douban("豆瓣") }
+
 @Immutable
 class DiscoverItem(val raw: JsonObject, fallbackKind: DiscoverKind = DiscoverKind.Movie) {
     val id: String = raw.str("id")
@@ -218,6 +226,14 @@ fun titleOf(raw: JsonObject): String {
 fun yearOf(raw: JsonObject): String {
     val date = raw.str("release_date").ifEmpty { raw.str("first_air_date") }
     if (date.length >= 4) return date.substring(0, 4)
+    /**
+     * 2026-12-05（豆瓣数据源接入）**`year` 是字符串也要能解析**。
+     *
+     * TMDb 侧给的是 int；豆瓣发现接口给的是 `"year": "1984"`（字符串）。
+     * 原来只走 `raw.int("year")`，字符串会被读成 0 → 年份丢空 → 卡片只剩评分。
+     * 现在先取前 4 位数字，凑满 4 位就直接当年份。
+     */
+    raw.str("year").take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }?.let { return it }
     val year = raw.int("year").takeIf { it > 0 } ?: raw.int("release_year")
     return if (year > 0) year.toString() else ""
 }

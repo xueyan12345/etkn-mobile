@@ -14,6 +14,7 @@ import xyz.etkn.mobile.data.api.ImageUrls
 import xyz.etkn.mobile.data.api.ServerProbe
 import xyz.etkn.mobile.data.cast.Dlna
 import xyz.etkn.mobile.data.discover.DiscoverStore
+import xyz.etkn.mobile.data.discover.MoviePilotClient
 import xyz.etkn.mobile.data.downloads.Downloads
 import xyz.etkn.mobile.data.events.IngestNotices
 import xyz.etkn.mobile.data.events.ServerEvents
@@ -107,6 +108,15 @@ class AppGraph(val app: Application) {
     val updates by lazy { UpdateManager(app, http.external, scope) }
 
     val discover = DiscoverStore()
+
+    /**
+     * 2026-12-05（豆瓣数据源接入）**MoviePilot 客户端**（用户自建，默认 :3000）。
+     *
+     * 未配置地址/token 时 [MoviePilotClient.config] 的 `enabled` 为 false，
+     * 探索页不显示「豆瓣」入口，UI 与接入前完全一致。
+     * 走 [http.external]：第三方服务，不带 ETKN 凭据。
+     */
+    val moviePilot by lazy { MoviePilotClient(http.external, app) }
 
     /**
      * Item-level changes made from this device (favourite, metadata, images, delete …). Lists

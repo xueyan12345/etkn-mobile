@@ -54,6 +54,24 @@ class HttpClients(currentServer: () -> String?, currentToken: () -> String?, use
         .followRedirects(true)
         .followSslRedirects(true)
         .addNetworkInterceptor(SameOriginToken(currentServer, currentToken, userAgent, requireHttpsElsewhere = true))
+        /**
+         * 2026-12-05（豆瓣数据源接入）**豆瓣图直连要带 Referer**。
+         *
+         * 实测：`https://img9.doubanio.com/...` 不带 Referer 直接返回 **418**（0 字节），
+         * 带 `Referer: https://movie.douban.com/` 返回 200 + 真实 jpg。
+         * 探索页豆瓣卡片的海报是完整 URL（`poster_path`），会走这个 client，
+         * 所以在这里按域名补头，不影响 ETKN 自己的图。
+         */
+        .addNetworkInterceptor(Interceptor { chain ->
+            val request = chain.request()
+            if (request.url.host.endsWith("doubanio.com", ignoreCase = true) &&
+                request.header("Referer") == null
+            ) {
+                chain.proceed(request.newBuilder().header("Referer", "https://movie.douban.com/").build())
+            } else {
+                chain.proceed(request)
+            }
+        })
         .build()
 
     /** Media (ExoPlayer): stream URLs already carry their own credentials. */

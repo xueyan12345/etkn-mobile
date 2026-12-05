@@ -134,8 +134,21 @@ class ImageUrls(private val server: String, private val userId: String) {
             ?: item.albumKey?.let { null }
     }
 
+    /**
+     * **完整 URL 直接返回**（2026-12-05 接入豆瓣数据源）。
+     *
+     * 原来无条件拼 `https://image.tmdb.org/t/p/$size$it` —— TMDb 只给相对路径 `/abc.jpg`，
+     * 这样没问题；但豆瓣的 `poster_path` 本身就是完整 URL
+     * （`https://img9.doubanio.com/view/photo/...`），再拼一次前缀会变成
+     * `https://image.tmdb.org/t/p/w342https://img9.doubanio.com/...`，封面必然 404。
+     *
+     * 现在：已经是 `http(s)://` 的原样返回，否则才补 TMDb 前缀。TMDb 侧行为不变。
+     */
     fun tmdb(path: String?, size: String = "w342"): String? =
-        path?.takeIf { it.isNotEmpty() }?.let { "https://image.tmdb.org/t/p/$size$it" }
+        path?.takeIf { it.isNotEmpty() }?.let {
+            if (it.startsWith("http://") || it.startsWith("https://")) it
+            else "https://image.tmdb.org/t/p/$size$it"
+        }
 
     /** A category card's cover, when the server has one ([Item.imageTags] Primary). */
     fun facet(libraryId: String, item: Item, widthPx: Int): String? {
