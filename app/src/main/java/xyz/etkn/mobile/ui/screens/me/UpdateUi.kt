@@ -119,12 +119,6 @@ internal fun AboutSettings(
      * 版本块本身内容一字未改，只是位置挪了。
      */
 
-    // 有更新时：版本 + 说明 + 下载按钮（那串 GitHub compare 链接已去掉）
-    if (state.release != null) {
-        IosGroupTitle("新版本 v${state.release!!.version}")
-        IosGroup { UpdatePanel(state) }
-    }
-
     /**
      * #262：网络块从「播放」页搬来。
      *
@@ -220,6 +214,18 @@ internal fun AboutSettings(
                 Text(it, fontSize = 13.sp, color = Color(0xFFD9534F))
             }
         }
+    }
+
+    /**
+     * 2026-12-05（用户要求）**新版本块挪到「版本」卡片下方**。
+     *
+     * 原来它在页面最顶上，一进「关于软件」先看到的是「有新版本」，
+     * 而「当前是什么版本、有没有开自动检查」被压到最底 —— 主次反了。
+     * 现在顺序：网络 → 诊断 → 版本（当前版本/自动检查/检查更新）→ 新版本（下载进度/说明）。
+     */
+    if (state.release != null) {
+        IosGroupTitle("新版本 v${state.release!!.version}")
+        IosGroup { UpdatePanel(state) }
     }
 
 }

@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.fillMaxSize
 
 /**
  * Blur source behind the app chrome (dock, mini player); null means "no blur, paint flat".
@@ -351,27 +352,42 @@ fun GlassBackBar(
          * 左右各留出 132dp 的避让（返回 44 + 三按钮 ~120 的较大者），
          * 保证标题再长也不会压到两侧的按钮上。
          */
-        Row(
-            Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 132.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+        /**
+         * 2026-12-05（窄屏标题被挤断）**窄屏取消左侧 132dp 死留白**。
+         *
+         * 详情页右上角有 4 个按钮时，两侧各扣 132dp，手机上标题只剩不到 100dp，
+         * 长一点的片名必定截断成「鬼打鬼之黄金道..」。
+         * 现在窄屏从 48dp 起排、左对齐，右侧仍留 164dp 给按钮；
+         * 宽屏保持左右各 164dp 的整屏居中（原来 132 在平板上会压到最右那颗按钮）。
+         */
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxWidth().fillMaxHeight(),
         ) {
-            Text(
-                title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF000000),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!badge.isNullOrBlank()) {
-                Spacer(Modifier.width(6.dp))
+            val narrow = maxWidth < 540.dp
+            val startPad = if (narrow) 48.dp else 164.dp
+            val endPad = 164.dp
+            Row(
+                Modifier.fillMaxSize().padding(start = startPad, end = endPad),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (narrow) Arrangement.Start else Arrangement.Center,
+            ) {
                 Text(
-                    badge,
-                    fontSize = 13.sp,
-                    color = Color(0xFF8E8E93),
+                    title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF000000),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                if (!badge.isNullOrBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        badge,
+                        fontSize = 13.sp,
+                        color = Color(0xFF8E8E93),
+                        maxLines = 1,
+                    )
+                }
             }
         }
         }

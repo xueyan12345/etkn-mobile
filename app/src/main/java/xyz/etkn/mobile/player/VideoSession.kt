@@ -1541,12 +1541,14 @@ class VideoSession(
          */
         val localSubtitles = SubtitleSearch.listLocalSubtitles(context, current.id).mapNotNull { file ->
             val mime = subtitleMimeByName(file.name) ?: return@mapNotNull null
+            // 2026-12-05：只有记忆命中/刚下载的那条才标 DEFAULT，否则多条本地字幕互相抢焦点
+            val isPicked = savedSubtitlePick() == "local:${file.name}"
             MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
                 .setMimeType(mime)
                 .setLanguage("zh")
                 .setLabel("本地 · ${file.nameWithoutExtension}")
                 .setId("local-${file.name}")
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .setSelectionFlags(if (isPicked) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
         }
         /**
@@ -2610,12 +2612,24 @@ class VideoSession(
     fun attachLocalSubtitle(file: File, diffHint: String? = null) {
         val cur = source ?: return
         val pos = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
-        // 2026-12-05（字幕记忆）：刚挂上的这条就是用户这次的选择，记下来
+        /**
+         * 2026-12-05（本地字幕不生效）**先把「关闭字幕」的旧意图清掉**。
+         *
+         * 用户先前点过「关闭」时 `subtitlePreference == -1`，同时播放器上
+         * `C.TRACK_TYPE_TEXT` 是 disabled 状态。这两样都会把刚下载的本地字幕
+         * 挡在门外 —— 表现就是「点了下载、提示已加载，画面上什么都没有」。
+         */
+        subtitlePreference = null
         item?.id?.let { subPrefs.edit().putString("pick_$it", "local:" + file.name).apply() }
+        player?.let { p ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .build()
+        }
         if (!released) {
             runCatching { playSource(cur, pos) }
                 .onFailure { Log.e(TAG, "挂载本地字幕失败", it) }
-            showNotice(if (diffHint.isNullOrBlank()) "已加载本地字幕" else "已加载字幕（$diffHint）")
+            showNotice(if (diffHint.isNullOrBlank()) "已应用本地字幕" else "已应用字幕（$diffHint）")
         }
     }
 
@@ -2795,6 +2809,7 @@ class VideoSession(
             changed = true
         }
         // 记忆命中本地字幕：按轨道 id 精确选中（它不在服务端的 subtitles 列表里）
+        var localSettled = false
         if (localPickName != null && C.TRACK_TYPE_TEXT in pendingDefaults) {
             val target = "local-" + localPickName
             for (group in tracks.groups) {
@@ -2811,11 +2826,16 @@ class VideoSession(
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             changed = true
                         }
+                        // 已经选到本地那条，跳过下面的 settle(服务端字幕)，否则会被它覆盖回默认轨
+                        localSettled = true
+                        break
                     }
                 }
             }
         }
-        settle(C.TRACK_TYPE_TEXT, src.subtitles.firstOrNull { it.index == subtitle }, src.subtitles)
+        if (!localSettled) {
+            settle(C.TRACK_TYPE_TEXT, src.subtitles.firstOrNull { it.index == subtitle }, src.subtitles)
+        }
         if (changed) player.trackSelectionParameters = params.build()
     }
 

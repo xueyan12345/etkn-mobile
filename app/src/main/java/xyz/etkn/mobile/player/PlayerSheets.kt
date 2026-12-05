@@ -944,7 +944,17 @@ private fun OnlineSubtitleSearch(
                                     scope.launch {
                                         val ok = downloadAndAttach(context, graph.http.external, sub, session, itemId, videoMs)
                                         loadingItem = null
-                                        if (ok) onLoaded() else error = "下载失败，换一条试试"
+                                        if (ok) {
+                                            /**
+                                             * 2026-12-05：下载成功就直接收起搜索页 + 整个字幕面板。
+                                             * 用户要的是「点一下就出字幕」，不是再手动挑一次。
+                                             * 这时候字幕已经由 attachLocalSubtitle 应用并重开播放源了。
+                                             */
+                                            onBack()
+                                            onLoaded()
+                                        } else {
+                                            error = "下载失败，换一条试试"
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 16.dp, vertical = 11.dp),
