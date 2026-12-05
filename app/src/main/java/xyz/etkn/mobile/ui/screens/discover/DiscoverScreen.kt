@@ -61,7 +61,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -755,10 +758,10 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
         val rating = formatRating(item.vote)
         val year = item.year.takeIf { it.isNotEmpty() }
         if (rating != null || year != null) {
-            val meta = androidx.compose.ui.text.buildAnnotatedString {
+            val meta = buildAnnotatedString {
                 if (rating != null) {
-                    androidx.compose.ui.text.withStyle(
-                        androidx.compose.ui.text.SpanStyle(
+                    withStyle(
+                        SpanStyle(
                             color = Color(0xFFFF9F0A),
                             fontWeight = FontWeight.SemiBold,
                         ),

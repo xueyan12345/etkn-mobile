@@ -35,7 +35,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -140,10 +143,10 @@ fun PosterCard(
                 item.episodeCode,
             ).joinToString(" · ")
             if (rating != null || tail.isNotEmpty()) {
-                val meta = androidx.compose.ui.text.buildAnnotatedString {
+                val meta = buildAnnotatedString {
                     if (rating != null) {
-                        androidx.compose.ui.text.withStyle(
-                            androidx.compose.ui.text.SpanStyle(
+                        withStyle(
+                            SpanStyle(
                                 color = Color(0xFFFF9F0A),
                                 fontWeight = FontWeight.SemiBold,
                             ),
