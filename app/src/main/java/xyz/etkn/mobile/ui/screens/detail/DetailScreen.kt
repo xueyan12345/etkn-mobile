@@ -3458,10 +3458,10 @@ private fun MediaTechRows(
          * 现在：savedPick 存在就完全按它走；只有它为空（这集还没手动选过）才看
          * selectedSubtitleIndex / 服务端默认 / 第一条本地。
          */
-        val savedServerSub = if (savedPick?.startsWith("server:") == true) {
-            val idx = savedPick.removePrefix("server:").toIntOrNull()
+        val savedServerSub = savedPick?.takeIf { it.startsWith("server:") }?.let { pick ->
+            val idx = pick.removePrefix("server:").toIntOrNull()
             subs.firstOrNull { it.index == idx }
-        } else null
+        }
         val subtitleText = when {
             savedPick == "off" -> "关闭"
             shownLocal != null -> "本地 · ${shownLocal.nameWithoutExtension}"
