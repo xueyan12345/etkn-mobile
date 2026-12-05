@@ -121,6 +121,7 @@ import xyz.etkn.mobile.ui.common.rememberArtworkSeed
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.toArgb
 
 /** Polls the shared player position at [intervalMs] while composed. */
 @Composable
@@ -577,44 +578,65 @@ fun NowPlayingScreen() {
      * ```
      */
     /**
-     * 2026-12-05（音乐播放页氛围背景）**底色改由封面主色推导**。
+     * 2026-12-05（播放页配色随主题自适应）**浅色模式不能压成深黑**。
      *
-     * 原来背景是「封面重度模糊 + 主题 surface 半透明蒙版」—— 浅色主题下就是一片
-     * 灰白，把封面的颜色全冲掉了。用户要的是「深色氛围」：从封面取一个主色，
-     * 压暗后做竖向渐变，模糊的封面只在下面透一点点纹理。
-     * 取不到主色（纯黑白封面）时退回固定的深灰蓝。
+     * 上一版把整页做成固定深色氛围，浅色主题下非常突兀：
+     * 全 App 都是白/浅灰，只有这一页突然变黑，而且沿用浅色字/按钮就看不清了。
+     *
+     * 现在按主题分两套：
+     *  · 浅色：浅色毛玻璃底（#F6F6FA）只叠 15% 封面主色淡彩，既带氛围又不跳出整体；
+     *  · 深色：主色压暗后的深色渐变（保留上一版的效果）。
+     * 文字/进度条/按钮全部由 `primaryInk / secondaryInk / dimInk` 三档推导，
+     * 保证两套底色下都读得清。
      */
+    val isDark = MaterialTheme.colorScheme.surface.red < 0.5f
     val seed = rememberArtworkSeed(urls.music(track, 320))
-    val moodTop = remember(seed) {
-        if (seed == null) {
+    val seedColor = remember(seed) { seed?.let { Color(it) } }
+
+    /** 浅色：封面主色极淡地染一层，避免整页变成一片死白。 */
+    val lightTop = remember(seedColor) {
+        val c = seedColor
+        if (c == null) Color(0xFFF6F6FA)
+        else androidx.compose.ui.graphics.lerp(Color(0xFFF6F6FA), c, 0.15f)
+    }
+    /** 深色：主色压暗（保留色相、明度压到 0.18）。 */
+    val darkTop = remember(seedColor) {
+        val c = seedColor
+        if (c == null) {
             Color(0xFF1C1C24)
         } else {
-            // 用 HSV 把封面主色压暗到「深色氛围」那一档：保留色相、压低明度
             val hsv = FloatArray(3)
-            android.graphics.Color.colorToHSV(seed, hsv)
+            android.graphics.Color.colorToHSV(c.toArgb(), hsv)
             hsv[1] = (hsv[1] * 0.85f).coerceIn(0.15f, 0.55f)
             hsv[2] = 0.18f
             Color(android.graphics.Color.HSVToColor(hsv))
         }
     }
-    val moodBottom = Color(0xFF0E0E12)
+
+    val primaryInk = if (isDark) Color.White else Color(0xFF111111)
+    val secondaryInk = if (isDark) Color.White.copy(alpha = 0.68f) else Color(0xFF6B6B70)
+    val dimInk = if (isDark) Color.White.copy(alpha = 0.42f) else Color(0xFF98989D)
 
     Box(Modifier.fillMaxSize()) {
-        // 背景：封面严重模糊（只留纹理，不靠它出颜色）
+        // 背景：封面严重模糊（只留纹理）
         Artwork(
             urls.music(track, 320),
             Modifier.fillMaxSize().blur(60.dp),
             null,
-            background = moodTop,
+            background = if (isDark) darkTop else lightTop,
         )
-        // 主色 → 深色氛围渐变，压在模糊层上
+        // 氛围渐变：浅色保持通透浅底，深色压暗
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    listOf(
-                        moodTop.copy(alpha = 0.62f),
-                        moodBottom.copy(alpha = 0.90f),
-                    ),
+                    if (isDark) {
+                        listOf(darkTop.copy(alpha = 0.62f), Color(0xFF0E0E12).copy(alpha = 0.90f))
+                    } else {
+                        listOf(
+                            Color(0xFFF6F6FA).copy(alpha = 0.72f),
+                            Color(0xFFF2F2F7).copy(alpha = 0.90f),
+                        )
+                    },
                 ),
             ),
         )
@@ -661,7 +683,8 @@ fun NowPlayingScreen() {
                                 lineTo(w * 0.10f, h * 0.5f)
                                 lineTo(w * 0.88f, h * 0.94f)
                             },
-                            color = Color(0xFF007AFF),
+                            // 2026-12-05：深色氛围下白色箭头更协调；浅色仍用 iOS 蓝
+                            color = if (isDark) Color.White.copy(alpha = 0.85f) else Color(0xFF007AFF),
                             style = androidx.compose.ui.graphics.drawscope.Stroke(
                                 width = 2.2.dp.toPx(),
                                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
@@ -709,8 +732,7 @@ fun NowPlayingScreen() {
                 track.name,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
-                // 2026-12-05：背景改深色氛围，文字一律转白
-                color = Color.White,
+                color = primaryInk,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -719,8 +741,7 @@ fun NowPlayingScreen() {
             Text(
                 listOfNotNull(track.artistLine.ifEmpty { null }, track.album).joinToString(" · "),
                 fontSize = 15.sp,
-                // 2026-12-05：深色背景上歌手行用 68% 白，保持层级但能看清
-                color = Color.White.copy(alpha = 0.68f),
+                color = secondaryInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -789,13 +810,13 @@ fun NowPlayingScreen() {
                     Text(
                         formatClock(position),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = secondaryInk,
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
                         formatClock(duration),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = secondaryInk,
                     )
                 }
                 /** ⑤ 底部五个按钮 */
@@ -842,7 +863,7 @@ fun NowPlayingScreen() {
                              * 现在：四种状态一律 `onSurfaceVariant`（跟其他控制键同色）。
                              * 用户明确说「不要改色」，所以不动 `onSurfaceVariant` 本身。
                              */
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = primaryInk.copy(alpha = 0.78f),
                         )
                     }
                     /**
@@ -869,7 +890,7 @@ fun NowPlayingScreen() {
                         Icon(
                             Icons.Rounded.SkipPrevious, "上一首",
                             Modifier.size(34.dp),
-                            tint = Color.White,
+                            tint = primaryInk,
                         )
                     }
                     /**
@@ -879,8 +900,15 @@ fun NowPlayingScreen() {
                     Box(
                         Modifier.size(72.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                            .background(
+                                if (isDark) Color.White.copy(alpha = 0.18f)
+                                else Color.White.copy(alpha = 0.85f),
+                            )
+                            .border(
+                                1.dp,
+                                if (isDark) Color.White.copy(alpha = 0.28f) else Color(0x18000000),
+                                CircleShape,
+                            )
                             .clickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                 indication = null,
@@ -892,7 +920,7 @@ fun NowPlayingScreen() {
                             if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             if (state.isPlaying) "暂停" else "播放",
                             Modifier.size(38.dp),
-                            tint = Color.White,
+                            tint = primaryInk,
                         )
                     }
                     /**
@@ -919,7 +947,7 @@ fun NowPlayingScreen() {
                         ) {
                             Icon(
                                 Icons.Rounded.SkipNext, "下一首", Modifier.size(30.dp),
-                                tint = Color.White,
+                                tint = primaryInk,
                             )
                         }
                         if (state.nextReady) {
@@ -954,7 +982,10 @@ fun NowPlayingScreen() {
                         }
                     }
                     IconButton(onClick = { queueOpen = true }) {
-                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, "播放列表")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.QueueMusic, "播放列表",
+                            tint = primaryInk.copy(alpha = 0.78f),
+                        )
                     }
                 }
             }
@@ -982,6 +1013,10 @@ fun NowPlayingScreen() {
 
 @Composable
 private fun LyricsPane(track: Item, sourceId: String?) {
+    /** 2026-12-05：LyricsPane 是独立函数，墨色要在这里自己算一份（与页面同口径）。 */
+    val lyricsDark = MaterialTheme.colorScheme.surface.red < 0.5f
+    val primaryInk = if (lyricsDark) Color.White else Color(0xFF111111)
+    val dimInk = if (lyricsDark) Color.White.copy(alpha = 0.42f) else Color(0xFF98989D)
     val graph = LocalContext.current.graph
     var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
     var loaded by remember(track.id) { mutableStateOf(false) }
@@ -1177,8 +1212,7 @@ private fun LyricsPane(track: Item, sourceId: String?) {
                      * 当前句纯白加粗、其余 42% 白，层级靠明度拉开而不是靠主题色。
                      */
                     val color by animateColorAsState(
-                        if (highlighted || !current.synced) Color.White
-                        else Color.White.copy(alpha = 0.42f),
+                        if (highlighted || !current.synced) primaryInk else dimInk,
                         label = "lyric",
                     )
                     Box(
@@ -1452,9 +1486,15 @@ private fun MusicProgressBar(
         duration > 0 -> (cached.toFloat() / duration).coerceIn(0f, 1f)
         else -> 0f
     }
-    val accent = MaterialTheme.colorScheme.primary
-    val cachedColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f)
-    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    /**
+     * 2026-12-05：进度条跟随页面明暗自适应。
+     * 深色氛围下用白色系，浅色模式下用近黑色系 —— 主题 primary 在浅底上偏淡看不清。
+     */
+    val barDark = MaterialTheme.colorScheme.surface.red < 0.5f
+    val barInk = if (barDark) Color.White else Color(0xFF111111)
+    val accent = barInk
+    val cachedColor = barInk.copy(alpha = 0.28f)
+    val trackColor = barInk.copy(alpha = 0.14f)
 
     Box(
         Modifier
