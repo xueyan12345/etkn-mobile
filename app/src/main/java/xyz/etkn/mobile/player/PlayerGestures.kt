@@ -157,7 +157,7 @@ internal fun GestureLayer(
                         } else {
                             val duration = player.duration.takeIf { it > 0 } ?: 0L
                             val target = (player.currentPosition + delta).coerceIn(0, if (duration > 0) duration else Long.MAX_VALUE)
-                            player.seekTo(target)
+                            session.seekTo(target)
                             onFeedback(
                                 GestureFeedback.Seek(
                                     targetMs = target,
@@ -288,7 +288,7 @@ internal fun GestureLayer(
                         }
                     },
                     onDragEnd = {
-                        if (mode == 1) player.seekTo(seekTarget)
+                        if (mode == 1) session.seekTo(seekTarget)
                         onFeedback(null)
                     },
                     onDragCancel = { onFeedback(null) },

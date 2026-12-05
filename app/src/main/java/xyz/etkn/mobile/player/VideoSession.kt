@@ -2514,6 +2514,35 @@ class VideoSession(
     }
 
     /**
+     * 统一用户 seek 入口：
+     * 当 ExoPlayer 解析出该片源为不可拖动（isCurrentMediaItemSeekable=false，例如缺少 sidx 的 fMP4）时，
+     * Auto 模式下自动切到 MPV 并直接从 targetMs 起播，避免 Exo 将 seek 强制归零回弹到 0:00。
+     */
+    fun seekTo(targetMs: Long) {
+        val p = player ?: return
+        val safeTarget = targetMs.coerceAtLeast(0L)
+        val canSwitch = engine == Engine.Exo &&
+            settings.engine == PlayerEngine.Auto &&
+            !p.isCurrentMediaItemSeekable &&
+            p.duration > 0L &&
+            !released
+        val cur = source
+        if (canSwitch && cur != null) {
+            Log.i(TAG, "Exo 不可拖动(seekable=false dur=${p.duration}ms)，自动切换 MPV 并跳转至 ${safeTarget}ms")
+            forcedEngine = Engine.Mpv
+            item?.id?.let { EngineMemory.remember(context, it, Engine.Mpv) }
+            showNotice("当前片源已切换 MPV 以支持拖动")
+            runCatching { playSource(cur, safeTarget) }
+                .onFailure { Log.e(TAG, "seek 自动切 MPV 失败", it) }
+            return
+        }
+        if (engine == Engine.Exo && !p.isCurrentMediaItemSeekable && p.duration > 0L) {
+            showNotice("当前片源不支持 Exo 拖动，请切到 MPV")
+        }
+        p.seekTo(safeTarget)
+    }
+
+    /**
      * 用户口径（2026-11-23）：手动拖回片头前（或重播）时，重置「已自动跳过」标记，
      * 这样再进片头还会自动跳一次。原来该标记一旦置 true 本视频内永不复位。
      */

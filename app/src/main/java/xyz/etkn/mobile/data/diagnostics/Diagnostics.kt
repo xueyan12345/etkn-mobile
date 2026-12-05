@@ -470,6 +470,12 @@ object Diagnostics {
     private fun cleanup(dir: File) {
         val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(KEEP_DAYS)
         dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        // 新建会话前最多保留 4 份旧 exo_log_*，加上即将创建的共保留最近 5 份，超出自动覆盖最旧的
+        dir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("exo_log_") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.drop(4)
+            ?.forEach { it.delete() }
     }
 
     /** Oldest first: logcat rotation names app.log.N (oldest) … app.log (newest); then crash lines. */
