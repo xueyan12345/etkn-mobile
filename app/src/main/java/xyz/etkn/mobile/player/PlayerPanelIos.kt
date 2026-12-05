@@ -92,10 +92,10 @@ val PanelSwitchOff = Color(0x33FFFFFF)
 fun PanelGroupTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
-        color = PanelMuted,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Normal,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+        color = Color.White,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
     )
 }
 

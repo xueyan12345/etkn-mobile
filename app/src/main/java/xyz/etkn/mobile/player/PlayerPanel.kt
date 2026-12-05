@@ -1,6 +1,7 @@
 package xyz.etkn.mobile.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -51,10 +52,13 @@ fun PlayerSidePanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
              * 底层：全屏透明点击层。
              * 点面板以外任意位置关闭（不再依赖 Dialog 的 setCanceledOnTouchOutside，
              * 那个在窗口铺满整屏时永远不触发）。
+             *
+             * 2026-12-05：加一层轻度压暗，避免背后亮色按钮透出重影。
              */
             Box(
                 Modifier
                     .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.32f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -78,7 +82,7 @@ fun PlayerSidePanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
                  * 内容多时面板会被这个上限截住，LazyColumn 在里面正常滚动 + 有惯性；
                  * 内容少时仍然按内容包裹（不会变成一个空的大框）。
                  */
-                val maxPanelHeight = maxHeight * 0.88f
+                val maxPanelHeight = maxHeight * 0.84f
                 Box(
                     Modifier
                         // 画布坐标系的「右端」就是用户看到的画面右侧
@@ -86,15 +90,16 @@ fun PlayerSidePanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
                         .padding(end = edgeGap)
                         .width(panelWidth)
                         .heightIn(max = maxPanelHeight)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(PanelBg)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xEB18181B))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
                         // 消费面板内部的点击，避免冒泡到下面那层把它关掉
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {},
                         )
-                        .padding(vertical = 24.dp),
+                        .padding(top = 18.dp, bottom = 14.dp),
                 ) {
                     Column { content() }
                 }

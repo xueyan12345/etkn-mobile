@@ -186,9 +186,9 @@ internal fun Controls(
         // 2026-12-05（播放面板比例）按画布短边分手机 / 小平板 / 大平板三档自适应缩放
         val shortEdge = minOf(maxWidth, maxHeight)
         val uiScale = when {
-            shortEdge < 480.dp -> 0.88f
-            shortEdge < 720.dp -> 1.0f
-            else -> 1.15f
+            shortEdge < 480.dp -> 1.02f
+            shortEdge < 720.dp -> 1.12f
+            else -> 1.24f
         }
         /**
          * 2026-11-29（#279）**修「视频播放艺术字有个大黑框」**。
@@ -1156,35 +1156,12 @@ private fun DanmakuAction(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size((24 * scale).dp)) {
-            val tint = if (active) Color.White else Color.White.copy(alpha = 0.55f)
-            val w = size.width
-            val h = size.height
-            val stroke = 2.1.dp.toPx()
-            val pad = w * 0.10f
-            val r = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx(), 5.dp.toPx())
-            // 外框：圆角矩形线框
-            drawRoundRect(
-                color = tint,
-                topLeft = androidx.compose.ui.geometry.Offset(pad, h * 0.18f),
-                size = androidx.compose.ui.geometry.Size(w - pad * 2, h * 0.64f),
-                cornerRadius = r,
-                style = Stroke(width = stroke),
-            )
-            if (kind == 0) {
-                // 弹幕：框内两条横线（模拟文字行）
-                val lx = pad + w * 0.13f
-                val rx = w - pad - w * 0.13f
-                drawLine(tint, androidx.compose.ui.geometry.Offset(lx, h * 0.40f), androidx.compose.ui.geometry.Offset(rx, h * 0.40f), strokeWidth = stroke, cap = StrokeCap.Round)
-                drawLine(tint, androidx.compose.ui.geometry.Offset(lx, h * 0.60f), androidx.compose.ui.geometry.Offset(lx + (rx - lx) * 0.6f, h * 0.60f), strokeWidth = stroke, cap = StrokeCap.Round)
-            } else {
-                // 设置：框内一条滑轨 + 一个滑块
-                val lx = pad + w * 0.13f
-                val rx = w - pad - w * 0.13f
-                drawLine(tint, androidx.compose.ui.geometry.Offset(lx, h * 0.50f), androidx.compose.ui.geometry.Offset(rx, h * 0.50f), strokeWidth = stroke, cap = StrokeCap.Round)
-                drawCircle(tint, radius = stroke * 1.5f, center = androidx.compose.ui.geometry.Offset(lx + (rx - lx) * 0.35f, h * 0.50f))
-            }
-        }
+        Icon(
+            Icons.Rounded.ChatBubbleOutline,
+            contentDescription = label,
+            tint = if (active) Color.White else Color.White.copy(alpha = 0.50f),
+            modifier = Modifier.size((23 * scale).dp),
+        )
     }
 }
 

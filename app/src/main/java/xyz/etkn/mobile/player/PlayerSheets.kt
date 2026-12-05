@@ -78,6 +78,18 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import xyz.etkn.mobile.data.settings.DanmakuStyle
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import java.io.File
+import kotlin.math.abs
+
+/** 2026-12-05（在线字幕）面板内的交互蓝，与 iOS 链接色一致。 */
+private val IosBlue = Color(0xFF0A84FF)
 
 @Composable
 internal fun PlayerSheet(
@@ -95,6 +107,8 @@ internal fun PlayerSheet(
      * 面板由 PlayerScreen 直接渲染在「已旋转的画布」内部，
      * 画布坐标系等于用户看到的画面坐标系，方向自动正确。
      */
+    // 2026-12-05（在线字幕）：字幕面板内的「列表 / 在线搜索」视图切换状态。
+    var searchOpen by remember { mutableStateOf(false) }
     PlayerSidePanel(onDismiss) {
         when (sheet) {
             /**
@@ -126,15 +140,27 @@ internal fun PlayerSheet(
              * 用户口径（2026-11-28，#218）**点「字幕」就只给字幕选项**（同 #218 音轨那条）。
              *
              * 字幕偏移是字幕专属功能，保留在顶部；下面只列字幕轨道。
+             *
+             * 2026-12-05（在线字幕）：顶部再加一个入口，进去是纯本地的多源字幕搜索。
              */
             Sheet.Subtitle -> Column {
-                ui.subtitleOffset?.let { SubtitleOffsetRow(it, session) }
-                OptionList(
-                    title = "字幕",
-                    options = listOf("关闭" to !ui.textEnabled) +
-                        ui.text.map { it.label to (ui.textEnabled && it.selected) },
-                ) { i ->
-                    if (i == 0) session.disableSubtitles() else session.selectTrack(ui.text[i - 1])
+                if (searchOpen) {
+                    OnlineSubtitleSearch(
+                        ui = ui,
+                        session = session,
+                        onBack = { searchOpen = false },
+                        onLoaded = { onDismiss() },
+                    )
+                } else {
+                    SubtitleSearchEntry { searchOpen = true }
+                    ui.subtitleOffset?.let { SubtitleOffsetRow(it, session) }
+                    OptionList(
+                        title = "字幕",
+                        options = listOf("关闭" to !ui.textEnabled) +
+                            ui.text.map { it.label to (ui.textEnabled && it.selected) },
+                    ) { i ->
+                        if (i == 0) session.disableSubtitles() else session.selectTrack(ui.text[i - 1])
+                    }
                 }
             }
             Sheet.Speed -> OptionList("播放速度", Speeds.map { "${it}×" to (it == ui.speed) }) { i -> session.setSpeed(Speeds[i]); onDismiss() }
@@ -699,4 +725,260 @@ internal fun describeAudioSub(track: MediaStream): String? {
         else -> ""
     }
     return (c + layout).ifBlank { null }
+}
+
+// ---------------------------------------------------------------------------
+// 2026-12-05（在线字幕）播放器字幕面板内的「搜索在线字幕」入口与结果视图。
+//
+// 两个免 Key 的公开源（迅雷 / SubtitleCat），全部在本机完成，不经服务端。
+// 关键一点：字幕的时长必须跟视频对得上，否则整片时间轴漂移，
+// 所以每条结果都标出「与当前视频时长差几秒」，并按差值从小到大排。
+// ---------------------------------------------------------------------------
+
+/** 列表顶部的入口行，iOS 风格：左侧蓝字 + 右侧箭头。 */
+@Composable
+private fun SubtitleSearchEntry(onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "搜索在线字幕",
+            color = IosBlue,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+        Text("迅雷 / SubtitleCat", color = PanelMuted, fontSize = 12.sp)
+    }
+    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.12f)))
+}
+
+/**
+ * 在线搜索视图。
+ *
+ * 流程：输关键词 → 并发打两个源 → 每条算「与视频时长差」→ 按时差排序 →
+ * 点一条下载 → 解析字幕真实末尾时间二次校正 → 挂到当前播放。
+ */
+@Composable
+private fun OnlineSubtitleSearch(
+    ui: VideoUi,
+    session: VideoSession,
+    onBack: () -> Unit,
+    onLoaded: () -> Unit,
+) {
+    val context = LocalContext.current
+    val graph = context.graph
+    val scope = rememberCoroutineScope()
+    val itemId = ui.item?.id.orEmpty()
+
+    val defaultQuery = remember(itemId) {
+        listOfNotNull(
+            ui.item?.seriesName?.takeIf { it.isNotBlank() } ?: ui.item?.name?.takeIf { it.isNotBlank() },
+            ui.item?.episodeCode?.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+    }
+    var query by remember { mutableStateOf(defaultQuery) }
+    var busy by remember { mutableStateOf(false) }
+    var loadingItem by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var results by remember { mutableStateOf<List<OnlineSubtitle>>(emptyList()) }
+    val videoMs = session.currentDurationMs()
+
+    fun fmt(ms: Long): String {
+        val total = ms / 1000
+        return "%02d:%02d".format(total / 60, total % 60)
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        // 顶栏：返回 + 标题 + 视频时长
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "返回",
+                tint = Color.White,
+                modifier = Modifier.size(22.dp).clip(RoundedCornerShape(11.dp))
+                    .clickable(onClick = onBack).padding(2.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text("搜索在线字幕", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f))
+            if (videoMs > 0) Text("视频时长 ${fmt(videoMs)}", color = PanelMuted, fontSize = 12.sp)
+        }
+
+        // 输入行
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.weight(1f).height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text("输入番号或片名", color = PanelMuted, fontSize = 14.sp)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 14.sp, color = Color.White),
+                    cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.height(38.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (busy || query.isBlank()) Color.White.copy(alpha = 0.12f) else IosBlue)
+                    .clickable(enabled = !busy && query.isNotBlank()) {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            val list = SubtitleSearch.searchAll(graph.http.external, query)
+                            results = list.sortedBy { (it.durationMs?.let { d -> abs(d - videoMs) } ?: Long.MAX_VALUE) }
+                            if (list.isEmpty()) error = "两个源都没搜到，换个关键词试试"
+                            busy = false
+                        }
+                    }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy) {
+                    EtknLoading(size = 6.dp, tint = Color.White)
+                } else {
+                    Text("搜索", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+
+        error?.let {
+            Text(it, color = PanelMuted, fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+
+        // 结果列表
+        if (results.isEmpty() && !busy) {
+            Text(
+                "视频里没有字幕时可以从这里找一条挂上。\n搜来的字幕会存到本机，下次播放自动带出来。",
+                color = PanelMuted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+        } else {
+            LazyColumn(Modifier.fillMaxWidth()) {
+                items(results, key = { it.id }) { sub ->
+                    val (_, label) = SubtitleSearch.matchScoreLabel(sub.durationMs, videoMs)
+                    val precise = label.startsWith("时长精准")
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable(enabled = loadingItem == null) {
+                                    if (loadingItem != null) return@clickable
+                                    loadingItem = sub.id
+                                    scope.launch {
+                                        val ok = downloadAndAttach(context, graph.http.external, sub, session, itemId, videoMs)
+                                        loadingItem = null
+                                        if (ok) onLoaded() else error = "下载失败，换一条试试"
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    sub.name,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    "${sub.source} · ${sub.format} · ${sub.language}",
+                                    color = PanelMuted,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            if (loadingItem == sub.id) {
+                                EtknLoading(size = 5.dp, tint = Color.White)
+                            } else {
+                                Text(
+                                    label,
+                                    color = if (precise) Color(0xFF30D158) else PanelMuted,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (precise) FontWeight.Medium else FontWeight.Normal,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.10f)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 下载一条字幕并挂上去。
+ *
+ * 返回 true 表示真的挂上了。中途任何一步失败都返回 false，不抛给界面。
+ * 下载后会重新读一遍文件末尾时间，用它和视频时长做第二次核对 ——
+ * 源里标的 duration 不一定准（迅雷给的是上传者填的，不是文件真实长度）。
+ */
+private suspend fun downloadAndAttach(
+    context: android.content.Context,
+    client: okhttp3.OkHttpClient,
+    sub: OnlineSubtitle,
+    session: VideoSession,
+    itemId: String,
+    videoMs: Long,
+): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val url = if (sub.source == "SubtitleCat" && sub.detailUrl != null) {
+            SubtitleSearch.resolveCatDownloadUrl(client, sub.detailUrl) ?: return@runCatching false
+        } else {
+            sub.downloadUrl
+        }
+        val req = okhttp3.Request.Builder().url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            .header("Referer", "https://www.subtitlecat.com/")
+            .build()
+        val bytes = client.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) return@runCatching false
+            r.body?.bytes() ?: return@runCatching false
+        }
+        if (bytes.isEmpty()) return@runCatching false
+        val text = String(bytes, Charsets.UTF_8)
+        // 下回来是 HTML（错误页 / 详情页）就不是字幕
+        if (text.trimStart().startsWith("<")) return@runCatching false
+
+        val dir = SubtitleSearch.localSubDir(context, itemId)
+        val ext = sub.format.lowercase().ifEmpty { "srt" }
+        val safeName = sub.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60).ifBlank { "subtitle" }
+        val file = File(dir, "$safeName.$ext")
+        file.writeBytes(bytes)
+
+        val realMs = SubtitleSearch.parseSubtitleDurationMs(text)
+        val hint = if (realMs != null && videoMs > 0) {
+            val diff = ((realMs - videoMs) / 1000L).toInt()
+            "末尾差 ${if (diff >= 0) "+$diff" else "$diff"}s"
+        } else {
+            null
+        }
+        withContext(Dispatchers.Main) { session.attachLocalSubtitle(file, hint) }
+        true
+    }.getOrDefault(false)
 }

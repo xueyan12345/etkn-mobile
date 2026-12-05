@@ -58,6 +58,7 @@ import xyz.etkn.mobile.player.danmaku.DanmakuFeed
 import xyz.etkn.mobile.player.mpv.MpvPlayer
 import xyz.etkn.mobile.ui.common.userMessage
 import java.util.Locale
+import java.io.File
 
 @Immutable
 data class TrackOption(val groupIndex: Int, val trackIndex: Int, val label: String, val selected: Boolean, val stream: MediaStream? = null)
@@ -1492,6 +1493,23 @@ class VideoSession(
                 .build()
         }
         /**
+         * 2026-12-05（在线字幕）**本机已下载的外挂字幕也要挂上**。
+         *
+         * 从网上搜来的字幕存在 filesDir/subtitles/<itemId>/，它们不在服务端，
+         * 所以不能混进上面那一段（那段只处理服务端返回的外挂轨）。
+         * 每次起播都扫一遍目录：既让「刚下载完就切集再回来」还能选中，也让重进 App 后仍在。
+         */
+        val localSubtitles = SubtitleSearch.listLocalSubtitles(context, current.id).mapNotNull { file ->
+            val mime = subtitleMimeByName(file.name) ?: return@mapNotNull null
+            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
+                .setMimeType(mime)
+                .setLanguage("zh")
+                .setLabel("本地 · ${file.nameWithoutExtension}")
+                .setId("local-${file.name}")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+        }
+        /**
          * 用户口径（2026-11-23）日志已确认的真相：
          *   version-35806 cache hit=true 完成=true → Malformed URL → 切 mpv
          *   version-35138 cache hit=false          → ExoPlayer 721ms 正常起播
@@ -1629,7 +1647,7 @@ class VideoSession(
              * 这里显式指定 customCacheKey = itemId，同一集永远同一个 key。
              */
             .setCustomCacheKey(current.id)
-            .setSubtitleConfigurations(subtitles)
+            .setSubtitleConfigurations(subtitles + localSubtitles)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(_ui.value.title).setSubtitle(_ui.value.subtitle).build())
             // Full-disc ISO: libbluray opens the server's probed main playlist when it sent one.
             .setTag(BlurayTag(disc, chosen.raw.int("BlurayPlaylist", -1), discHints(chosen)))
@@ -2543,6 +2561,29 @@ class VideoSession(
     }
 
     /**
+     * 2026-12-05（在线字幕）**挂载刚下载到本机的字幕**。
+     *
+     * 外挂字幕在 Media3 里只能随 MediaItem 一起设置，不能单条热插 ——
+     * 所以这里是「带着当前位置重开一次播放源」，新字幕就跟着新 MediaItem 上去了。
+     * 重开很快（同 URL、同缓存 key），不会从头起播。
+     */
+    fun attachLocalSubtitle(file: File, diffHint: String? = null) {
+        val cur = source ?: return
+        val pos = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        if (!released) {
+            runCatching { playSource(cur, pos) }
+                .onFailure { Log.e(TAG, "挂载本地字幕失败", it) }
+            showNotice(if (diffHint.isNullOrBlank()) "已加载本地字幕" else "已加载字幕（$diffHint）")
+        }
+    }
+
+    /** 当前视频总时长（毫秒），字幕搜索用来做时长匹配。 */
+    fun currentDurationMs(): Long {
+        val p = player?.duration?.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+        return p.takeIf { it > 0 } ?: serverDurationMs
+    }
+
+    /**
      * 用户口径（2026-11-23）：手动拖回片头前（或重播）时，重置「已自动跳过」标记，
      * 这样再进片头还会自动跳一次。原来该标记一旦置 true 本视频内永不复位。
      */
@@ -3094,6 +3135,18 @@ class VideoSession(
         MimeTypes.AUDIO_FLAC -> "FLAC"
         MimeTypes.AUDIO_OPUS -> "Opus"
         else -> null
+    }
+
+    /** 按文件名判字幕 MIME（`.srt` / `.ass` 这类扩展名不是 codec 名，不能直接喂 subtitleMime）。 */
+    private fun subtitleMimeByName(fileName: String): String? {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "srt" -> MimeTypes.APPLICATION_SUBRIP
+            "vtt" -> MimeTypes.TEXT_VTT
+            "ass", "ssa" -> MimeTypes.TEXT_SSA
+            "ttml" -> MimeTypes.APPLICATION_TTML
+            else -> null
+        }
     }
 
     private fun subtitleMime(codec: String): String? = when (codec.lowercase()) {
