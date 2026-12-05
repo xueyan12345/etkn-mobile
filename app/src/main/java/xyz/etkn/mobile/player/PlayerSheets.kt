@@ -154,7 +154,34 @@ internal fun PlayerSheet(
                     )
                 } else {
                     SubtitleSearchEntry { searchOpen = true }
-                    ui.subtitleOffset?.let { SubtitleOffsetRow(it, session) }
+                    /**
+                     * 2026-12-05（字幕偏移 / 大小 / 位置）**字幕开着就给这三组控件**。
+                     *
+                     * 原来的偏移行只在「MPV + 服务端字幕带 offsetKey」时出现，
+                     * 所以 Exo 内核和本机下载的字幕都没有调偏移的入口，用户找不到。
+                     * 现在统一按「字幕是否开启」显示，内核差异由 VideoSession 内部消化。
+                     */
+                    if (ui.textEnabled) {
+                        ui.subtitleOffset?.let { SubtitleOffsetRow(it, session) }
+                        PanelGroupTitle("字幕显示")
+                        PanelSliderRow(
+                            label = "字幕大小",
+                            value = ui.subtitleScale,
+                            valueText = "%.1f×".format(ui.subtitleScale),
+                            min = 0.6f,
+                            max = 1.8f,
+                            onChange = { session.setSubtitleStyle(it, ui.subtitleBottomPct) },
+                        )
+                        PanelSliderRow(
+                            label = "字幕位置",
+                            value = ui.subtitleBottomPct.toFloat(),
+                            valueText = "距底 ${ui.subtitleBottomPct}%",
+                            min = 0f,
+                            max = 35f,
+                            showDivider = false,
+                            onChange = { session.setSubtitleStyle(ui.subtitleScale, it.roundToInt()) },
+                        )
+                    }
                     OptionList(
                         title = "字幕",
                         options = listOf("关闭" to !ui.textEnabled) +
@@ -751,7 +778,7 @@ private fun SubtitleSearchEntry(onClick: () -> Unit) {
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )
-        Text("迅雷 / SubtitleCat", color = PanelMuted, fontSize = 12.sp)
+        Text("迅雷 / SubtitleCat / A4K / Zimuku", color = PanelMuted, fontSize = 11.sp)
     }
     Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.12f)))
 }
@@ -948,26 +975,42 @@ private suspend fun downloadAndAttach(
     videoMs: Long,
 ): Boolean = withContext(Dispatchers.IO) {
     runCatching {
-        val url = if (sub.source == "SubtitleCat" && sub.detailUrl != null) {
-            SubtitleSearch.resolveCatDownloadUrl(client, sub.detailUrl) ?: return@runCatching false
-        } else {
-            sub.downloadUrl
+        // SubtitleCat / A4K / Zimuku 都是「详情页再取直链」，迅雷直接给文件地址
+        val url = when {
+            sub.source == "SubtitleCat" && sub.detailUrl != null ->
+                SubtitleSearch.resolveCatDownloadUrl(client, sub.detailUrl) ?: return@runCatching false
+            else -> sub.downloadUrl
+        }
+        val referer = when (sub.source) {
+            "SubtitleCat" -> "https://www.subtitlecat.com/"
+            "A4K" -> "https://www.a4k.net/"
+            "Zimuku" -> "https://srtku.com/"
+            else -> null
         }
         val req = okhttp3.Request.Builder().url(url)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-            .header("Referer", "https://www.subtitlecat.com/")
+            .apply { if (referer != null) header("Referer", referer) }
             .build()
-        val bytes = client.newCall(req).execute().use { r ->
+        var bytes = client.newCall(req).execute().use { r ->
             if (!r.isSuccessful) return@runCatching false
             r.body?.bytes() ?: return@runCatching false
         }
         if (bytes.isEmpty()) return@runCatching false
-        val text = String(bytes, Charsets.UTF_8)
+        var text = String(bytes, Charsets.UTF_8)
         // 下回来是 HTML（错误页 / 详情页）就不是字幕
         if (text.trimStart().startsWith("<")) return@runCatching false
 
         val dir = SubtitleSearch.localSubDir(context, itemId)
-        val ext = sub.format.lowercase().ifEmpty { "srt" }
+        var ext = sub.format.lowercase().ifEmpty { "srt" }
+
+        // 2026-12-05：字幕站常打包成 zip，解出里面真正那一份
+        if (SubtitleSearch.looksLikeZip(bytes) || ext == "zip") {
+            val picked = SubtitleSearch.extractSubtitleFromZip(bytes) ?: return@runCatching false
+            bytes = picked.first
+            ext = picked.second
+            text = String(bytes, Charsets.UTF_8)
+        }
+
         val safeName = sub.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60).ifBlank { "subtitle" }
         val file = File(dir, "$safeName.$ext")
         file.writeBytes(bytes)

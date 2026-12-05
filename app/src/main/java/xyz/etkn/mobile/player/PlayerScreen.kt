@@ -127,6 +127,15 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
     var lastEnginePref by remember {
         mutableStateOf<xyz.etkn.mobile.data.settings.PlayerEngine?>(null)
     }
+    /**
+     * 2026-12-05（字幕字体统一）：Exo 的 CaptionStyleCompat 要读 MPV 那个字体文件，
+     * 而字体是 `MpvAssets.prepare` 时才链接进私有目录的。这里提前准备一次，
+     * 否则首次进播放器（还没走 mpv 内核）拿不到 Typeface，字幕会退回系统字体。
+     */
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching { xyz.etkn.mobile.player.mpv.MpvAssets.prepare(context) }
+    }
+
     androidx.compose.runtime.LaunchedEffect(enginePrefRaw) {
         val real = enginePrefRaw ?: return@LaunchedEffect
         val prev = lastEnginePref
@@ -841,7 +850,15 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                                         android.graphics.Color.TRANSPARENT,
                                         CaptionStyleCompat.EDGE_TYPE_OUTLINE,
                                         android.graphics.Color.BLACK,
-                                        null,
+                                        /**
+                                         * 2026-12-05（字幕字体统一）**用 MPV 那一款字体**。
+                                         *
+                                         * MPV 走 libass 读 fontsDir 里链接进来的系统 CJK 字体；
+                                         * Exo 默认走系统 Sans，两端字宽/换行都不一样。
+                                         * 这里拿同一个文件建 Typeface，两个内核显示同一款字。
+                                         * 为 null（字体没链接上）时仍回退系统默认，不会崩。
+                                         */
+                                        xyz.etkn.mobile.player.mpv.MpvAssets.subtitleTypeface(),
                                     ),
                                 )
                                 /**
@@ -872,13 +889,25 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                                  * 注意：这里只调 Exo 的 CapCut 字幕（纯文本轨道）；
                                  * ASS/SSA 有自己的内嵌样式，不受这个值影响（见上方注释）。
                                  */
-                                setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 0.828f)
-                                setBottomPaddingFraction(0.06f)
+                                setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 0.828f * ui.subtitleScale)
+                                setBottomPaddingFraction((ui.subtitleBottomPct / 100f).coerceIn(0f, 0.35f))
                             }
                             this.player = core
                         }
                     },
-                    update = { view -> view.resizeMode = ResizeModes[resize].first },
+                    /**
+                     * 2026-12-05（字幕大小 / 位置）**update 里也要同步**。
+                     *
+                     * factory 只跑一次，之后用户拖滑块改的是 ui.subtitleScale / subtitleBottomPct，
+                     * 只能在这里跟上去，否则调了没反应。
+                     */
+                    update = { view ->
+                        view.resizeMode = ResizeModes[resize].first
+                        view.subtitleView?.apply {
+                            setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 0.828f * ui.subtitleScale)
+                            setBottomPaddingFraction((ui.subtitleBottomPct / 100f).coerceIn(0f, 0.35f))
+                        }
+                    },
                     onRelease = { it.player = null },
                     modifier = Modifier.fillMaxSize(),
                 )

@@ -103,6 +103,10 @@ data class VideoUi(
     val previews: SeekPreviews? = null,
     /** Offset controls for the selected subtitle; null when it cannot be shifted. */
     val subtitleOffset: SubtitleOffset? = null,
+    /** 2026-12-05（字幕大小 / 位置）1.0 = 与原来一致；用户拖动后持久化。 */
+    val subtitleScale: Float = 1.0f,
+    /** 距底百分比（0~35），MPV 换算成 sub-pos，Exo 换算成 bottomPaddingFraction。 */
+    val subtitleBottomPct: Int = 5,
     val sleep: SleepTimer? = null,
     /** Name of the DLNA renderer this title was handed to. */
     val castingTo: String? = null,
@@ -125,6 +129,9 @@ private const val TAG = "ETKN-Play"
  */
 private const val PRELOAD_LEAD_MS = 5 * 60 * 1000L
 private const val MAX_OFFSET_MS = 600_000
+/** 2026-12-05（字幕大小 / 位置）偏好键，与 `SharedPreferences("etkn_player")` 对应。 */
+private const val PREF_SUB_SCALE = "subtitle_scale"
+private const val PREF_SUB_BOTTOM = "subtitle_bottom_pct"
 
 /** The two video cores. */
 enum class Engine(val label: String) { Exo("ExoPlayer"), Mpv("mpv") }
@@ -186,7 +193,19 @@ class VideoSession(
     private val settings: Settings get() = latestSettings
     private val session: ActiveSession = graph.sessions.require()
 
-    private val _ui = MutableStateFlow(VideoUi())
+    /** 2026-12-05（字幕大小 / 位置）播放器偏好，跨集跨片共享；`_ui` 初值要用它，必须先声明。 */
+    private val prefs by lazy { context.getSharedPreferences("etkn_player", android.content.Context.MODE_PRIVATE) }
+
+    /**
+     * 2026-12-05（字幕大小 / 位置）初值从偏好读，**必须在使用 prefs 之前定义**，
+     * 否则 `prefs` 的 lazy 初始化会读到尚未赋值的 context 之外的路径（此处 context 已是构造参数，安全）。
+     */
+    private val _ui = MutableStateFlow(
+        VideoUi(
+            subtitleScale = prefs.getFloat(PREF_SUB_SCALE, 1.0f),
+            subtitleBottomPct = prefs.getInt(PREF_SUB_BOTTOM, 5),
+        ),
+    )
     val ui: StateFlow<VideoUi> = _ui.asStateFlow()
 
     private var item: Item? = null
@@ -1109,6 +1128,11 @@ class VideoSession(
         }
         engine = created.first
         val next = created.second
+        // 2026-12-05（字幕大小 / 位置）：新建的 mpv 立即套用用户偏好，不用等下一次拖动
+        if (next is MpvPlayer) {
+            runCatching { next.setSubtitleStyle(_ui.value.subtitleScale, _ui.value.subtitleBottomPct) }
+                .onFailure { Log.e(TAG, "应用字幕样式失败", it) }
+        }
         next.setPlaybackSpeed(speed)
         next.addListener(listener)
         _player.value = next
@@ -2854,25 +2878,62 @@ class VideoSession(
     /** Offsets chosen this session, by key: re-selecting a subtitle keeps its calibration. */
     private val offsets = HashMap<String, Int>()
 
-    /** Applies the selected subtitle's calibration (session pick, else the server's saved value). */
+    /**
+     * Applies the selected subtitle's calibration (session pick, else the server's saved value).
+     *
+     * 2026-12-05（字幕偏移扩展）：原来只在「MPV + 服务端字幕轨带 offsetKey」时才给偏移控件，
+     * 于是 Exo 内核、以及从网上搜来存到本机的字幕，都没有偏移入口。
+     * 现在只要字幕开着、不是烧录字幕，就都给一份 offset 状态：
+     *  · key 优先用服务端 offsetKey，本地字幕用 `local:<文件名>`
+     *  · MPV 直接把毫秒交给 `sub-delay`
+     *  · Exo 走 [shiftSubtitles] 里重写字幕副本的办法（Exo 没有运行时延迟接口）
+     */
     private fun followSubtitleOffset(stream: MediaStream?) {
-        val mpv = player as? MpvPlayer
-        if (mpv == null || stream == null || stream.offsetKey.isEmpty() || stream.burnedIn) {
+        if (stream == null || stream.burnedIn || !_ui.value.textEnabled) {
+            _ui.update { it.copy(subtitleOffset = null) }
+            return
+        }
+        val localKey = localSubtitleKey()
+        val key = stream.offsetKey.ifEmpty { localKey ?: "" }
+        if (key.isEmpty()) {
             _ui.update { it.copy(subtitleOffset = null) }
             return
         }
         val shown = _ui.value.subtitleOffset
-        if (shown?.key == stream.offsetKey) return
-        val ms = offsets[stream.offsetKey] ?: stream.offsetMs
-        mpv.setSubtitleDelay(ms)
-        _ui.update { it.copy(subtitleOffset = SubtitleOffset(stream.offsetKey, ms, stream.offsetMs)) }
+        if (shown?.key == key) return
+        val ms = offsets[key] ?: stream.offsetMs
+        (player as? MpvPlayer)?.setSubtitleDelay(ms)
+        if (player !is MpvPlayer && ms != 0) applyExoSubtitleShift(ms)
+        _ui.update { it.copy(subtitleOffset = SubtitleOffset(key, ms, stream.offsetMs)) }
+    }
+
+    /** 当前选中本地字幕的稳定 key（没有本地字幕返回 null）。 */
+    private fun localSubtitleKey(): String? {
+        val id = item?.id ?: return null
+        val first = SubtitleSearch.listLocalSubtitles(context, id).firstOrNull() ?: return null
+        return "local:" + first.name
+    }
+
+    /**
+     * Exo 侧的偏移：把当前本地字幕整体平移后写成 `<原文件名>.shift.<ext>`，
+     * 再带着当前位置重开播放源，让它作为一条新的本地轨道挂上。
+     * MPV 不支持这里的语义，调用点已排除。
+     */
+    private fun applyExoSubtitleShift(ms: Int) {
+        if (player is MpvPlayer) return
+        val id = item?.id ?: return
+        val src = SubtitleSearch.listLocalSubtitles(context, id).firstOrNull() ?: return
+        val dst = java.io.File(src.parentFile, src.nameWithoutExtension + ".shift." + src.extension)
+        runCatching { SubtitleSearch.writeShiftedCopy(src, dst, ms) }
+            .onFailure { Log.e(TAG, "平移字幕失败", it) }
     }
 
     fun shiftSubtitles(deltaMs: Int) {
         val current = _ui.value.subtitleOffset ?: return
         val ms = (current.ms + deltaMs).coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
         offsets[current.key] = ms
-        (player as? MpvPlayer)?.setSubtitleDelay(ms)
+        val mpv = player as? MpvPlayer
+        if (mpv != null) mpv.setSubtitleDelay(ms) else applyExoSubtitleShift(ms)
         _ui.update { it.copy(subtitleOffset = current.copy(ms = ms)) }
     }
 
@@ -2889,6 +2950,21 @@ class VideoSession(
                 }
                 .onFailure { showNotice(it.userMessage()) }
         }
+    }
+
+    /**
+     * 2026-12-05（字幕大小 / 位置）**实时改字幕样式并持久化**。
+     *
+     * 两个值都不是「本集专用」而是全局偏好：用户调过一次，
+     * 之后每部片都应该按这个来。MPV 有运行时属性直接改；
+     * Exo 的改动由 PlayerScreen 的 `update` 读 `ui.subtitleScale/BottomPct` 跟着变。
+     */
+    fun setSubtitleStyle(scale: Float, bottomPct: Int) {
+        val s = scale.coerceIn(0.6f, 1.8f)
+        val b = bottomPct.coerceIn(0, 35)
+        _ui.update { it.copy(subtitleScale = s, subtitleBottomPct = b) }
+        prefs.edit().putFloat(PREF_SUB_SCALE, s).putInt(PREF_SUB_BOTTOM, b).apply()
+        (player as? MpvPlayer)?.setSubtitleStyle(s, b)
     }
 
     fun setSpeed(speed: Float) {

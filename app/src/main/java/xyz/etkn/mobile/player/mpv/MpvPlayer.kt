@@ -551,6 +551,19 @@ class MpvPlayer(
         MPVLib.setPropertyDouble("sub-delay", ms / 1000.0)
     }
 
+    /**
+     * 2026-12-05（字幕大小 / 位置）**运行中调字幕样式**。
+     *
+     * `sub-scale` 是 libass 的字幕缩放；`sub-pos` 是从顶部算的百分比位置，
+     * 所以用户看到的「距底 N%」要换算成 `100 - N`。
+     * 两个值都能在播放中即时生效，不必重开。
+     */
+    fun setSubtitleStyle(scale: Float, bottomPct: Int) {
+        if (released) return
+        MPVLib.setPropertyDouble("sub-scale", scale.coerceIn(0.6f, 1.8f).toDouble())
+        MPVLib.setPropertyInt("sub-pos", (100 - bottomPct).coerceIn(50, 100))
+    }
+
     // ---------- mpv callbacks (event thread) ----------
 
     private inline fun onMain(crossinline block: () -> Unit) {

@@ -19,6 +19,17 @@ internal object MpvAssets {
     var fontFamily: String? = null
         private set
 
+    /**
+     * 2026-12-05（字幕字体统一）**实际链接进来的字体文件**。
+     *
+     * MPV 用 libass 读 fontsDir 里的字体；ExoPlayer 的字幕渲染是另一套，
+     * 默认走系统 Sans。两端字体不一致时同一个字幕在两个内核下字宽不同、
+     * 换行位置也不同。这里把同一个文件暴露出去，给 Exo 用
+     * `Typeface.createFromFile` 直接加载，保证「同一款字」。
+     */
+    var fontFile: File? = null
+        private set
+
     private val CANDIDATES = listOf(
         "/system/fonts/NotoSansCJK-Regular.ttc" to "Noto Sans CJK SC",
         "/system/fonts/NotoSansSC-Regular.otf" to "Noto Sans SC",
@@ -48,7 +59,13 @@ internal object MpvAssets {
         if (!link.exists()) Os.symlink(source.path, link.path)
         fontsDir = dir.path
         fontFamily = family
+        fontFile = link
     }
+
+    /** ExoPlayer 侧的字幕字体（与 MPV 同一个文件；读不到返回 null 走系统默认）。 */
+    fun subtitleTypeface(): android.graphics.Typeface? =
+        fontFile?.takeIf { it.canRead() }
+            ?.let { runCatching { android.graphics.Typeface.createFromFile(it) }.getOrNull() }
 
     private const val TAG = "ETKN-Mpv"
 }
