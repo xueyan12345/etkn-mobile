@@ -2771,7 +2771,11 @@ class VideoSession(
          * 只有这三层都没有时才落到 `isDefault`。
          */
         val savedPick = savedSubtitlePick()
-        var subtitle = subtitlePreference
+        /**
+         * 详情页点「本地字幕」时传的是 `Int.MIN_VALUE` 这个哨兵值（服务端没有对应索引）。
+         * 直接拿它当 subtitlePreference 会把记忆读取整段跳过，这里必须先剔掉。
+         */
+        var subtitle = subtitlePreference?.takeIf { it != Int.MIN_VALUE }
         var localPickName: String? = null
         if (subtitle == null && savedPick != null) {
             when {
@@ -2796,7 +2800,11 @@ class VideoSession(
             for (group in tracks.groups) {
                 if (group.type != C.TRACK_TYPE_TEXT) continue
                 for (t in 0 until group.length) {
-                    if (group.getTrackFormat(t).id == target && group.isTrackSupported(t)) {
+                    /**
+                     * 兼容两种 id 形态：MPV 原样 `local-xxx.srt`，Exo 经 MergingMediaSource 后
+                     * 变成 `1:local-xxx.srt`（带来源序号前缀），所以用 endsWith 而不是 ==。
+                     */
+                    if (group.getTrackFormat(t).id?.endsWith(target) == true && group.isTrackSupported(t)) {
                         pendingDefaults -= C.TRACK_TYPE_TEXT
                         if (!group.isTrackSelected(t)) {
                             params.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, t))
@@ -2859,10 +2867,17 @@ class VideoSession(
     private fun rememberSubtitlePick(option: TrackOption) {
         val id = item?.id ?: return
         val formatId = option.formatId
+        /**
+         * 2026-12-05（字幕记忆失效）**必须用 contains 而不是 startsWith**。
+         *
+         * ExoPlayer 的 MergingMediaSource 会把轨道 id 改写成 `1:local-xxx.srt` 这种带前缀的形式，
+         * MPV 那边则是原样的 `local-xxx.srt`。用 startsWith 判断时 Exo 侧永远匹配不上，
+         * 记忆根本没被写进去 —— 表现就是「选了本地字幕，换集回来又打回默认」。
+         */
         val saved = when {
-            formatId != null && formatId.startsWith("local-") -> "local:" + formatId.removePrefix("local-")
+            formatId != null && formatId.contains("local-") -> "local:" + formatId.substringAfter("local-")
             option.stream != null -> "server:" + option.stream.index
-            formatId != null && formatId.startsWith("ext-") -> "server:" + formatId.removePrefix("ext-")
+            formatId != null && formatId.contains("ext-") -> "server:" + formatId.substringAfter("ext-")
             else -> null
         } ?: return
         subPrefs.edit().putString("pick_$id", saved).apply()

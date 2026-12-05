@@ -53,11 +53,40 @@ object SubtitleSearch {
     private const val SOURCE_TIMEOUT_MS = 3500L
 
     /** 迅雷对同一个词限流时会返回空数组，换个 UA 再试是有效的（实测 4 轮内基本都能出）。 */
+    /**
+     * 迅雷限流实测有效的三个 UA（与入库脚本 `etkn_ltx_pipeline._search_xunlei` 同款）。
+     * 第一个是迅雷自家 App 的 UA，命中率最高；后两个是下载器/常见浏览器。
+     */
     private val UAS = listOf(
-        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36",
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121 Safari/537.36",
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17 Safari/605.1.15",
+        "okhttp/3.12.1",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Dalvik/2.1.0 (Linux; U; Android 11; TV Build/RTT0)",
     )
+
+    /** 迅雷专用 UA 轮换（首次即 okhttp，命中率最高）。 */
+    private val XUNLEI_UAS = UAS
+
+    /**
+     * 2026-12-05（AV 番号识别）**默认搜索词**。
+     *
+     * 直接拿「剧名 + 集号」去搜 AV 是搜不到的 —— 库里那部片的 `name` 往往是
+     * `IPX-212 心跳初体验！露出让…` 这种「番号 + 一大串中文标题」，
+     * 整串丢给迅雷/SubtitleCat 一个字都对不上，只有一个空数组。
+     * 番号本身就在标题开头，抽出来单独搜命中率能到九成。
+     *
+     * FC2 那种带连字符/不带都有的也吃（`FC2-PPV-12345678` / `FC2PPV12345678`）。
+     */
+    private val AV_CODE = Regex("""(?i)\b(?:FC2-?PPV-?\d+|FC2-?\d{6,8}|[A-Z]{2,6}-\d{2,5})\b""")
+
+    fun buildDefaultQuery(seriesName: String?, title: String?, episodeCode: String?): String {
+        val text = sequenceOf(title, seriesName, episodeCode)
+            .filterNotNull().joinToString(" ")
+        AV_CODE.find(text)?.let { return it.value.uppercase() }
+        return listOfNotNull(
+            seriesName?.takeIf { it.isNotBlank() } ?: title?.takeIf { it.isNotBlank() },
+            episodeCode?.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+    }
 
     /**
      * 时长匹配打分。
@@ -157,19 +186,36 @@ object SubtitleSearch {
     private suspend fun guard(block: suspend () -> List<OnlineSubtitle>): List<OnlineSubtitle> =
         runCatching { withTimeout(SOURCE_TIMEOUT_MS) { block() } }.getOrDefault(emptyList())
 
+    /**
+     * 迅雷字幕源。
+     *
+     * 限流表现是「HTTP 200 + `data` 空数组」，和「这部片确实没字幕」长得一样，
+     * 所以只能靠换 UA 多试几次来区分。用入库脚本验证过的节奏：
+     * **直连（不走代理）+ Accept: application/json + 3 个 UA 轮换、最多 6 次、
+     * 每次之间随机停 300~900ms。**
+     *
+     * 另外注意：返回里的 `duration` 是上传者填的，不是文件真实长度，
+     * 只能当排序参考；真正可信的时长由 `parseSubtitleDurationMs` 下载后扫描得出。
+     */
     private suspend fun searchXunlei(client: OkHttpClient, query: String): List<OnlineSubtitle> =
         withContext(Dispatchers.IO) {
             val url = XUNLEI + URLEncoder.encode(query, "UTF-8")
+            // 迅雷对代理 IP 更敏感，这里强制直连
+            val direct = client.newBuilder()
+                .proxy(java.net.Proxy.NO_PROXY)
+                .build()
             var last: JSONArray? = null
-            // 限流时返回空数组，换 UA 重试（最多 4 轮）
-            for (i in 0 until 4) {
-                val body = getText(client, url, UAS[i % UAS.size], referer = null)
-                if (body.isNullOrBlank()) continue
-                val arr = runCatching { JSONObject(body).optJSONArray("data") }.getOrNull()
-                if (arr != null && arr.length() > 0) {
-                    last = arr
-                    break
+            for (i in 0 until 6) {
+                val body = getText(direct, url, XUNLEI_UAS[i % XUNLEI_UAS.size], referer = null,
+                    accept = "application/json")
+                if (!body.isNullOrBlank()) {
+                    val arr = runCatching { JSONObject(body).optJSONArray("data") }.getOrNull()
+                    if (arr != null && arr.length() > 0) {
+                        last = arr
+                        break
+                    }
                 }
+                kotlinx.coroutines.delay(kotlin.random.Random.nextLong(300L, 900L))
             }
             val arr = last ?: return@withContext emptyList()
             buildList {
@@ -449,9 +495,11 @@ object SubtitleSearch {
         url: String,
         ua: String,
         referer: String?,
+        accept: String? = null,
     ): String? = runCatching {
         val b = Request.Builder().url(url).header("User-Agent", ua)
         if (referer != null) b.header("Referer", referer)
+        if (accept != null) b.header("Accept", accept)
         client.newCall(b.get().build()).execute().use { r ->
             if (!r.isSuccessful) return@use null
             r.body?.string()

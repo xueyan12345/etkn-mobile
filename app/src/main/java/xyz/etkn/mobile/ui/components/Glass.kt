@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.LocalContentColor
 
 /**
  * Blur source behind the app chrome (dock, mini player); null means "no blur, paint flat".
@@ -421,6 +422,13 @@ fun ArtworkIconButton(
      * 两个按钮都是 `highlighted` 语义，但状态色不同，共用一个写死的颜色会串。
      */
     highlightColor: Color = Color(0xFF007AFF),
+    /**
+     * 2026-12-05（详情页搜索字幕）**允许用自绘图标替换 Material 图标**。
+     *
+     * 传了就画它（参数是当前 tint 色），不传照旧画 [icon]。
+     * 刻意不改成「必须传 Composable」，其它十几处调用不动。
+     */
+    content: (@Composable (Color) -> Unit)? = null,
 ) {
     /**
      * 2026-11-29（#364）**右上角动作按钮改成 iOS 语义色**。
@@ -463,6 +471,12 @@ fun ArtworkIconButton(
      * 这里是"压在大图上的图标按钮"，只要圆形底 + 图标，不要 tonal 容器的其他装饰。
      */
     FilledTonalIconButton(onClick = onClick, modifier = modifier.size(36.dp), colors = colors) {
-        Icon(icon, description, Modifier.size(20.dp))
+        if (content != null) {
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                content(LocalContentColor.current)
+            }
+        } else {
+            Icon(icon, description, Modifier.size(20.dp))
+        }
     }
 }

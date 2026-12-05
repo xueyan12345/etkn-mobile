@@ -566,8 +566,11 @@ class MpvPlayer(
         // 不设 sub-ass-override=force 时 ASS/SSA 会用内嵌样式，sub-scale/sub-pos 基本被忽略。
         val custom = (kotlin.math.abs(s - 1.0f) > 0.02f) || (b != 5)
         MPVLib.setPropertyString("sub-ass-override", if (custom) "force" else "yes")
+        // ASS/SSA 自带 MarginV，不打开 force-margins 时 sub-pos/sub-margin-y 基本推不动
+        MPVLib.setPropertyString("sub-ass-force-margins", if (custom) "yes" else "no")
         MPVLib.setPropertyDouble("sub-scale", s.toDouble())
         MPVLib.setPropertyString("sub-pos", (100 - b).coerceIn(50, 100).toString())
+        MPVLib.setPropertyString("sub-margin-y", (b * 4).coerceIn(0, 180).toString())
     }
 
     // ---------- mpv callbacks (event thread) ----------

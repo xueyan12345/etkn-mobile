@@ -145,6 +145,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
     androidx.compose.runtime.LaunchedEffect(playerViewRef, ui.subtitleScale, ui.subtitleBottomPct) {
         playerViewRef?.subtitleView?.apply {
             applySubtitleGeometry(ui.subtitleScale, ui.subtitleBottomPct)
+            requestLayout()
             invalidate()
         }
     }
@@ -1345,4 +1346,12 @@ private fun SubtitleView.applySubtitleGeometry(scale: Float, bottomPct: Int) {
     setApplyEmbeddedFontSizes(!custom)
     setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 0.828f * s)
     setBottomPaddingFraction((b / 100f).coerceIn(0f, 0.35f))
+    /**
+     * 2026-12-05（字幕位置不动）**必须 requestLayout**。
+     *
+     * `setBottomPaddingFraction` 只改一个字段，真正算位置在 `onLayout` 里；
+     * 只调 `invalidate()` 只会重画、不会重新布局，所以拖动时看起来完全不动。
+     */
+    requestLayout()
+    invalidate()
 }

@@ -818,11 +818,13 @@ private fun OnlineSubtitleSearch(
     val scope = rememberCoroutineScope()
     val itemId = ui.item?.id.orEmpty()
 
+    /** 2026-12-05：同详情页，AV 片名里能抽到番号就只搜番号。 */
     val defaultQuery = remember(itemId) {
-        listOfNotNull(
-            ui.item?.seriesName?.takeIf { it.isNotBlank() } ?: ui.item?.name?.takeIf { it.isNotBlank() },
-            ui.item?.episodeCode?.takeIf { it.isNotBlank() },
-        ).joinToString(" ")
+        SubtitleSearch.buildDefaultQuery(
+            seriesName = ui.item?.seriesName,
+            title = ui.item?.name,
+            episodeCode = ui.item?.episodeCode,
+        )
     }
     var query by remember { mutableStateOf(defaultQuery) }
     var busy by remember { mutableStateOf(false) }

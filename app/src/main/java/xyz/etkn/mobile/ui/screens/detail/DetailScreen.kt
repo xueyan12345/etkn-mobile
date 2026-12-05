@@ -2380,6 +2380,13 @@ private fun DetailTopActions(
         "搜索字幕",
         onClick = { showSubtitleSearch = true },
         onGlass = onGlass,
+        /**
+         * 2026-12-05：改用「字幕框 + 放大镜」自绘图形。
+         *
+         * 原来直接用 `Icons.Rounded.Subtitles`，和下面那行「字幕状态」用同一个图标，
+         * 一个是动作、一个是状态，撞在一起分不清。
+         */
+        content = { tint -> SubtitleSearchGlyph(tint) },
     )
     ArtworkIconButton(
         if (item.userData.played) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
@@ -3443,13 +3450,25 @@ private fun MediaTechRows(
         val shownLocal = savedLocal?.let { name -> localSubs.firstOrNull { it.name == name } }
             ?: localSubs.firstOrNull().takeIf { savedPick == null && subs.isEmpty() }
         val hasAnySub = subs.isNotEmpty() || localSubs.isNotEmpty()
+        /**
+         * 2026-12-05（勾选错乱）**以 savedPick 为准，selectedSubtitleIndex 只当兜底**。
+         *
+         * 原来的顺序是 selectedSubtitleIndex 优先，而它同时带着「详情页刚点过」和
+         * 「服务端默认」两种语义，结果记忆显示「本地 · xxx」、菜单里却勾着「关闭」。
+         * 现在：savedPick 存在就完全按它走；只有它为空（这集还没手动选过）才看
+         * selectedSubtitleIndex / 服务端默认 / 第一条本地。
+         */
+        val savedServerSub = if (savedPick?.startsWith("server:") == true) {
+            val idx = savedPick.removePrefix("server:").toIntOrNull()
+            subs.firstOrNull { it.index == idx }
+        } else null
         val subtitleText = when {
-            selectedSubtitleIndex == -1 -> "关闭"
-            shownSub != null -> shownSub.cleanTitle()
             savedPick == "off" -> "关闭"
             shownLocal != null -> "本地 · ${shownLocal.nameWithoutExtension}"
-            savedPick?.startsWith("server:") == true ->
-                subs.firstOrNull { "server:${it.index}" == savedPick }?.cleanTitle() ?: "关闭"
+            savedServerSub != null -> savedServerSub.cleanTitle()
+            savedPick != null -> "关闭"
+            selectedSubtitleIndex == -1 -> "关闭"
+            shownSub != null -> shownSub.cleanTitle()
             !hasAnySub -> "无字幕"
             else -> "关闭"
         }
@@ -3479,23 +3498,34 @@ private fun MediaTechRows(
                 /** -1 = 明确关闭字幕（和「没选过」的 null 区分开）。 */
                 MediaTechOption(
                     label = "关闭",
-                    selected = selectedSubtitleIndex == -1 || (selectedSubtitleIndex == null && currentSub == null),
+                    /**
+                     * 2026-12-05：只有真的处于「关闭」时才勾上。
+                     * 旧条件 `selectedSubtitleIndex == null && currentSub == null` 在
+                     * 「服务端无默认字幕但本地有」的情况下也成立 —— 于是显示本地字幕、
+                     * 菜单里却勾着关闭，用户看着就是记忆没生效。
+                     */
+                    selected = savedPick == "off" ||
+                        (savedPick == null && (selectedSubtitleIndex == -1 ||
+                            (selectedSubtitleIndex == null && currentSub == null && shownLocal == null))),
                     onPanel = onPanel,
                     onClick = {
                         expanded = 0
                         onSelectSubtitle(-1)
                         localSubPrefs.edit().putString("pick_${item.id}", "off").apply()
+                        savedPick = "off"
                     },
                 )
                 subs.forEach { sub ->
                     MediaTechOption(
                         label = sub.cleanTitle(),
-                        selected = (selectedSubtitleIndex ?: currentSub?.index) == sub.index,
+                        selected = savedPick == "server:${sub.index}" ||
+                            (savedPick == null && (selectedSubtitleIndex ?: currentSub?.index) == sub.index),
                         onPanel = onPanel,
                         onClick = {
                             expanded = 0
                             onSelectSubtitle(sub.index)
                             localSubPrefs.edit().putString("pick_${item.id}", "server:${sub.index}").apply()
+                            savedPick = "server:${sub.index}"
                         },
                     )
                 }
@@ -3507,9 +3537,10 @@ private fun MediaTechRows(
                         onPanel = onPanel,
                         onClick = {
                             expanded = 0
-                            // 本地字幕不走服务端轨道，用 -2 之外的语义：记忆驱动播放器选中
+                            // 本地字幕没有服务端索引，用 Int.MIN_VALUE 作哨兵；播放器侧靠记忆识别
                             onSelectSubtitle(Int.MIN_VALUE)
                             localSubPrefs.edit().putString("pick_${item.id}", "local:${f.name}").apply()
+                            savedPick = "local:${f.name}"
                         },
                     )
                 }
@@ -3968,11 +3999,16 @@ private fun DetailSubtitleSearchDialog(item: Item, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val app = context.applicationContext
 
+    /**
+     * 2026-12-05：AV 片名形如 `IPX-212 心跳初体验！…`，整串丢给字幕站一个字都对不上。
+     * 统一走 buildDefaultQuery：标题里有番号就只搜番号，没有才拼剧名 + 集号。
+     */
     val defaultQuery = remember(item.id) {
-        listOfNotNull(
-            item.seriesName?.takeIf { it.isNotBlank() } ?: item.name.takeIf { it.isNotBlank() },
-            item.episodeCode?.takeIf { it.isNotBlank() },
-        ).joinToString(" ")
+        SubtitleSearch.buildDefaultQuery(
+            seriesName = item.seriesName,
+            title = item.name,
+            episodeCode = item.episodeCode,
+        )
     }
     var query by remember { mutableStateOf(defaultQuery) }
     var busy by remember { mutableStateOf(false) }
@@ -4072,5 +4108,51 @@ private fun DetailSubtitleSearchDialog(item: Item, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+/**
+ * 2026-12-05（详情页搜索字幕）**「字幕框 + 放大镜」自绘图标**。
+ *
+ * 为什么不用 Material 的 Subtitles：下面那行「字幕状态」用的就是它，
+ * 一个是动作、一个是状态，摆在同一个页面上会撞车。
+ * 这里左上一个圆角框 + 两条短横线（字幕），右下压一个小放大镜，语义一眼就清楚。
+ * 线宽和 [ArtworkIconButton] 里其它图标一致（1.7dp），不抢视觉。
+ */
+@Composable
+private fun SubtitleSearchGlyph(tint: Color) {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val stroke = 1.7.dp.toPx()
+        // 字幕外框：左上占 78%，给右下角放大镜留位置
+        val boxW = w * 0.74f
+        val boxH = w * 0.54f
+        drawRoundRect(
+            color = tint,
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.02f, w * 0.10f),
+            size = androidx.compose.ui.geometry.Size(boxW, boxH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.09f, w * 0.09f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+        )
+        // 框里两条字幕横线（下面那条短一点，像文字行）
+        drawLine(tint,
+            androidx.compose.ui.geometry.Offset(w * 0.14f, w * 0.28f),
+            androidx.compose.ui.geometry.Offset(w * 0.62f, w * 0.28f),
+            strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(tint,
+            androidx.compose.ui.geometry.Offset(w * 0.14f, w * 0.44f),
+            androidx.compose.ui.geometry.Offset(w * 0.44f, w * 0.44f),
+            strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        // 右下角放大镜：圆 + 斜柄
+        val cx = w * 0.76f
+        val cy = w * 0.74f
+        val r = w * 0.16f
+        drawCircle(tint, radius = r, center = androidx.compose.ui.geometry.Offset(cx, cy),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke))
+        drawLine(tint,
+            androidx.compose.ui.geometry.Offset(cx + r * 0.72f, cy + r * 0.72f),
+            androidx.compose.ui.geometry.Offset(w * 0.99f, w * 0.97f),
+            strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
     }
 }
