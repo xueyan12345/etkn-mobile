@@ -10,6 +10,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import okio.buffer
 
 /**
  * One connection pool / dispatcher shared by every transport so the JSON API, images and media
@@ -95,17 +96,19 @@ class HttpClients(currentServer: () -> String?, currentToken: () -> String?, use
             }
             val body = response.body ?: return@Interceptor response
             val source = body.source()
-            val counting = okio.Okio.buffer(
-                object : okio.ForwardingSource(source) {
-                    override fun read(sink: okio.Buffer, byteCount: Long): Long {
-                        val n = super.read(sink, byteCount)
-                        if (n > 0L) {
-                            xyz.etkn.mobile.ui.components.NetTraffic.addRx(n)
-                        }
-                        return n
+            /**
+             * body.source() 本身就是 BufferedSource，不需要再包 buffer()。
+             * 用 BufferedSource 的子类包装，读多少累加多少。
+             */
+            val counting = object : okio.ForwardingSource(source) {
+                override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                    val n = super.read(sink, byteCount)
+                    if (n > 0L) {
+                        xyz.etkn.mobile.ui.components.NetTraffic.addRx(n)
                     }
-                },
-            )
+                    return n
+                }
+            }.buffer()
             response.newBuilder()
                 .body(object : okhttp3.ResponseBody() {
                     override fun contentType() = body.contentType()
