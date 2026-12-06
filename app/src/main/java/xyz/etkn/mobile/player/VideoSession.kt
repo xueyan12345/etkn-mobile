@@ -1785,19 +1785,24 @@ class VideoSession(
                 "${it.type}:${it.codec}${if (it.transportStreamId > 0) "@" + it.transportStreamId else ""}:${it.language}"
             })
         /**
-         * 2026-12-06（续播起播慢 2 秒）**有续播进度时先按关键帧定位**。
+         * 2026-12-06（续播起播慢 2 秒）**续播必须走 setMediaItem + seekTo 才吃 SeekParameters**。
          *
-         * 实测（4K HEVC 长 GOP，《尚公主》item-23685）：106s 续播要 2071–2253ms，
-         * 同片源从 0s 起播只要 373–651ms。原因是 EXACT 会从上一个关键帧开始
-         * 连解带丢 212–216 帧才吐第一帧（日志 renderFps=0、discardFps=216）。
+         * 1.86.39 只设了 SeekParameters 却仍用 `setMediaItem(media, startMs)` ——
+         * 实测日志（《尚公主》item-23685）续播仍有 `discardFps=204/218/125`、
+         * 耗时 2784/2750/1457ms。原因是 Media3 里 `setSeekParameters` **只对 seekTo() 生效**，
+         * `setMediaItem(media, startMs)` 走的是 prepare() 的初始定位路径，不经过它对齐。
          *
-         * PREVIOUS_SYNC 直接落到前一个关键帧：不往前跳过剧情（不用 CLOSEST_SYNC
-         * 那种可能往后跳的选择），起播后由播放器正常播到目标位置。
+         * 现在改成：设 PREVIOUS_SYNC → setMediaItem(media) → seekTo(startMs) → prepare()，
+         * 起播就能真正落到前一个关键帧。startMs<=0 或非 Exo 内核保持原逻辑。
          */
-        (player as? ExoPlayer)?.setSeekParameters(
-            if (startMs > 0L) SeekParameters.PREVIOUS_SYNC else SeekParameters.EXACT,
-        )
-        player.setMediaItem(media, startMs.coerceAtLeast(0))
+        if (player is ExoPlayer && startMs > 0L) {
+            player.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            player.setMediaItem(media)
+            player.seekTo(startMs)
+        } else {
+            (player as? ExoPlayer)?.setSeekParameters(SeekParameters.EXACT)
+            player.setMediaItem(media, startMs.coerceAtLeast(0))
+        }
         player.prepare()
         player.playWhenReady = true
         android.util.Log.i(
@@ -2471,11 +2476,18 @@ class VideoSession(
             )
             .build()
         android.util.Log.i(TAG, "playLocal uri=$uri on ${engine?.label}")
-        // 2026-12-06：本地文件起播同样按「有续播进度 → 关键帧定位」处理
-        (p as? ExoPlayer)?.setSeekParameters(
-            if (startMs > 0L) SeekParameters.PREVIOUS_SYNC else SeekParameters.EXACT,
-        )
-        p.setMediaItem(media, startMs.coerceAtLeast(0))
+        /**
+         * 2026-12-06：本地文件起播同样要「先 setMediaItem 再 seekTo」，
+         * 理由同在线起播那处 —— setMediaItem(media, startMs) 不吃 SeekParameters。
+         */
+        if (p is ExoPlayer && startMs > 0L) {
+            p.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            p.setMediaItem(media)
+            p.seekTo(startMs)
+        } else {
+            (p as? ExoPlayer)?.setSeekParameters(SeekParameters.EXACT)
+            p.setMediaItem(media, startMs.coerceAtLeast(0))
+        }
         p.prepare()
         p.playWhenReady = true
         startProgressLoop()
