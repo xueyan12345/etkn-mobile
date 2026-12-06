@@ -114,7 +114,7 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
      */
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("etkn_music_search", android.content.Context.MODE_PRIVATE) }
-    val prefsKey = "recent_${route.parentId}"
+    val prefsKey = "history_${route.parentId}"
     var recent by remember {
         mutableStateOf(
             prefs.getString(prefsKey, "")?.split("\u0001")?.filter { it.isNotBlank() } ?: emptyList(),
@@ -174,10 +174,21 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
     Box(Modifier.fillMaxSize().background(pageBg)) {
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.height(glassBarClearance()))
+            /**
+             * 2026-12-06：搜索框与「取消」放进同一行。
+             *
+             * 上一版「取消」是单独一行、且只在有输入时出现 —— 位置和 iOS 搜索栏
+             * 不符（它是贴着输入框右侧常驻的），清空后按钮消失也少了返回入口。
+             * 现在外面一层 Row 负责左右边距，输入框 weight(1f)，取消常驻右侧。
+             */
             Row(
                 Modifier.fillMaxWidth()
                     .padding(horizontal = Etkn.space.screen)
-                    .padding(top = 4.dp, bottom = 8.dp)
+                    .padding(top = 4.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+            Row(
+                Modifier.weight(1f)
                     .height(40.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(fieldBg)
@@ -221,25 +232,32 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                     }
                 }
             }
-            // 2026-12-05：iOS 搜索栏惯例 —— 输入框右侧一个纯文字「取消」，点了直接返回
-            if (query.isNotEmpty()) {
-                Text(
-                    "取消",
-                    fontSize = 16.sp,
-                    color = Color(0xFF007AFF),
-                    modifier = Modifier
-                        .padding(end = Etkn.space.screen)
-                        .clickable(
-                            interactionSource = androidx.compose.runtime.remember {
-                                androidx.compose.foundation.interaction.MutableInteractionSource()
-                            },
-                            indication = null,
-                        ) {
+            Spacer(Modifier.width(10.dp))
+            /**
+             * 「取消」常驻：有输入时先清空并收键盘，没有输入时返回上一页。
+             * 这样清空之后按钮还在，用户仍然一按就能退出，不必去摸返回键。
+             */
+            Text(
+                "取消",
+                fontSize = 16.sp,
+                color = Color(0xFF007AFF),
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = androidx.compose.runtime.remember {
+                            androidx.compose.foundation.interaction.MutableInteractionSource()
+                        },
+                        indication = null,
+                    ) {
+                        if (query.isNotEmpty()) {
+                            query = ""
+                            keyboard?.hide()
+                        } else {
                             keyboard?.hide()
                             nav.back()
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                    }
+                    .padding(vertical = 4.dp),
+            )
             }
 
             when (val s = state) {

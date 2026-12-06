@@ -551,7 +551,16 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                         columns = GridCells.Adaptive(90.dp),
             contentPadding = PaddingValues(start = Etkn.space.screen, end = Etkn.space.screen, top = top, bottom = LocalBottomInset.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            /**
+             * 2026-12-06：纯歌曲列表时行间距归零。
+             *
+             * 12dp 是给歌手/专辑卡片网格留的；单列歌曲时 TrackRow 自身已有
+             * vertical = 8dp 内边距，两者叠加会在「共 N 首」与第一首之间
+             * 平白多出 20dp+ 的空洞。这里按「当前列表里有没有分组卡片」分流。
+             */
+            verticalArrangement = Arrangement.spacedBy(
+                if (paged.items.none { it.isMusicGroup }) 0.dp else 12.dp,
+            ),
             modifier = Modifier.fillMaxSize().then(modifier),
         ) {
             overview?.takeIf { it.isNotBlank() }?.let { bio ->
@@ -607,7 +616,8 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                     val ghostBg = if (musicDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
                     val circleBg = if (musicDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
                     val iosBlue = Color(0xFF007AFF)
-                    Column(Modifier.padding(vertical = 4.dp).fillMaxWidth()) {
+                    // 2026-12-06：上接分段条 8dp、下接第一首 2dp（歌曲行自身还有 8dp）
+                    Column(Modifier.padding(top = 8.dp, bottom = 2.dp).fillMaxWidth()) {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -737,7 +747,8 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                                 "共 $totalSongs 首",
                                 fontSize = 13.sp,
                                 color = Color(0xFF8A8A8E),
-                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                                // 与上面两个按钮隔 8dp，与第一首歌隔 2dp
+                                modifier = Modifier.padding(top = 8.dp),
                             )
                         }
                     }
