@@ -52,7 +52,13 @@ object LocalProxy {
      */
     private val totals = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    private val pool = Executors.newFixedThreadPool(4)
+    /**
+     * 2026-12-06（mpv seek 堵死）**改成可弹性扩容的线程池**。
+     *
+     * mpv 连续 seek 会不停断开重连，固定 4 个线程时旧连接还在推数据、
+     * 新连接排队等不到线程，表现就是「seek 后卡很久」。
+     */
+    private val pool = Executors.newCachedThreadPool()
 
     /** 启动（幂等）。必须先把缓存和上游数据源准备好。 */
     fun start(upstream: DataSource.Factory): Int {
@@ -127,6 +133,8 @@ object LocalProxy {
             val output = BufferedOutputStream(s.getOutputStream())
 
             val requestLine = readLine(input) ?: return
+            // mpv 探测文件时会先发 HEAD，只要头不要 body
+            val isHead = requestLine.startsWith("HEAD ", ignoreCase = true)
             var rangeHeader: String? = null
             while (true) {
                 val line = readLine(input) ?: break
@@ -207,20 +215,53 @@ object LocalProxy {
                 rangeEnd == null && length > 0L -> start + length
                 else -> -1L
             }
+            /**
+             * 2026-12-06（mpv 无法 seek、起播卡 14 秒）**缓存命中时必须自己算出长度**。
+             *
+             * 日志实证（1.86.37）：
+             * ```
+             * 23:01:44.997  mpv 请求 item-23147，start=1204s
+             * 23:01:45.054  [mkv:warn] Stream is not seekable or unknown size,
+             *               not reading mkv metadata at end of file.
+             * 23:01:58.994  ready on mpv after 14777 ms   ← 被迫从 0 字节线性读 1.58GB
+             * ```
+             *
+             * 根因：该集已在 SimpleCache 里，CacheDataSource.open() 对没记 `exo_len`
+             * 的缓存项返回 C.LENGTH_UNSET(-1)。原来 `length <= 0` 时就不发
+             * Content-Length / Content-Range，mpv 判定「流不可 seek、大小未知」，
+             * 既读不到文件尾的 MKV Cues 索引，也没法用字节 Range 跳到 1204s。
+             *
+             * 现在用登记的真实总大小反推本次切片长度，两个头都照发。
+             */
+            val effectiveLength = when {
+                length > 0L -> length
+                total > start && rangeEnd != null && rangeEnd >= start ->
+                    minOf(rangeEnd - start + 1L, total - start)
+                total > start -> total - start
+                else -> -1L
+            }
             val header = buildString {
                 append("HTTP/1.1 ")
                 append(if (rangeHeader != null) "206 Partial Content" else "200 OK")
                 append("\r\n")
                 append("Content-Type: application/octet-stream\r\n")
                 append("Accept-Ranges: bytes\r\n")
-                if (rangeHeader != null && length > 0 && total > 0) {
-                    append("Content-Range: bytes $start-${start + length - 1}/$total\r\n")
+                if (rangeHeader != null && effectiveLength > 0 && total > 0) {
+                    append("Content-Range: bytes $start-${start + effectiveLength - 1}/$total\r\n")
                 }
-                if (length > 0) append("Content-Length: ").append(length).append("\r\n")
+                if (effectiveLength > 0) {
+                    append("Content-Length: ").append(effectiveLength).append("\r\n")
+                }
                 append("Connection: close\r\n\r\n")
             }
             output.write(header.toByteArray())
             output.flush()
+
+            /** HEAD 只回响应头，不推 body。 */
+            if (isHead) {
+                runCatching { ds.close() }
+                return
+            }
 
             val buf = ByteArray(256 * 1024)
             try {

@@ -1698,7 +1698,8 @@ class VideoSession(
             )
             if (port > 0) {
                 // 2026-12-06：把真实总字节数登记进去，供 LocalProxy 生成正确的 Content-Range
-                xyz.etkn.mobile.player.cache.LocalProxy.register(current.id, url, chosen.size ?: -1L)
+                // 2026-12-06：用已解析出的真实总长度登记，缓存命中时 LocalProxy 靠它算 Content-Length
+                xyz.etkn.mobile.player.cache.LocalProxy.register(current.id, url, currentLength)
                 val proxied = xyz.etkn.mobile.player.cache.LocalProxy.urlFor(current.id)
                 android.util.Log.i(TAG, "engine=mpv proxy uri=${proxied ?: url}")
                 if (proxied != null) android.net.Uri.parse(proxied) else android.net.Uri.parse(url)
