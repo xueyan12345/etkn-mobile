@@ -430,14 +430,15 @@ internal fun Dock(
                             indication = null,
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    // 2026-12-05（Dock 图标+文字没垂直居中）**负间距改用 spacedBy 承担**。
+                    // 2026-12-05（Dock 图标+文字没垂直居中）**间距改由布局参数承担**。
                     //
-                    // 原来 -3dp 是在 Text 上用 Modifier.offset(y = -3dp) 实现的 ——
-                    // offset 只挪绘制位置，布局占位还留在原处，于是整个 Column 的内容
-                    // 在垂直方向上「实际占位比看到的更高」，再加一行底部空白，
-                    // 居中就永远偏上几 dp。改用 spacedBy(-3dp, CenterVertically)：
-                    // 负间距是真实布局参数，图标+文字这一组才是真正居中。
-                    verticalArrangement = Arrangement.spacedBy((-3).dp, Alignment.CenterVertically),
+                    // 原来紧凑是靠 Text 上的 Modifier.offset(y = -3dp)：只挪绘制位置，
+                    // 布局占位留在原处，所以整组内容始终偏上几 dp。
+                    // 现在交给 spacedBy(0.dp, CenterVertically)：间距是真实布局参数，
+                    // Column 的富余高度由自身居中处理，图标+文字这一组才是真正垂直居中。
+                    // 间距取 0 而不是负值 —— 因为 Text 已关掉 includeFontPadding，
+                    // 字形上下不再有 2~3dp 隐性留白，再叠负间距会贴得过紧。
+                    verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically),
                 ) {
                     /**
                      * 2026-11-29（#242）**图标与文字按 iOS 标签栏规格**。
