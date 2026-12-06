@@ -305,12 +305,46 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
             val collections = if (base.isMovie) {
                 runCatching { api.itemCollections(base.id) }.getOrDefault(emptyList())
             } else emptyList()
+            /**
+             * 2026-12-06（二次进入直出单集）**入口是剧集/季时，顺手读一次目标单集缓存**。
+             *
+             * 用户从首页点剧集进来，实际想看的是「上次看的那一集 / 第一集」。
+             * 如果那集的详情已经在缓存里（上次 load 时落过盘），这里直接把 item 换成它、
+             * seriesItem 换成剧集本体 —— 二次进入第一帧就是完整单集页，
+             * M18 / TMDB / 类型 / 1-0 全部一次到位，不再空一帧再补。
+             * 没命中就保持原行为（剧集页 → 目标返回后再 show）。
+             */
+            var resolved = base
+            var resolvedSeries = seriesItem
+            if (base.isSeries) {
+                val cachedTarget = runCatching { api.playbackTarget(base.id, null) }.getOrNull()
+                val cachedEp = cachedTarget?.let { t -> runCatching { api.item(t.id) }.getOrNull() }
+                if (cachedEp != null) {
+                    val epFull = if (cachedEp.mediaSources.isEmpty()) {
+                        runCatching { api.item(cachedEp.id, EtknApi.DETAIL_FIELDS) }.getOrNull()
+                    } else null
+                    resolved = if (epFull != null) {
+                        cachedEp.copy(
+                            mediaSources = epFull.mediaSources,
+                            chapters = epFull.chapters.ifEmpty { cachedEp.chapters },
+                        )
+                    } else {
+                        cachedEp
+                    }
+                    resolvedSeries = base
+                }
+            }
             DetailData(
                 item = if (full != null) {
-                    base.copy(mediaSources = full.mediaSources, chapters = full.chapters.ifEmpty { base.chapters })
-                } else base,
+                    resolved.copy(
+                        mediaSources = full.mediaSources,
+                        chapters = full.chapters.ifEmpty { resolved.chapters },
+                    )
+                } else {
+                    resolved
+                },
                 seasons = seasons,
-                seriesItem = seriesItem,
+                seriesItem = resolvedSeries,
                 similar = similar,
                 collections = collections,
             )
@@ -516,7 +550,10 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                     val target = if (seriesId != null && (item.isSeries || item.isSeason)) {
                         async {
                             runCatching {
-                                api.playbackTarget(seriesId, if (item.isSeason) item.id else null)
+                                // 2026-12-06：目标单集落盘，二次进入可直接命中缓存
+                                withContext(graph.cacheUse(ResponseCache.Mode.Store)) {
+                                    api.playbackTarget(seriesId, if (item.isSeason) item.id else null)
+                                }
                             }.getOrNull()?.also { t ->
                                 /**
                                  * 立刻并行预取「即将要显示的那一集」的完整详情。
@@ -635,7 +672,21 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                      */
                     jumpOnce = true
                     DetailSeed.put(jumpTo)
-                    _state.value = Load.Ready(data.copy(item = jumpTo))
+                    /**
+                     * 2026-12-06（二次进入闪烁）**跳转单集时立刻继承剧集本体与季列表**。
+                     *
+                     * 原来这里只把 item 换成 jumpTo，seriesItem / seasons 留空，
+                     * 于是紧接着 show() 重新 load 时会先出一帧「只有单集、没有剧集信息」
+                     * 的状态 —— 用户看到的就是 M18 / TMDB / 类型 那几行先空再补。
+                     * 现在把这些一并带过去，同时并行启动 episodes.select，
+                     * 第一帧就是完整的单集页。
+                     */
+                    cacheSeriesItem = data.item
+                    cacheSeasons = data.seasons
+                    cachedSeriesId = data.item.id
+                    _state.value = Load.Ready(data.copy(item = jumpTo, seriesItem = data.item))
+                    val seasonForJump = jumpTo.seasonId ?: data.seasons.firstOrNull()?.id
+                    episodes.select(data.item.id, seasonForJump, jumpTo.id)
                     show(jumpTo.id)
                     return@launch
                 }

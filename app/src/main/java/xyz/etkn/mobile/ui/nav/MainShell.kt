@@ -104,34 +104,17 @@ fun MainShell(session: ActiveSession) {
     val pager = rememberPagerState { tabs.size }
     val pagerScope = rememberCoroutineScope()
     /**
-     * 2026-12-06（跨多页切换没动画）**先跳到目标的相邻页，再滚最后一格**。
+     * 2026-12-06：**恢复原版切换动画**。
      *
-     * 原来直接从「首页」animateScrollToPage 到「我的」——一次跨 2~3 个屏宽，
-     * 弹簧动画的绝大部分帧都花在中间路过的那几页上，视觉上像瞬间跳过去；
-     * 加上目标页要重建，尾巴的微晃也被吃掉。
-     *
-     * 现在：跨度 > 1 时先无动画 scrollToPage 到目标的前一个/后一个，再
-     * animateScrollToPage 最后一格 —— 用户看到的就是完整的一段弹性滑动。
+     * 中间试过两版（先硬跳再滚一格 / 欠阻尼弹簧全程滚），用户都不接受：
+     * 前者硬跳生硬，后者跨多页时动画被中间页吃掉。
+     * 现在回到最初那版 —— 直接用主题的 spatial spec 一次滚到目标页。
      */
-    /**
-     * 2026-12-06（跨页切换要看得见微晃）**去掉硬跳，全程欠阻尼弹簧**。
-     *
-     * 上一版为了「跨多页时动画不被中间页吃掉」先 scrollToPage 到相邻页再滚最后一格，
-     * 结果硬跳的那一下很生硬，用户要的是「四页切换都有柔和左右微晃」。
-     * 现在直接 animateScrollToPage，阻尼比 0.54（欠阻尼）→ 到位时轻微过冲再回来。
-     */
-    val tabSpring = androidx.compose.animation.core.spring<Float>(
-        dampingRatio = 0.54f,
-        stiffness = 280f,
-    )
+    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     nav.tabs = tabs
     nav.selectTab = { tab ->
         val index = tabs.indexOf(tab)
-        if (index >= 0 && index != pager.currentPage) {
-            pagerScope.launch {
-                pager.animateScrollToPage(index, animationSpec = tabSpring)
-            }
-        }
+        if (index >= 0) pagerScope.launch { pager.animateScrollToPage(index, animationSpec = spring) }
     }
     val onTabs = destination == null || destination.hasRoute<TabsRoute>()
     // On the pager the highlight follows the page being swiped to; over pages, a pushed tab route.

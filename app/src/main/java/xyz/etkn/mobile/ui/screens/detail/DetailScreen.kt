@@ -1761,7 +1761,9 @@ private fun MetaLines(
          * + 1dp 边框×2 + 上下 padding 各 1dp = 20dp），
          * 这样底部占位能用同一个常数，抵消才精确。
          */
+        // 2026-12-06：单集自身没有分级时回退取剧集本体（与评分/类型同一套兜底）
         val rating = item.officialRating?.takeIf { it.isNotBlank() }
+            ?: ratingFrom?.officialRating?.takeIf { it.isNotBlank() }
         if (rating != null) {
             Box(Modifier.height(20.dp)) { RatingBadge(rating) }
         }
