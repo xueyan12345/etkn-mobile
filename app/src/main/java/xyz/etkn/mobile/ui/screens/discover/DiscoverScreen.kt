@@ -108,6 +108,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.ui.text.input.ImeAction
+import xyz.etkn.mobile.ui.components.IosSegmentedCapsule
+import xyz.etkn.mobile.ui.components.IosCircleIconButton
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.interaction.MutableInteractionSource
 
 @Composable
 fun DiscoverScreen() {
@@ -225,7 +229,18 @@ fun DiscoverScreen() {
      * 整页透明，透出来的是下层页签的玻璃灰，看着"底色不纯"。
      * 用户对搜索页提过这个问题，这里是同一个根因。
      */
-    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+    /**
+     * 2026-12-05：页面底色随主题走。
+     * `IosSettingsBackground` 是写死的浅色 #F2F2F7，深色/纯黑主题下整页会发白，
+     * 顶栏与内容还会出现断层。这里单独算一份主题感知的底色，
+     * 不改正那个共享常量（别处 25 处引用会受影响）。
+     */
+    val pageBg = if (MaterialTheme.colorScheme.surface.red < 0.5f) {
+        MaterialTheme.colorScheme.background
+    } else {
+        IosSettingsBackground
+    }
+    Box(Modifier.fillMaxSize().background(pageBg)) {
         Box(Modifier.fillMaxSize().glassSource(haze)) {
             when {
                 paged.items.isEmpty() && paged.loading -> LoadingState()
@@ -380,9 +395,15 @@ private fun DiscoverTopBar(
      *
      * 现在给整栏铺 #F2F2F7（和页面同色），滚动内容被挡在下面。
      */
+    // 2026-12-05：与页面底色同一个值，深色主题下顶栏不再发白
+    val topBarBg = if (MaterialTheme.colorScheme.surface.red < 0.5f) {
+        MaterialTheme.colorScheme.background
+    } else {
+        IosSettingsBackground
+    }
     Column(
         modifier.fillMaxWidth()
-            .background(IosSettingsBackground)
+            .background(topBarBg)
             .windowInsetsPadding(WindowInsets.statusBars)
             // #298：与音乐页顶栏统一（原来这里是 6dp，音乐页是 8dp，高度差 4dp）
             .padding(horizontal = Etkn.space.screen, vertical = 8.dp),
@@ -396,31 +417,14 @@ private fun DiscoverTopBar(
          * `source == null` 时整块不渲染 —— 未配置 MP 的用户看不到任何变化。
          */
         if (source != null) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Color(0xFFE3E3E8))
-                    .padding(2.dp),
-            ) {
-                DiscoverSource.entries.forEach { option ->
-                    val sel = option == source
-                    Box(
-                        Modifier.weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
-                            .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
-                            .clickable { onSource(option) }
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            option.label,
-                            fontSize = 14.sp,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
-                        )
-                    }
-                }
-            }
+            // 2026-12-05：与第二行同一套 iOS 胶囊分段控件
+            IosSegmentedCapsule(
+                items = DiscoverSource.entries,
+                selected = source,
+                label = { it.label },
+                onSelect = onSource,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         /**
          * 2026-12-05（豆瓣榜单）**第二行**。
@@ -431,6 +435,7 @@ private fun DiscoverTopBar(
          * 其它模式（豆瓣 / TMDb / 未配置）保持原来的「电影 | 剧集」一行不动。
          */
         if (chart != null) {
+            val chartDark = MaterialTheme.colorScheme.surface.red < 0.5f
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LazyRow(
                     modifier = Modifier.weight(1f),
@@ -441,19 +446,40 @@ private fun DiscoverTopBar(
                     DoubanChart.entries.forEach { option ->
                         item(key = option.name) {
                             val sel = option == chart
+                            /**
+                             * 2026-12-05：榜单胶囊改成与分段控件同一形状（正圆 + 34dp）。
+                             * 选中态多一层 2dp 投影，才有「浮起来」的层级感。
+                             */
                             Box(
                                 Modifier
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (sel) Color.White else Color(0xFFE3E3E8))
-                                    .clickable { onChart(option) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .height(34.dp)
+                                    .shadow(if (sel) 2.dp else 0.dp, CircleShape, clip = false)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            sel && chartDark -> Color(0xFF48484A)
+                                            sel -> Color.White
+                                            chartDark -> Color(0xFF2C2C2E)
+                                            else -> Color(0xFFE5E5EA)
+                                        },
+                                    )
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { onChart(option) }
+                                    .padding(horizontal = 14.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     option.label,
                                     fontSize = 14.sp,
                                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
+                                    color = when {
+                                        sel && chartDark -> Color.White
+                                        sel -> Color(0xFF000000)
+                                        chartDark -> Color(0xFFAEAEB2)
+                                        else -> Color(0xFF3C3C43)
+                                    },
                                     maxLines = 1,
                                 )
                             }
@@ -461,72 +487,43 @@ private fun DiscoverTopBar(
                     }
                 }
                 // 搜索图标（榜单模式：没有筛选按钮）
-                Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onToggleSearch),
-                    contentAlignment = Alignment.Center,
-                ) {
+                IosCircleIconButton(onClick = onToggleSearch) {
                     Icon(
                         if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
                         if (searching) "关闭搜索" else "搜索",
                         tint = Color(0xFF007AFF),
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
         } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                Modifier.weight(1f)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Color(0xFFE3E3E8))
-                    .padding(2.dp),
-            ) {
-                DiscoverKind.entries.forEach { option ->
-                    val sel = option == kind
-                    Box(
-                        Modifier.weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
-                            .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
-                            // #353：垂直 8→6dp，控件实际高度 32dp（iOS UISegmentedControl 规格）
-                            .clickable { onKind(option) }
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            option.label,
-                            fontSize = 14.sp,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
-                        )
-                    }
-                }
-            }
+            IosSegmentedCapsule(
+                items = DiscoverKind.entries,
+                selected = kind,
+                label = { it.label },
+                onSelect = onKind,
+                modifier = Modifier.weight(1f),
+            )
             // 搜索图标（切换内联搜索框）
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onToggleSearch),
-                contentAlignment = Alignment.Center,
-            ) {
+            IosCircleIconButton(onClick = onToggleSearch) {
                 Icon(
                     if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
                     if (searching) "关闭搜索" else "搜索",
                     tint = Color(0xFF007AFF),
-                    // #353：23 → 20dp，iOS 工具栏图标比 Material 的 24dp 小一号
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             // 筛选（有筛选条件时右上角一个红点）；filters < 0 = 当前模式没有筛选（豆瓣榜单）
             if (filters >= 0) {
-                Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).clickable(onClick = onFilter),
-                    contentAlignment = Alignment.Center,
-                ) {
+                IosCircleIconButton(onClick = onFilter) {
                     BadgedBox(badge = {
                         if (filters > 0) Badge(containerColor = Color(0xFFFF3B30)) { Text(filters.toString()) }
                     }) {
                         Icon(
                             Icons.Rounded.Tune, "筛选",
                             tint = Color(0xFF007AFF),
-                            modifier = Modifier.size(23.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }

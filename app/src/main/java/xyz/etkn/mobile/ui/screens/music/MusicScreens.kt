@@ -113,6 +113,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Brush
+import xyz.etkn.mobile.ui.components.IosSegmentedCapsule
+import xyz.etkn.mobile.ui.components.IosCircleIconButton
 
 @Composable
 fun MusicHomeScreen() {
@@ -160,33 +162,19 @@ fun MusicHomeScreen() {
                     /**
                      * 2026-11-29（#260）：多音乐库选择也用 iOS 分段控件，不再是胶囊。
                      */
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen)
-                            .padding(bottom = 6.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFFE3E3E8))
-                            .padding(2.dp),
-                    ) {
-                        s.value.forEach { lib ->
-                            val sel = lib.id == selected
-                            Box(
-                                Modifier.weight(1f)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
-                                    .clickable { graph.music.selectLibrary(lib.id) }
-                                    .padding(vertical = 6.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    lib.name,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (sel) Color(0xFF000000) else Color(0xFF6B6B70),
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
+                    // 2026-12-05：与主分段条同一套 iOS 胶囊形状，只是更矮一号
+                    IosSegmentedCapsule(
+                        items = s.value,
+                        // first() 一定非空（上面已判空），这样泛型 T 推成 Library 而不是 Library?
+                        selected = s.value.firstOrNull { it.id == selected } ?: s.value.first(),
+                        label = { it.name },
+                        onSelect = { graph.music.selectLibrary(it.id) },
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = Etkn.space.screen)
+                            .padding(bottom = 6.dp),
+                        height = 32.dp,
+                        fontSize = 13.sp,
+                    )
                 }
                 /**
                  * 2026-11-29（#260）**音乐页顶部四个胶囊 + 搜索按钮 → 现代风格**。
@@ -211,69 +199,27 @@ fun MusicHomeScreen() {
                  * 不再有胶囊、不再有 Material 圆角药丸。
                  */
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen, vertical = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFFE3E3E8))
-                            .padding(2.dp),
-                    ) {
-                        MusicTab.entries.forEach { t ->
-                            val sel = t == tab
-                            Box(
-                                Modifier.weight(1f)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .then(if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp)) else Modifier)
-                                    .clickable { tab = t }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                /**
-                                 * 2026-11-29（#273）**字号放大、选中加粗**。
-                                 *
-                                 * 用户原话：
-                                 * ```
-                                 * 「这个画圈的部分，字体是不是有点小啊，还是没加粗，
-                                 *   反正不太匀称，搜索按钮也小吧」
-                                 * ```
-                                 *
-                                 * 原来 13sp / 选中 SemiBold，塞在 `vertical = 6.dp` 的盒子里，
-                                 * 整条控件又扁又小，和下面「最近听的」17sp 的歌名不成比例。
-                                 *
-                                 * 现在：
-                                 * ```
-                                 * 字号 13 → 15sp
-                                 * 选中 Bold（原来是 SemiBold，视觉上几乎看不出差别）
-                                 * 上下内边距 6 → 8dp，把控件撑起来
-                                 * 未选中文字从 #6B6B70 提到 #3C3C43（iOS 次级文字色）
-                                 * ```
-                                 */
-                                Text(
-                                    t.label,
-                                    fontSize = 15.sp,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
+                    // 2026-12-05：换成 iOS 圆角分段胶囊，选中块随点击平滑滑动
+                    IosSegmentedCapsule(
+                        items = MusicTab.entries,
+                        selected = tab,
+                        label = { it.label },
+                        onSelect = { tab = it },
+                        modifier = Modifier.weight(1f),
+                    )
                     Spacer(Modifier.width(8.dp))
                     /**
                      * #273：搜索按钮同步放大。
                      * 点击区 32 → 40dp、图标 19 → 23dp，跟分段控件高度对齐。
                      */
-                    Box(
-                        Modifier.size(40.dp).clip(RoundedCornerShape(9.dp))
-                            .clickable { selected?.let { nav.to(MusicSearchRoute(it)) } },
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    IosCircleIconButton(onClick = { selected?.let { nav.to(MusicSearchRoute(it)) } }) {
                         Icon(
                             Icons.Rounded.Search, "搜索音乐",
                             tint = Color(0xFF007AFF),
-                            modifier = Modifier.size(23.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -323,7 +269,7 @@ private fun Recommended(parentId: String) {
 
 private fun androidx.compose.foundation.lazy.LazyListScope.trackSection(key: String, title: String, tracks: List<Item>, onPlay: (Item) -> Unit) {
     if (tracks.isEmpty()) return
-    item(key = "$key-head") { SectionHeader(title, Modifier.padding(top = Etkn.space.section - 8.dp)) }
+    item(key = "$key-head") { SectionHeader(title, Modifier.padding(top = 8.dp)) }
     items(tracks, key = { "$key-${it.id}" }) { TrackRow(it, onClick = { onPlay(it) }) }
 }
 
