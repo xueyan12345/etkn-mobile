@@ -1371,7 +1371,8 @@ fun MusicQueueSheet(
                 "播放列表 · ${queue.size} 首",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF000000),
+                // 2026-12-05：深色弹窗上用白字（原来写死黑色，深色下看不见）
+                color = if (darkSheet) Color.White else Color(0xFF000000),
                 modifier = Modifier.weight(1f),
             )
             if (queue.isNotEmpty()) {
@@ -1386,6 +1387,11 @@ fun MusicQueueSheet(
                 )
             }
         }
+        // 2026-12-05：表头下方通栏细线，与歌曲行的分隔线同一视觉语言
+        Box(
+            Modifier.fillMaxWidth().height(0.5.dp)
+                .background(if (darkSheet) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)),
+        )
         if (queue.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                 Text("队列里还没有歌", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1427,28 +1433,28 @@ fun MusicQueueSheet(
                                 onClick = { onPick(item) },
                                 horizontalPadding = Etkn.space.screen,
                                 trailing = {
-                                    IconButton(
-                                        onClick = { onRemove(i) },
-                                        modifier = Modifier.size(40.dp),
+                                    // 2026-12-05：去水波纹，与整条列表的无涟漪风格一致
+                                    Box(
+                                        Modifier.size(36.dp)
+                                            .clip(androidx.compose.foundation.shape.CircleShape)
+                                            .clickable(
+                                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                                indication = null,
+                                            ) { onRemove(i) },
+                                        contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
                                             Icons.Rounded.DeleteOutline,
                                             "从播放列表移除",
                                             modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = Color(0xFF8A8A8E),
                                         )
                                     }
                                 },
                             )
                         }
-                        if (i == index) {
-                            Text(
-                                "播放中",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(end = 4.dp),
-                            )
-                        }
+                        // 2026-12-05：「播放中」文字已删 —— TrackRow 自身已有
+                        // 「歌名变蓝 + 蓝色 Equalizer」表达正在播放
                     }
                 }
             }

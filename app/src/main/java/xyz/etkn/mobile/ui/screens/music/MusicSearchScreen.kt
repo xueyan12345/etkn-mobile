@@ -78,6 +78,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.font.FontWeight
 
 /**
  * 用户口径（2026-11-27，#33）**音乐专用搜索页**。
@@ -104,11 +106,37 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
     /** 在外层取出：内层 `onClick` 是普通 lambda，不能直接调 LocalContext.current。 */
     val music = LocalContext.current.graph.music
 
+    /**
+     * 2026-12-05（最近搜索）**按音乐库隔离的搜索历史**。
+     *
+     * 存在 `etkn_music_search`，键里带 `route.parentId` —— 不同音乐库互不干扰。
+     * 最多留 8 条，重复搜同一个词时把它提到最前（而不是堆两条一样的）。
+     */
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("etkn_music_search", android.content.Context.MODE_PRIVATE) }
+    val prefsKey = "recent_${route.parentId}"
+    var recent by remember {
+        mutableStateOf(
+            prefs.getString(prefsKey, "")?.split("\u0001")?.filter { it.isNotBlank() } ?: emptyList(),
+        )
+    }
+    fun rememberQuery(q: String) {
+        val t = q.trim()
+        if (t.isEmpty()) return
+        val next = (listOf(t) + recent.filter { it != t }).take(8)
+        recent = next
+        prefs.edit().putString(prefsKey, next.joinToString("\u0001")).apply()
+    }
+
     // 输入停顿 320ms 再发请求，避免每敲一个字打一次服务端
     LaunchedEffect(Unit) {
         snapshotFlow { query }
             .debounce(320)
-            .collect { vm.search(it) }
+            .collect {
+                vm.search(it)
+                // 停手 320ms 且有内容 → 记进最近搜索
+                if (it.isNotBlank()) rememberQuery(it)
+            }
     }
 
     /**
@@ -134,7 +162,16 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
      * 页面底色 #F2F2F7
      * ```
      */
-    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+    /**
+     * 2026-12-05：底色随主题走。原来写死 IosSettingsBackground(#F2F2F7)，
+     * 深色主题下整页发白、输入框与文字对比度也崩。
+     */
+    val searchDark = MaterialTheme.colorScheme.surface.red < 0.5f
+    val pageBg = if (searchDark) MaterialTheme.colorScheme.background else IosSettingsBackground
+    val fieldBg = if (searchDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val fieldInk = if (searchDark) Color.White else Color(0xFF000000)
+
+    Box(Modifier.fillMaxSize().background(pageBg)) {
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.height(glassBarClearance()))
             Row(
@@ -143,7 +180,7 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                     .padding(top = 4.dp, bottom = 8.dp)
                     .height(40.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFE3E3E8))
+                    .background(fieldBg)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -163,7 +200,7 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(
                             fontSize = 15.sp,
-                            color = Color(0xFF000000),
+                            color = fieldInk,
                         ),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF007AFF)),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -184,6 +221,26 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                     }
                 }
             }
+            // 2026-12-05：iOS 搜索栏惯例 —— 输入框右侧一个纯文字「取消」，点了直接返回
+            if (query.isNotEmpty()) {
+                Text(
+                    "取消",
+                    fontSize = 16.sp,
+                    color = Color(0xFF007AFF),
+                    modifier = Modifier
+                        .padding(end = Etkn.space.screen)
+                        .clickable(
+                            interactionSource = androidx.compose.runtime.remember {
+                                androidx.compose.foundation.interaction.MutableInteractionSource()
+                            },
+                            indication = null,
+                        ) {
+                            keyboard?.hide()
+                            nav.back()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
 
             when (val s = state) {
                 Load.Loading -> LoadingState()
@@ -191,7 +248,76 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                 is Load.Ready -> {
                     val result = s.value
                     if (query.isBlank()) {
-                        MessageState("搜歌名、歌手或专辑", icon = Icons.Rounded.MusicNote)
+                        /**
+                         * 2026-12-05：空查询不再只放一个音符大留白，
+                         * 改成「最近搜索」历史芯片（iOS 搜索页的常见做法）。
+                         * 没有历史时仍退回原来的轻提示。
+                         */
+                        if (recent.isEmpty()) {
+                            MessageState("搜歌名、歌手或专辑", icon = Icons.Rounded.MusicNote)
+                        } else {
+                            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .padding(horizontal = Etkn.space.screen, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "最近搜索",
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (searchDark) Color.White else Color(0xFF000000),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        "清空",
+                                        fontSize = 16.sp,
+                                        color = Color(0xFF007AFF),
+                                        modifier = Modifier
+                                            .clickable(
+                                                interactionSource = androidx.compose.runtime.remember {
+                                                    androidx.compose.foundation.interaction.MutableInteractionSource()
+                                                },
+                                                indication = null,
+                                            ) {
+                                                recent = emptyList()
+                                                prefs.edit().remove(prefsKey).apply()
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                                FlowRow(
+                                    Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    recent.forEach { term ->
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(fieldBg)
+                                                .clickable(
+                                                    interactionSource = androidx.compose.runtime.remember {
+                                                        androidx.compose.foundation.interaction.MutableInteractionSource()
+                                                    },
+                                                    indication = null,
+                                                ) {
+                                                    query = term
+                                                    rememberQuery(term)
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        ) {
+                                            Text(
+                                                term,
+                                                fontSize = 14.sp,
+                                                color = fieldInk,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     } else if (result.isEmpty) {
                         MessageState("没有找到「$query」", icon = Icons.Rounded.MusicNote)
                     } else {
