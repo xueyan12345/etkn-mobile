@@ -100,8 +100,7 @@ import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.ui.graphics.Color
 import xyz.etkn.mobile.ui.components.IosSegmentedCapsule
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.text.input.edit
-import androidx.compose.foundation.text.input.replace
+import androidx.compose.ui.platform.LocalContext
 
 @Composable
 fun SearchScreen() {
@@ -276,9 +275,8 @@ fun SearchScreen() {
                                                 },
                                                 indication = null,
                                             ) {
-                                                // 用 edit{replace} 而不是依赖具体扩展函数名，
-                                                // 光标自然落到末尾（replace 的默认行为）
-                                                text.edit { replace(0, length, term) }
+                                                // TextFieldState 的官方 API：写入并让光标落到末尾
+                                                text.setTextAndPlaceCursorAtEnd(term)
                                                 rememberTerm(term)
                                             }
                                             .padding(horizontal = 14.dp, vertical = 8.dp),
