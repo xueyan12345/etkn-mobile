@@ -418,12 +418,20 @@ private fun DiscoverTopBar(
          */
         if (source != null) {
             // 2026-12-05：与第二行同一套 iOS 胶囊分段控件
+            /**
+             * 2026-12-06（第一行更高一档）**数据源切换 38dp / 15sp**。
+             *
+             * 它是「换数据源」的主切换，下面第二行只是分类/榜单的次级筛选，
+             * 两行同高会看不出主次。
+             */
             IosSegmentedCapsule(
                 items = DiscoverSource.entries,
                 selected = source,
                 label = { it.label },
                 onSelect = onSource,
                 modifier = Modifier.fillMaxWidth(),
+                height = 38.dp,
+                fontSize = 15.sp,
             )
         }
         /**

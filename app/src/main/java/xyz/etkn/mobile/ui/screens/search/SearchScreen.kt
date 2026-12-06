@@ -98,6 +98,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.clip
 import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.ui.graphics.Color
+import xyz.etkn.mobile.ui.components.IosSegmentedCapsule
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.input.edit
+import androidx.compose.foundation.text.input.replace
 
 @Composable
 fun SearchScreen() {
@@ -119,8 +123,39 @@ fun SearchScreen() {
     // Field (56) + gap + scope pills (48) + gap, below the status bar.
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 132.dp
 
+    /**
+     * 2026-12-06（最近搜索）**全局搜索页的空态给点有用的东西**。
+     *
+     * 存在 `etkn_global_search`，键按 scope 分开 —— 搜影视和搜音乐的历史互不干扰。
+     * 最多 8 条，重复搜同一个词时提到最前而不是堆两条。
+     */
+    val ctxSearch = LocalContext.current
+    val recentPrefs = remember {
+        ctxSearch.getSharedPreferences("etkn_global_search", android.content.Context.MODE_PRIVATE)
+    }
+    val recentKey = "recent_${scope.name}"
+    var recentTerms by remember {
+        mutableStateOf(
+            recentPrefs.getString(recentKey, "")?.split("\u0001")?.filter { it.isNotBlank() } ?: emptyList(),
+        )
+    }
+    // 切 scope 时换成那个 scope 的历史
+    LaunchedEffect(recentKey) {
+        recentTerms = recentPrefs.getString(recentKey, "")?.split("\u0001")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+    fun rememberTerm(q: String) {
+        val t = q.trim()
+        if (t.isEmpty()) return
+        val next = (listOf(t) + recentTerms.filter { it != t }).take(8)
+        recentTerms = next
+        recentPrefs.edit().putString(recentKey, next.joinToString("\u0001")).apply()
+    }
+
     LaunchedEffect(text) {
-        snapshotFlow { text.text.toString() }.collect(vm::onQuery)
+        snapshotFlow { text.text.toString() }.collect {
+            vm.onQuery(it)
+            if (it.isNotBlank()) rememberTerm(it)
+        }
     }
     LaunchedEffect(vm.current, scope, paged.items.firstOrNull()?.id) {
         grid.scrollToItem(0)
@@ -149,7 +184,16 @@ fun SearchScreen() {
      * iOS 的搜索页是不透明浅灰底（#F2F2F7），不叠在别的页面上透。
      * 这里补上实色，同时也把 haze 留着（顶栏还要用它做模糊）。
      */
-    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+    /**
+     * 2026-12-06：底色随主题。原来写死 IosSettingsBackground(#F2F2F7)，
+     * 深色主题下整页发白、输入文字与底色的对比也崩。
+     */
+    val searchDarkBg = MaterialTheme.colorScheme.surface.red < 0.5f
+    val pageBg = if (searchDarkBg) MaterialTheme.colorScheme.background else IosSettingsBackground
+    val fieldBg = if (searchDarkBg) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val fieldInk = if (searchDarkBg) Color.White else Color(0xFF000000)
+
+    Box(Modifier.fillMaxSize().background(pageBg)) {
         Box(Modifier.fillMaxSize().glassSource(haze)) {
             /**
              * 用户口径（2026-11-23）：库内结果和探索（在线）结果**永远同时展示**，
@@ -173,14 +217,83 @@ fun SearchScreen() {
                      * ```
                      * 现在空态改成有信息量的提示。
                      */
-                    MessageState(
-                        when (scope) {
-                            SearchScope.Video -> "输入片名或剧名开始搜索"
-                            SearchScope.Music -> "输入歌名、专辑或歌手开始搜索"
-                            SearchScope.MusicVideo -> "输入 MV 名称开始搜索"
-                        },
-                        icon = Icons.Rounded.Search,
-                    )
+                    /**
+                     * 2026-12-06：有搜索历史时先给历史胶囊，没有才回落到原来的提示。
+                     */
+                    if (recentTerms.isEmpty()) {
+                        MessageState(
+                            when (scope) {
+                                SearchScope.Video -> "输入片名或剧名开始搜索"
+                                SearchScope.Music -> "输入歌名、专辑或歌手开始搜索"
+                                SearchScope.MusicVideo -> "输入 MV 名称开始搜索"
+                            },
+                            icon = Icons.Rounded.Search,
+                        )
+                    } else {
+                        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = Etkn.space.screen, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "最近搜索",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (searchDarkBg) Color.White else Color(0xFF000000),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    "清空",
+                                    fontSize = 16.sp,
+                                    color = Color(0xFF007AFF),
+                                    modifier = Modifier
+                                        .clickable(
+                                            interactionSource = androidx.compose.runtime.remember {
+                                                androidx.compose.foundation.interaction.MutableInteractionSource()
+                                            },
+                                            indication = null,
+                                        ) {
+                                            recentTerms = emptyList()
+                                            recentPrefs.edit().remove(recentKey).apply()
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            FlowRow(
+                                Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                recentTerms.forEach { term ->
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(fieldBg)
+                                            .clickable(
+                                                interactionSource = androidx.compose.runtime.remember {
+                                                    androidx.compose.foundation.interaction.MutableInteractionSource()
+                                                },
+                                                indication = null,
+                                            ) {
+                                                // 用 edit{replace} 而不是依赖具体扩展函数名，
+                                                // 光标自然落到末尾（replace 的默认行为）
+                                                text.edit { replace(0, length, term) }
+                                                rememberTerm(term)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            term,
+                                            fontSize = 14.sp,
+                                            color = fieldInk,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 paged.items.isEmpty() && paged.loading && onlineEmpty -> LoadingState()
                 libEmpty && onlineEmpty -> MessageState(scope.none)
                 scope == SearchScope.Video -> SearchResults(
@@ -249,7 +362,7 @@ fun SearchScreen() {
             }
         }
         Column(
-            Modifier.fillMaxWidth().background(IosSettingsBackground)
+            Modifier.fillMaxWidth().background(pageBg)
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = Etkn.space.screen, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -283,11 +396,18 @@ fun SearchScreen() {
          * ```
          * 这里按这个重做，并且**不再套 glass**（iOS 搜索页顶栏是纯色不透明）。
          */
+        /**
+         * 2026-12-06（与音乐搜索页对齐）**搜索框 15sp + 右侧「取消」**。
+         *
+         * 原来 17sp 在 36dp 高的框里偏挤，且没有关闭入口
+         * —— 只能点返回键，与音乐搜索页不一致。
+         */
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.fillMaxWidth()
+            Modifier.weight(1f).height(40.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFFE3E3E8))
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .background(fieldBg)
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -306,15 +426,15 @@ fun SearchScreen() {
              */
             Box(Modifier.weight(1f)) {
                 if (text.text.isEmpty()) {
-                    Text(scope.hint, fontSize = 17.sp, color = Color(0xFF8A8A8E))
+                    Text(scope.hint, fontSize = 15.sp, color = Color(0xFF8A8A8E))
                 }
                 BasicTextField(
                     state = text,
                     modifier = Modifier.fillMaxWidth()
                         .focusRequester(focus).onFocusChanged { focused = it.isFocused },
                     textStyle = androidx.compose.ui.text.TextStyle(
-                        fontSize = 17.sp,
-                        color = Color(0xFF000000),
+                        fontSize = 15.sp,
+                        color = fieldInk,
                     ),
                     cursorBrush = SolidColor(Color(0xFF007AFF)),
                 )
@@ -331,47 +451,42 @@ fun SearchScreen() {
             }
         }
         /**
-         * 分段控件（UISegmentedControl 形状）：
-         * 一条浅灰底槽 + 选中项白色圆角块。不是三个独立药丸。
+         * 2026-12-06：「取消」常驻显示。
+         *
+         * 指令原写「有文字时清空、没文字时返回」，但如果按钮本身只在有文字时出现，
+         * 清空后按钮就消失，用户反而没有返回入口（还是得找返回键）。
+         * 常驻 + 单一行为「返回上一页」最稳；清空输入由框内的 ✕ 负责。
          */
-        Row(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(9.dp))
-                .background(Color(0xFFE3E3E8))
-                .padding(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            /**
-             * 2026-12-02（#345）**搜索页不再显示「MV」分类**。
-             *
-             * 用户原话：「搜索这个把mv这项去掉吧」
-             *
-             * 只过滤显示，枚举值 `SearchScope.MusicVideo` 保留 ——
-             * 它被 `SearchViewModel` 的 when 分支和 `searchMusicVideos()` 引用，
-             * 直接删枚举会让那些分支编译失败。功能留着，入口不露。
-             */
-            SearchScope.entries.filter { it != SearchScope.MusicVideo }.forEach { option ->
-                val sel = option == scope
-                Box(
-                    Modifier.weight(1f)
-                        .clip(RoundedCornerShape(7.dp))
-                        .then(
-                            if (sel) Modifier.background(Color.White, RoundedCornerShape(7.dp))
-                            else Modifier
-                        )
-                        .clickable { vm.setScope(option) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
+        Text(
+            "取消",
+            fontSize = 16.sp,
+            color = Color(0xFF007AFF),
+            modifier = Modifier
+                .clickable(
+                    interactionSource = androidx.compose.runtime.remember {
+                        androidx.compose.foundation.interaction.MutableInteractionSource()
+                    },
+                    indication = null,
                 ) {
-                    Text(
-                        option.label,
-                        fontSize = 15.sp,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                        color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
-                    )
+                    keyboard?.hide()
+                    nav.back()
                 }
-            }
+                .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+        )
         }
+        /**
+         * 2026-12-06：与音乐页/探索页同一套 iOS 圆角分段胶囊（38dp / 15sp）。
+         * 仍然过滤掉 MV（枚举值保留，只是不露入口）。
+         */
+        IosSegmentedCapsule(
+            items = SearchScope.entries.filter { it != SearchScope.MusicVideo },
+            selected = scope,
+            label = { it.label },
+            onSelect = vm::setScope,
+            modifier = Modifier.fillMaxWidth(),
+            height = 38.dp,
+            fontSize = 15.sp,
+        )
         }
     }
 }

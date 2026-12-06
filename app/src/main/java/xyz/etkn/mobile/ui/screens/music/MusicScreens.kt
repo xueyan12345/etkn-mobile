@@ -206,23 +206,34 @@ fun MusicHomeScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // 2026-12-05：换成 iOS 圆角分段胶囊，选中块随点击平滑滑动
+                    /**
+                     * 2026-12-06（顶栏比例）**主分段条 40dp / 15sp**。
+                     *
+                     * 和下面的「播放 / 随机播放」36dp 拉开一层：顶栏是导航级控件、
+                     * 操作按钮是次级控件，两者同高会让页面没有层次。
+                     */
                     IosSegmentedCapsule(
                         items = MusicTab.entries,
                         selected = tab,
                         label = { it.label },
                         onSelect = { tab = it },
                         modifier = Modifier.weight(1f),
+                        height = 40.dp,
+                        fontSize = 15.sp,
                     )
                     Spacer(Modifier.width(8.dp))
                     /**
                      * #273：搜索按钮同步放大。
                      * 点击区 32 → 40dp、图标 19 → 23dp，跟分段控件高度对齐。
                      */
-                    IosCircleIconButton(onClick = { selected?.let { nav.to(MusicSearchRoute(it)) } }) {
+                    IosCircleIconButton(
+                        onClick = { selected?.let { nav.to(MusicSearchRoute(it)) } },
+                        size = 40.dp,
+                    ) {
                         Icon(
                             Icons.Rounded.Search, "搜索音乐",
                             tint = Color(0xFF007AFF),
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -604,7 +615,7 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                         ) {
                             // 播放：实心蓝底白字
                             Row(
-                                Modifier.weight(1f).height(38.dp)
+                                Modifier.weight(1f).height(36.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(iosBlue)
                                     .clickable(
@@ -622,14 +633,14 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     "播放",
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White,
                                 )
                             }
                             // 随机播放：浅底 + 蓝字
                             Row(
-                                Modifier.weight(1f).height(38.dp)
+                                Modifier.weight(1f).height(36.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(ghostBg)
                                     .clickable(
@@ -647,7 +658,7 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     "随机播放",
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = iosBlue,
                                 )
@@ -655,7 +666,7 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                             // 排序：38dp 正圆
                             Box {
                                 Box(
-                                    Modifier.size(38.dp)
+                                    Modifier.size(36.dp)
                                         .clip(CircleShape)
                                         .background(circleBg)
                                         .clickable(
@@ -667,7 +678,7 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                                     Icon(
                                         Icons.Rounded.Sort, "排序",
                                         tint = iosBlue,
-                                        modifier = Modifier.size(19.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                                 /**
