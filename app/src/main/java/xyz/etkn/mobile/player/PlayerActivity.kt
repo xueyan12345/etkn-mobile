@@ -52,15 +52,21 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         /**
-         * 2026-12-06（HDR 亮度激发）**给窗口声明 COLOR_MODE_HDR**。
+         * 2026-12-06（HDR 亮度激发）**按「设置 → 播放 → 强制开启 HDR 显示输出」决定是否声明**。
          *
-         * ColorOS 这类设备只有在窗口明确以 HDR 色彩模式运行时，才会放开屏幕的 HDR 亮度余量。
-         * 不声明的话，HDR10 / 杜比视界片源也能播，但画面是压在 SDR 亮度里的，看着发闷、发暗。
+         * ColorOS 这类设备只有在窗口明确以 HDR 色彩模式运行时，才会放开屏幕的 HDR 亮度余量；
+         * 不声明的话，HDR10 / 杜比视界片源也能播，但画面压在 SDR 亮度里，看着发闷发暗。
          *
-         * 只在屏幕本身支持 HDR 时才设，SDR 屏硬设会触发异常的色彩映射。
+         * 开关默认关闭 = 与改动前行为完全一致，用户自己想开才开。
+         * 再叠一层屏幕能力判断：SDR 屏硬设 HDR 色模式会触发异常的色彩映射。
          * API 26 起才有 window.colorMode，低版本直接跳过。
          */
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val forceHdr = runCatching {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.flow.first(graph.settings.flow).forceHdrOutput
+            }
+        }.getOrDefault(false)
+        if (forceHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val hdrTypes = runCatching {
                 @Suppress("DEPRECATION")
                 val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
