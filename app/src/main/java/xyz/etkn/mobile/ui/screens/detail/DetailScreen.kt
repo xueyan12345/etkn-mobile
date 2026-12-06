@@ -1661,11 +1661,21 @@ private fun MetaLines(
         }
     }
 
-    /** 块 3：类型。 */
+    /**
+     * 块 3：类型。
+     *
+     * 2026-12-06：**单集自身没有类型时，回退取所属剧集的类型**。
+     *
+     * 电视剧点进详情页后 `item` 是 Episode，它自己的 `genres` 是空列表，
+     * 而剧集本体的类型在 `data.seriesItem` 里（就是评分块用的 `ratingFrom`）。
+     * 评分那行早就做了 `ratingFrom ?: item` 的兜底，类型这行漏了 ——
+     * 所以只有电视剧的类型是空白、电影正常。
+     */
+    val genres = item.genres.ifEmpty { ratingFrom?.genres.orEmpty() }
     val genreLine: @Composable () -> Unit = {
-        if (item.genres.isNotEmpty()) {
+        if (genres.isNotEmpty()) {
             Text(
-                item.genres.take(4).joinToString(" · "),
+                genres.take(4).joinToString(" · "),
                 style = MaterialTheme.typography.labelLarge,
                 color = muted,
                 maxLines = 1,
