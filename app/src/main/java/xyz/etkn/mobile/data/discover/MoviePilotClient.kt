@@ -155,12 +155,28 @@ class MoviePilotClient(private val http: OkHttpClient, context: Context) {
     }
 
     /**
-     * 豆瓣 id → TMDb id。四级兜底，任一命中即返回：
+     * 2026-12-06（豆瓣卡片点击卡 2 秒）**豆瓣 id → TMDb id 的内存缓存**。
+     *
+     * 同一部片退出来再点，原来要重新走一遍外网（mapping/match + recognize
+     * 两三趟 RTT）。这里记下已经解析过的一对，命中就是 0ms。
+     * 键带上 mediaType，避免「电影 1292052」与「剧集 1292052」互相污染。
+     */
+    private val tmdbCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** 命中缓存则立刻返回；未解析过返回 null（调用方据此决定是秒进还是先给临时 id）。 */
+    fun cachedTmdbId(item: DiscoverItem): String? {
+        val doubanId = item.raw.str("douban_id").ifEmpty { item.id }
+        if (doubanId.isEmpty()) return null
+        return tmdbCache["${item.kind.mediaType}:$doubanId"]
+    }
+
+    /**
+     * 豆瓣 id → TMDb id。三级兜底 + 内存缓存，任一命中即返回：
      * ```
-     * ① GET  /api/v1/media/mapping        （只查已有共享关系，最快）
-     * ② POST /api/v1/media/mapping/match  （按需查找并写回共享表）
-     * ③ GET  /api/v1/media/recognize      （标题 + 年份走识别）
-     * ④ ETKN 侧的 TMDb 搜索兜底            （MoviePilot 有数据但换不出 id 时）
+     * ⓪ 内存缓存                         （同一部片重复点击 0ms）
+     * ① POST /api/v1/media/mapping/match  （按需查找并写回共享表）
+     * ② GET  /api/v1/media/recognize      （标题 + 年份走识别）
+     * ③ ETKN 侧的 TMDb 搜索兜底            （MoviePilot 有数据但换不出 id 时）
      * ```
      * 全部失败返回 null，由调用方提示「未匹配到 TMDb 条目」。
      */
@@ -171,17 +187,17 @@ class MoviePilotClient(private val http: OkHttpClient, context: Context) {
             val type = item.kind.mediaType
             if (doubanId.isEmpty()) return@withContext null
 
-            // ① 已有共享关系
-            runCatching {
-                val root = request(
-                    config.url,
-                    "/api/v1/media/mapping?media_source=douban&media_id=${enc(doubanId)}&type=$type",
-                    config.token,
-                )
-                tmdbOf(root)
-            }.getOrNull()?.let { return@withContext it }
+            // ⓪ 已解析过的直接返回（0ms）
+            val cacheKey = "$type:$doubanId"
+            tmdbCache[cacheKey]?.let { return@withContext it }
 
-            // ② 按需查找（会写回共享表，下次 ① 直接命中）
+            /**
+             * ① 按需查找（会写回共享表）。
+             *
+             * 2026-12-06：**去掉了原来单独那一趟 GET /api/v1/media/mapping**。
+             * 服务端 mapping/match 本身就先查已有映射再实时匹配，一趟顶两趟，
+             * 少一次外网 RTT 直接砍掉约 1/3 的等待时间。
+             */
             runCatching {
                 val body = buildJsonObject {
                     put("media_source", "douban")
@@ -196,9 +212,12 @@ class MoviePilotClient(private val http: OkHttpClient, context: Context) {
                     json = body.toString(),
                 )
                 tmdbOf(root)
-            }.getOrNull()?.let { return@withContext it }
+            }.getOrNull()?.let {
+                tmdbCache[cacheKey] = it
+                return@withContext it
+            }
 
-            // ③ 标题 + 年份识别
+            // ② 标题 + 年份识别
             runCatching {
                 val root = request(
                     config.url,
@@ -209,14 +228,17 @@ class MoviePilotClient(private val http: OkHttpClient, context: Context) {
                 val data = root["data"] as? JsonObject ?: root.obj("data")
                 val media = data?.obj("media_info")
                 positive(media?.str("tmdb_id").orEmpty())
-            }.getOrNull()?.let { return@withContext it }
+            }.getOrNull()?.let {
+                tmdbCache[cacheKey] = it
+                return@withContext it
+            }
 
-            // ④ ETKN TMDb 搜索兜底
+            // ③ ETKN TMDb 搜索兜底
             runCatching {
                 val page = fallbackApi.discoverQuery(item.kind, DiscoverFilter(query = item.title).body(item.kind, 1))
                 val exact = page.items.firstOrNull { it.year == item.year && it.title == item.title }
                 (exact ?: page.items.firstOrNull())?.id?.takeIf { it.isNotEmpty() }
-            }.getOrNull()
+            }.getOrNull()?.also { tmdbCache[cacheKey] = it }
         }
 
     /** `{"success":true,"data":{"tmdb_id":278}}` 里的有效 id；无效返回 null。 */

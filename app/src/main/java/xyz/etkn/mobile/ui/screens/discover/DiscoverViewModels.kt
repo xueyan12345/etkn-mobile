@@ -234,6 +234,14 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
                 graph.discover.put(item.copyWith("id" to JsonPrimitive(tmdbId)))
             }
 
+    /**
+     * 2026-12-06：**只查缓存不请求**。
+     *
+     * 页面点击时用它判断能不能直接拿真实 TMDb id 跳转（0ms）；
+     * 没解析过就先用 `douban:` 临时 id 进详情，由详情页后台补解析。
+     */
+    fun cachedDoubanTmdbId(item: DiscoverItem): String? = mp.cachedTmdbId(item)
+
     private fun loadOptions() {
         val kind = _kind.value
         graph.discover.options[kind]?.let {
@@ -280,8 +288,28 @@ class DiscoverDetailViewModel(private val graph: AppGraph, id: String, kind: Dis
     init {
         val current = _item.value
         viewModelScope.launch {
-            if (current.kind == DiscoverKind.Series) {
-                val details = runCatching { api.discoverSeries(current.id) }.getOrNull()
+            /**
+             * 2026-12-06（豆瓣卡片秒进）**`douban:` 临时 id 在详情页内部解析**。
+             *
+             * 页面点卡片时为了 0ms 跳转，没有等外网换 id，直接传了 `douban:<豆瓣 id>`
+             * 进来。这里先在后台换成真正的 TMDb id，换到后再用真 id 拉剧集/演职员；
+             * 换不到就只是没有剧集信息，不会卡死，也不会把豆瓣 id 拿去查错片。
+             */
+            var effective = current
+            if (current.id.startsWith("douban:")) {
+                val realId = runCatching {
+                    graph.moviePilot.resolveTmdbId(graph.moviePilot.config.value, current, api)
+                }.getOrNull()
+                if (realId == null) {
+                    _extras.update { it.copy(seasonsLoading = false) }
+                    return@launch
+                }
+                effective = current.copyWith("id" to JsonPrimitive(realId))
+                // 真 id 存进 store，返回列表再点就是缓存命中、0ms 直达
+                update(effective)
+            }
+            if (effective.kind == DiscoverKind.Series) {
+                val details = runCatching { api.discoverSeries(effective.id) }.getOrNull()
                 if (details != null) {
                     update(_item.value.enrich(details))
                     _extras.update { it.copy(seasons = details.objects("seasons").map(::DiscoverSeason).filter { s -> s.number >= 0 }.sortedBy { s -> s.number }) }
@@ -290,7 +318,18 @@ class DiscoverDetailViewModel(private val graph: AppGraph, id: String, kind: Dis
             }
         }
         viewModelScope.launch {
-            runCatching { api.discoverCredits(current.kind, current.id) }.onSuccess { credits ->
+            /**
+             * 演职员同样要等 id 换成真的再拉 —— 如果一进来是 `douban:`，
+             * 共享库里已经写过真 id（上面那个协程），这里轮询等它落定；
+             * 最多等 15 秒，超时就按原 id 试一次（换不到就是空的，不影响页面）。
+             */
+            var waitMs = 0
+            while (_item.value.id.startsWith("douban:") && waitMs < 15_000) {
+                kotlinx.coroutines.delay(200)
+                waitMs += 200
+            }
+            val target = _item.value
+            runCatching { api.discoverCredits(target.kind, target.id) }.onSuccess { credits ->
                 update(_item.value.enrich(credits))
                 val cast = credits.objects("cast").map {
                     CastMember(it.str("id"), it.str("name"), it.str("character"), it.str("profile_path"))

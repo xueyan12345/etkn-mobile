@@ -50,7 +50,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -112,6 +111,7 @@ import xyz.etkn.mobile.ui.components.IosSegmentedCapsule
 import xyz.etkn.mobile.ui.components.IosCircleIconButton
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import kotlinx.serialization.json.JsonPrimitive
 
 @Composable
 fun DiscoverScreen() {
@@ -183,8 +183,6 @@ fun DiscoverScreen() {
     /** 豆瓣筛选面板是否打开（与 TMDb 的 [filtering] 分开，两套筛选项不同）。 */
     var doubanFiltering by remember { mutableStateOf(false) }
     /** 豆瓣卡片点进详情时的转换中状态：防重复点击 + 轻量提示。 */
-    var resolving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val text = rememberTextFieldState(filter.query)
 
@@ -248,26 +246,26 @@ fun DiscoverScreen() {
                 paged.items.isEmpty() && paged.endReached -> MessageState("暂无匹配结果，可调整筛选或搜索词", icon = Icons.Rounded.Search)
                 else -> DiscoverGrid(paged, grid, top = headerHeight, onLoadMore = vm::loadMore, onRetry = vm::retry) { item ->
                     /**
-                     * 2026-12-05（豆瓣数据源接入）**豆瓣卡片先换 TMDb id 再进详情**。
+                     * 2026-12-06（点击卡 2 秒无反应）**豆瓣卡片 0ms 秒进详情**。
                      *
-                     * 原有详情页/订阅/115 搜索全走 TMDb id，豆瓣 id 直接传进去
-                     * 会查到错片。这里在协程里换，期间置 `resolving` 防连点；
-                     * 换不到就 Toast 提示，不跳转。
+                     * 原来必须等 `resolveDoubanTmdbId` 走完外网（mapping/match +
+                     * recognize，两三趟 RTT）才跳转，界面上就是「点一下卡住 2 秒」。
+                     *
+                     * 现在分两种情况瞬间跳转，豆瓣 id → TMDb id 的解析挪进详情页内部
+                     * （DiscoverDetailViewModel 拿到 `douban:` 前缀的临时 id 后在后台换）：
+                     * · 已解析过（缓存命中）→ 直接用真实 TMDb id 进
+                     * · 没解析过 → 用 `douban:<id>` 临时 id 进，详情页先摆出封面/标题，
+                     *   后台换到真 id 再拉剧集/演职员，换不到也只是没有剧集信息，不会卡死
                      */
                     if (source == DiscoverSource.DoubanCharts || source == DiscoverSource.Douban) {
-                        if (!resolving) {
-                            resolving = true
-                            scope.launch {
-                                val tmdbId = vm.resolveDoubanTmdbId(item)
-                                resolving = false
-                                if (tmdbId != null) {
-                                    nav.to(DiscoverDetailRoute(tmdbId, item.kind.wire, item.title))
-                                } else {
-                                    android.widget.Toast
-                                        .makeText(context, "未匹配到 TMDb 条目", android.widget.Toast.LENGTH_SHORT)
-                                        .show()
-                                }
-                            }
+                        val cachedId = vm.cachedDoubanTmdbId(item)
+                        if (cachedId != null) {
+                            LocalContext.current.graph.discover.put(item.copyWith("id" to JsonPrimitive(cachedId)))
+                            nav.to(DiscoverDetailRoute(cachedId, item.kind.wire, item.title))
+                        } else {
+                            val tempId = "douban:${item.id}"
+                            LocalContext.current.graph.discover.put(item.copyWith("id" to JsonPrimitive(tempId)))
+                            nav.to(DiscoverDetailRoute(tempId, item.kind.wire, item.title))
                         }
                     } else {
                         nav.to(DiscoverDetailRoute(item.id, item.kind.wire, item.title))
