@@ -349,6 +349,15 @@ class MpvPlayer(
         }
         MPVLib.setPropertyString("start", if (startMs > 0) seconds(startMs) else "none")
         /**
+         * 2026-12-06（起播慢 1.75 秒）**续播时先按关键帧起播**。
+         *
+         * 默认 hr-seek 会精确到帧：为了落到目标时间点，从头一个关键帧开始解码
+         * 再丢弃几百帧（实测 4K HEVC 丢了 362 帧），硬解要 1.75 秒才出首帧。
+         * 起播阶段改成关键帧定位，落到最近的 IDR 就出画；
+         * 文件加载完成后立刻恢复 default，之后用户手动拖进度条仍是精确帧定位。
+         */
+        MPVLib.setPropertyString("hr-seek", if (startMs > 0) "no" else "default")
+        /**
          * 用户口径（2026-11-26）**HDR→SDR tone-map（修「平板播 HDR10 片源特别暗」）**。
          *
          * 背景（日志实证）：走马上任那一集是 HDR10 ——
@@ -658,6 +667,8 @@ class MpvPlayer(
         when (eventId) {
             MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
                 MPVLib.setPropertyString("start", "none")
+                // 2026-12-06：起播定位完成，恢复精确帧定位（用户拖进度条仍按原精度）
+                MPVLib.setPropertyString("hr-seek", "default")
                 for (sub in externals) {
                     MPVLib.command("sub-add", sub.uri.toString(), "auto", sub.label ?: "", sub.language ?: "")
                 }

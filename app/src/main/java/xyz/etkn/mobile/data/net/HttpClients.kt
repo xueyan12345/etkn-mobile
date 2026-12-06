@@ -79,6 +79,41 @@ class HttpClients(currentServer: () -> String?, currentToken: () -> String?, use
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        /**
+         * 2026-12-06（网速虚高）**只统计真实外网下行字节**。
+         *
+         * 为什么要拦截器而不是 TrafficStats：mpv 走 127.0.0.1 本地代理时，
+         * 同一份数据被「代理读上游 + 播放器读代理」计两次，网速显示几百 MB/s。
+         * 这里在真正把响应体读进 Buffer 的地方累加，并显式跳过回环地址，
+         * NetSpeed 直接读这个计数器就是真实下行速率。
+         */
+        .addNetworkInterceptor(Interceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val host = chain.request().url.host
+            if (host == "127.0.0.1" || host.equals("localhost", ignoreCase = true)) {
+                return@Interceptor response
+            }
+            val body = response.body ?: return@Interceptor response
+            val source = body.source()
+            val counting = okio.Okio.buffer(
+                object : okio.ForwardingSource(source) {
+                    override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                        val n = super.read(sink, byteCount)
+                        if (n > 0L) {
+                            xyz.etkn.mobile.ui.components.NetTraffic.addRx(n)
+                        }
+                        return n
+                    }
+                },
+            )
+            response.newBuilder()
+                .body(object : okhttp3.ResponseBody() {
+                    override fun contentType() = body.contentType()
+                    override fun contentLength() = body.contentLength()
+                    override fun source() = counting
+                })
+                .build()
+        })
         .build()
 
     /**

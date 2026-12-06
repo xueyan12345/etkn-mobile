@@ -43,6 +43,15 @@ object LocalProxy {
     /** itemId → 上游真实地址。 */
     private val sources = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /**
+     * 2026-12-06（mpv 误判文件只有几十 KB）**itemId → 文件总字节数**。
+     *
+     * mpv 探测文件头时发的是**闭区间** `Range: bytes=0-65535`，
+     * 这种情况下 `length` 只有 65536（切片长度），绝不能拿来当文件总长。
+     * 播放开始前由 VideoSession 把真实总大小登记进来，这里优先用它。
+     */
+    private val totals = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     private val pool = Executors.newFixedThreadPool(4)
 
     /** 启动（幂等）。必须先把缓存和上游数据源准备好。 */
@@ -82,9 +91,10 @@ object LocalProxy {
 
     @Volatile private var upstreamFactory: DataSource.Factory? = null
 
-    /** 登记某一集的上游地址（播放前调用）。 */
-    fun register(itemId: String, upstreamUrl: String) {
+    /** 登记某一集的上游地址（播放前调用）；totalBytes 为文件真实总大小，未知传 -1。 */
+    fun register(itemId: String, upstreamUrl: String, totalBytes: Long = -1L) {
         sources[itemId] = upstreamUrl
+        if (totalBytes > 0L) totals[itemId] = totalBytes else totals.remove(itemId)
     }
 
     /** 这一集的本地代理地址；未启动或未登记返回 null。 */
@@ -102,6 +112,14 @@ object LocalProxy {
     }
 
     // ---------------------------------------------------------------- 协议
+
+    /** 从上游返回头里解析 `Content-Range: bytes a-b/TOTAL` 的 TOTAL。 */
+    private fun parseContentRangeTotal(headers: Map<String, List<String>>): Long {
+        val cr = headers.entries
+            .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
+            ?.value?.firstOrNull() ?: return -1L
+        return cr.substringAfter('/', "").trim().toLongOrNull() ?: -1L
+    }
 
     private fun handle(socket: Socket) {
         socket.use { s ->
@@ -171,7 +189,24 @@ object LocalProxy {
              * 只要 `start > 0` 就是 -1，于是 206 响应不发 `Content-Range`。
              * 播放器据此认为「总长度未知」，进度条与 seek 都不准。
              */
-            val total = if (length > 0) start + length else -1L
+            /**
+             * 2026-12-06（mpv 误判总长）**三者取一，绝不用切片长度冒充文件总长**。
+             *
+             * 起因：mpv 发 `Range: bytes=0-65535` 时 `length` 只有 65536，
+             * 旧公式 `start + length` 返回 `Content-Range: bytes 0-65535/65536`
+             * → mpv 认为 5GB 的 MKV 只有 64KB（日志 `mkv metadata beyond end of file`），
+             * 卡顿 10 秒后重新发请求。
+             *
+             * 优先级：上游响应头 > 播放前登记的总大小 > 仅在无闭区间时才用 start+length。
+             */
+            val headerTotal = parseContentRangeTotal(ds.responseHeaders)
+            val knownTotal = totals[itemId] ?: -1L
+            val total = when {
+                headerTotal > 0L -> headerTotal
+                knownTotal > 0L -> knownTotal
+                rangeEnd == null && length > 0L -> start + length
+                else -> -1L
+            }
             val header = buildString {
                 append("HTTP/1.1 ")
                 append(if (rangeHeader != null) "206 Partial Content" else "200 OK")

@@ -332,6 +332,14 @@ class VideoSession(
      * 每集限 2 次，防止服务端一直返回坏链时无限重试。
      */
     private var urlRefreshAttempts = 0
+    /**
+     * 2026-12-06（切 Exo 直接失败）**SimpleCache 位置越界只重试一次**。
+     *
+     * 症状：Exo 报 `ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE` 直接失败，
+     * 因为该集的 SimpleCache 里留了长度异常的元数据。
+     * 处理：清掉这一集的缓存元数据后从原进度重试一次；再失败就交给原有换核逻辑。
+     */
+    private var rangeRetryAttempted = false
     /** 当前集资源总字节数（-1 = 未知）。 */
     private var currentLength: Long = -1L
     /**
@@ -784,6 +792,33 @@ class VideoSession(
                     return
                 }
             }
+            /**
+             * 2026-12-06（切 Exo 时直接失败）**缓存元数据长度异常的兜底**。
+             *
+             * SimpleCache 里某一集留了脏的长度元数据时，Exo 一 open 就报
+             * `ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE`，整集直接播放失败。
+             * 这时不要急着换内核（换核也读同一份缓存），先清掉这集的缓存元数据
+             * 再按当前进度重试一次；只重试一次，还失败就交给下面的换核逻辑。
+             */
+            if (engine == Engine.Exo &&
+                error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE &&
+                current != null && !rangeRetryAttempted
+            ) {
+                rangeRetryAttempted = true
+                val sid = item?.id ?: ""
+                xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
+                Log.w(
+                    TAG,
+                    "Exo 触发 IO_READ_POSITION_OUT_OF_RANGE，清除该集缓存元数据后重试 " +
+                        "pos=${position / 1000}s",
+                )
+                val retrySource = current
+                main.post {
+                    if (!released && source === retrySource) playSource(retrySource, position)
+                }
+                return
+            }
+
             // One core gave up: the other plays the same source from the same place.
             val failed = engine
             /**
@@ -1217,6 +1252,8 @@ class VideoSession(
         stopReporting()
         /** 2026-12-03（#369）换集/换源就重置直链刷新计数（每集独立配额）。 */
         urlRefreshAttempts = 0
+        // 2026-12-06：换集/换源同样重置「越界重试」配额，避免上一集用掉后新集没机会重试
+        rangeRetryAttempted = false
         loadStartedAt = SystemClock.elapsedRealtime()
         _ui.update { it.copy(loading = true, error = null, next = null, segments = emptyList()) }
         val handoff = PlaybackPrefetch.take(itemId)
@@ -1623,14 +1660,22 @@ class VideoSession(
             val port = xyz.etkn.mobile.player.cache.LocalProxy.start(
                 xyz.etkn.mobile.player.cache.VideoCache.readOnlyDataSource(
                     context = context,
-                    upstream = xyz.etkn.mobile.player.cache.httpFactory(
-                        graph.http.media, graph.identity.userAgent,
+                    /**
+                     * 2026-12-06：**外面再包一层 ResolvedRedirects**（与 PlayerFactory 对齐）。
+                     * 不包的话 mpv 每次 Range 请求都要重新走一遍源站 302，
+                     * 起播和 seek 都白白多等几百毫秒。
+                     */
+                    upstream = ResolvedRedirects(
+                        xyz.etkn.mobile.player.cache.httpFactory(
+                            graph.http.media, graph.identity.userAgent,
+                        ),
                     ),
                     maxBytes = cacheMaxBytes,
                 ),
             )
             if (port > 0) {
-                xyz.etkn.mobile.player.cache.LocalProxy.register(current.id, url)
+                // 2026-12-06：把真实总字节数登记进去，供 LocalProxy 生成正确的 Content-Range
+                xyz.etkn.mobile.player.cache.LocalProxy.register(current.id, url, chosen.size ?: -1L)
                 val proxied = xyz.etkn.mobile.player.cache.LocalProxy.urlFor(current.id)
                 android.util.Log.i(TAG, "engine=mpv proxy uri=${proxied ?: url}")
                 if (proxied != null) android.net.Uri.parse(proxied) else android.net.Uri.parse(url)

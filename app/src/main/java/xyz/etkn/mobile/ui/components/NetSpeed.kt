@@ -78,17 +78,34 @@ import java.util.Locale
  * 单点采样 + 三级兜底把唯一生效路径挡死了（详见文件末尾注释）。
  * 这里不做兜底分支，UID 值为空（-1）时才退回整机口径。
  */
+/**
+ * 2026-12-06（网速显示 400 MB/s）**只统计真实外网字节**。
+ *
+ * 原来用 `TrafficStats.getUidRxBytes`，它把本机回环也算进去 ——
+ * mpv 走 `127.0.0.1` 本地代理时，代理侧读一遍上游、播放器再读一遍代理，
+ * 同一条视频流量被计两次，网速直接飙到几百 MB/s（明显不可能）。
+ *
+ * 现在由 HttpClients 的拦截器在**真实读取响应体**时累加，
+ * 且跳过回环地址，数字才是真实下行速率。
+ */
+object NetTraffic {
+    private val totalRx = java.util.concurrent.atomic.AtomicLong(0L)
+    fun addRx(bytes: Long) {
+        if (bytes > 0L) totalRx.addAndGet(bytes)
+    }
+    fun totalRxBytes(): Long = totalRx.get()
+}
+
 @Composable
 fun rememberNetSpeed(): String {
     var speed by remember { mutableStateOf("0 B/s") }
     LaunchedEffect(Unit) {
-        val uid = android.os.Process.myUid()
         val samples = ArrayDeque<Long>()   // 每次采样期间的字节增量
         var lastRx = 0L
         var lastAt = 0L
         while (true) {
-            var rx = android.net.TrafficStats.getUidRxBytes(uid)
-            if (rx <= 0L) rx = android.net.TrafficStats.getTotalRxBytes()
+            // 2026-12-06：读真实外网累加器（不含 127.0.0.1 回环流量）
+            val rx = NetTraffic.totalRxBytes()
             val now = System.currentTimeMillis()
             if (lastRx > 0L && lastAt > 0L && rx > lastRx) {
                 val elapsed = (now - lastAt).coerceAtLeast(1L)
