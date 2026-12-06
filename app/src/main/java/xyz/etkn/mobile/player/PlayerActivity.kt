@@ -26,6 +26,7 @@ import androidx.media3.common.VideoSize
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -63,7 +64,7 @@ class PlayerActivity : ComponentActivity() {
          */
         val forceHdr = runCatching {
             kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.flow.first(graph.settings.flow).forceHdrOutput
+                graph.settings.flow.first().forceHdrOutput
             }
         }.getOrDefault(false)
         if (forceHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
