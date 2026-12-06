@@ -15,6 +15,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -458,6 +460,14 @@ class VideoSession(
                     _ui.update { it.copy(loading = false, error = null) }
                     if (!started) {
                         started = true
+                        /**
+                         * 2026-12-06（续播起播慢 2 秒）**首帧就绪后立刻恢复精确 seek**。
+                         *
+                         * 起播阶段为了不丢帧用了 PREVIOUS_SYNC（见下面 setMediaItem 前那处），
+                         * 那只对「第一次定位」有效。首帧一到就换回 EXACT，
+                         * 保证用户手动拖进度条、快进快退仍是精确到帧。
+                         */
+                        (player as? ExoPlayer)?.setSeekParameters(SeekParameters.EXACT)
                         Log.i(TAG, "ready on ${engine?.label} after ${SystemClock.elapsedRealtime() - loadStartedAt} ms")
                         report("")
                     }
@@ -1774,6 +1784,19 @@ class VideoSession(
             "host=${Uri.parse(url).host} streams=" + chosen.streams.filterNot { it.isExternal }.joinToString(" ") {
                 "${it.type}:${it.codec}${if (it.transportStreamId > 0) "@" + it.transportStreamId else ""}:${it.language}"
             })
+        /**
+         * 2026-12-06（续播起播慢 2 秒）**有续播进度时先按关键帧定位**。
+         *
+         * 实测（4K HEVC 长 GOP，《尚公主》item-23685）：106s 续播要 2071–2253ms，
+         * 同片源从 0s 起播只要 373–651ms。原因是 EXACT 会从上一个关键帧开始
+         * 连解带丢 212–216 帧才吐第一帧（日志 renderFps=0、discardFps=216）。
+         *
+         * PREVIOUS_SYNC 直接落到前一个关键帧：不往前跳过剧情（不用 CLOSEST_SYNC
+         * 那种可能往后跳的选择），起播后由播放器正常播到目标位置。
+         */
+        (player as? ExoPlayer)?.setSeekParameters(
+            if (startMs > 0L) SeekParameters.PREVIOUS_SYNC else SeekParameters.EXACT,
+        )
         player.setMediaItem(media, startMs.coerceAtLeast(0))
         player.prepare()
         player.playWhenReady = true
@@ -2448,6 +2471,10 @@ class VideoSession(
             )
             .build()
         android.util.Log.i(TAG, "playLocal uri=$uri on ${engine?.label}")
+        // 2026-12-06：本地文件起播同样按「有续播进度 → 关键帧定位」处理
+        (p as? ExoPlayer)?.setSeekParameters(
+            if (startMs > 0L) SeekParameters.PREVIOUS_SYNC else SeekParameters.EXACT,
+        )
         p.setMediaItem(media, startMs.coerceAtLeast(0))
         p.prepare()
         p.playWhenReady = true
