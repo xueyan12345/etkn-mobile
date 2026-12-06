@@ -856,7 +856,13 @@ class VideoSession(
                 )
                 showNotice("已切换到 ${other.label} 内核")
                 // After this callback returns: the failing core is released by the switch.
-                main.post { if (!released && source === current) playSource(current, position) }
+                main.post {
+                    if (!released && source === current) {
+                        // 2026-12-06：自动切核也算一次新的起播，重置计时起点
+                        loadStartedAt = SystemClock.elapsedRealtime()
+                        playSource(current, position)
+                    }
+                }
                 return
             }
             _ui.update { it.copy(loading = false, error = describe(error)) }
