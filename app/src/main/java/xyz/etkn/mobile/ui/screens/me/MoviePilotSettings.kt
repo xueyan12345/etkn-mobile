@@ -41,6 +41,11 @@ import kotlinx.coroutines.launch
 import xyz.etkn.mobile.graph
 import xyz.etkn.mobile.ui.common.userMessage
 import xyz.etkn.mobile.ui.theme.Etkn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
 
 /**
  * 2026-12-05（豆瓣数据源接入）**MoviePilot 配置页**。
@@ -73,7 +78,8 @@ internal fun MoviePilotSettings() {
     Column(
         Modifier.fillMaxWidth(),
     ) {
-        Spacer(Modifier.height(8.dp))
+        // 2026-12-06：去掉顶部 Spacer —— 其它二级设置页都以 IosGroupTitle(first=true)
+        // 自带的那点上边距开场，这里多 8dp 会让标题比别的页低一截。
         IosGroupTitle("连接", first = true)
         IosGroup {
             IosInputRow("MP 地址", url, "https://... 或 http://192.168.x.x:3000", KeyboardType.Uri) { url = it }
@@ -90,7 +96,7 @@ internal fun MoviePilotSettings() {
             /** 测试并保存：连通才写盘。 */
             ActionRow(
                 label = if (busy) "测试中…" else "测试并保存",
-                color = if (busy) Color(0xFFB0B0B5) else Color(0xFF007AFF),
+                color = if (busy) iosSecondaryColor().copy(alpha = 0.5f) else Color(0xFF007AFF),
                 fontWeight = FontWeight.SemiBold,
             ) {
                 if (busy) return@ActionRow
@@ -108,7 +114,7 @@ internal fun MoviePilotSettings() {
                 }
             }
             IosDivider()
-            ActionRow(label = "清空配置", color = if (saved.enabled) Color(0xFFFF3B30) else Color(0xFFB0B0B5)) {
+            ActionRow(label = "清空配置", color = if (saved.enabled) Color(0xFFFF3B30) else iosSecondaryColor().copy(alpha = 0.5f)) {
                 if (!saved.enabled) return@ActionRow
                 client.clear()
                 url = ""
@@ -141,8 +147,14 @@ internal fun MoviePilotSettings() {
 /**
  * 一行输入框（iOS 设置里的「左标题 + 右输入」）。
  *
- * 用 `BasicTextField` + 实色底，而不是 Material `OutlinedTextField`
- * —— 描边输入框在这套 iOS 风格页里是明显的安卓味。
+ * 2026-12-06 **改成原生 iOS 无框表单行**。
+ *
+ * 上一版右侧套了一个 `#E3E3E8` 的灰底小方框 —— iOS 设置页里的输入是
+ * 「标题在左、值在右，整行就在卡片底上，不额外画框」。嵌套灰框会让
+ * 一行里出现两个层次（卡片底 + 输入框底），也就跟着露出安卓味。
+ *
+ * 现在：整行就是白底上的文字，占位符只在空值时显示，有值时右侧给一个
+ * 轻量清除叉号（iOS 的习惯做法，比清空整行手打更快）。
  */
 @Composable
 private fun IosInputRow(
@@ -152,30 +164,49 @@ private fun IosInputRow(
     keyboard: KeyboardType,
     onChange: (String) -> Unit,
 ) {
+    val ink = iosTextColor()
+    val muted = iosSecondaryColor()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 16.sp, color = Color(0xFF000000), modifier = Modifier.padding(end = 12.dp))
-        Box(
-            Modifier.weight(1f).height(36.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Color(0xFFE3E3E8))
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
+        // 左侧标签固定最小宽度，让上下两行的输入起点对齐
+        Text(
+            label,
+            fontSize = 16.sp,
+            color = ink,
+            maxLines = 1,
+            modifier = Modifier.widthIn(min = 88.dp).padding(end = 12.dp),
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
-                Text(placeholder, fontSize = 14.sp, color = Color(0xFF8A8A8E), maxLines = 1)
+                Text(placeholder, fontSize = 15.sp, color = muted, maxLines = 1)
             }
             BasicTextField(
                 value = value,
                 onValueChange = onChange,
                 singleLine = true,
-                textStyle = TextStyle(fontSize = 14.sp, color = Color(0xFF000000)),
+                textStyle = TextStyle(fontSize = 16.sp, color = ink),
                 cursorBrush = SolidColor(Color(0xFF007AFF)),
                 keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.None),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(end = if (value.isEmpty()) 0.dp else 24.dp),
             )
+        }
+        if (value.isNotEmpty()) {
+            Box(
+                Modifier.size(20.dp)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { onChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Close, "清空",
+                    tint = muted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }
@@ -189,9 +220,15 @@ private fun ActionRow(
     onClick: () -> Unit,
 ) {
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 46.dp).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = 46.dp)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontSize = 17.sp, fontWeight = fontWeight, color = color)
+        // 2026-12-06：17 → 16sp，与页内其它文字同一档；去掉了 Material 圆形水波纹
+        Text(label, fontSize = 16.sp, fontWeight = fontWeight, color = color)
     }
 }

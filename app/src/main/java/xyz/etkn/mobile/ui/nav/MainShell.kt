@@ -103,11 +103,32 @@ fun MainShell(session: ActiveSession) {
     val tabs = visibleTabs(settings.tabs, canDiscover, side)
     val pager = rememberPagerState { tabs.size }
     val pagerScope = rememberCoroutineScope()
-    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    /**
+     * 2026-12-06（跨多页切换没动画）**先跳到目标的相邻页，再滚最后一格**。
+     *
+     * 原来直接从「首页」animateScrollToPage 到「我的」——一次跨 2~3 个屏宽，
+     * 弹簧动画的绝大部分帧都花在中间路过的那几页上，视觉上像瞬间跳过去；
+     * 加上目标页要重建，尾巴的微晃也被吃掉。
+     *
+     * 现在：跨度 > 1 时先无动画 scrollToPage 到目标的前一个/后一个，再
+     * animateScrollToPage 最后一格 —— 用户看到的就是完整的一段弹性滑动。
+     */
+    val tabSpring = androidx.compose.animation.core.spring<Float>(
+        dampingRatio = 0.72f,
+        stiffness = 360f,
+    )
     nav.tabs = tabs
     nav.selectTab = { tab ->
         val index = tabs.indexOf(tab)
-        if (index >= 0) pagerScope.launch { pager.animateScrollToPage(index, animationSpec = spring) }
+        if (index >= 0 && index != pager.currentPage) {
+            pagerScope.launch {
+                val diff = index - pager.currentPage
+                if (kotlin.math.abs(diff) > 1) {
+                    pager.scrollToPage(if (diff > 0) index - 1 else index + 1)
+                }
+                pager.animateScrollToPage(index, animationSpec = tabSpring)
+            }
+        }
     }
     val onTabs = destination == null || destination.hasRoute<TabsRoute>()
     // On the pager the highlight follows the page being swiped to; over pages, a pushed tab route.
