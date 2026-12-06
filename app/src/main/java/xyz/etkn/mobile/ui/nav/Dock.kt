@@ -88,7 +88,15 @@ internal fun Dock(
 ) {
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val pillShape = Corner.inPanel(6.dp)
+    /**
+     * 2026-12-05（液态玻璃 Dock）**胶囊内选中块与外壳都改用真圆角**。
+     *
+     * 外壳从 `Corner.panel`(28dp) 换成 `CircleShape`：62dp 高的条，圆角取半径 31dp，
+     * 视觉上就是完整的「胶囊/药丸」，这是液态玻璃的前提——矩形边角再磨砂也不像玻璃。
+     * 内层选中块同样用 CircleShape，边缘要能贴到外壳的圆弧上而不漏直角。
+     */
+    val pillShape = androidx.compose.foundation.shape.CircleShape
+    val dockShape = androidx.compose.foundation.shape.CircleShape
     val last = (tabs.size - 1).coerceAtLeast(0).toFloat()
     val position = { (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, last) }
     var held by remember { mutableStateOf(false) }
@@ -153,7 +161,7 @@ internal fun Dock(
     } else {
         Modifier.fillMaxWidth()
             .padding(horizontal = Etkn.space.screen)
-            .height(68.dp)
+            .height(62.dp)
     }
     /**
      * 2026-12-05（Dock 改亮白通透磨砂）**亮暗两套参数在这里定**。
@@ -167,18 +175,27 @@ internal fun Dock(
      *  · 外边框亮色走上白下淡黑，深色反过来，模拟玻璃边缘受光。
      */
     val isDarkDock = MaterialTheme.colorScheme.surface.red < 0.5f
-    val dockTint = if (isDarkDock) Color(0xB81C1C1E) else Color(0xC8FFFFFF)
+    /**
+     * 2026-12-05（液态玻璃）**底色从 78% 白拉到 27% 白**。
+     *
+     * 上一版是 0xC8FFFFFF（78% 不透明）+ 24dp 模糊 —— 底下海报被遮掉大半，
+     * 只剩一片灰白，看不出「玻璃后面有东西」。真正的液态玻璃要满足三点：
+     *  ① 底色足够透明，背后色彩能透上来（这里 0x45 = 27%）
+     *  ② 模糊半径要小到还能分辨色块轮廓（14dp，不是 24/40dp 糊成一团）
+     *  ③ 边缘有一道高光，模拟折射
+     */
+    val dockTint = if (isDarkDock) Color(0x521C1C1E) else Color(0x45FFFFFF)
     val dockBorder = if (isDarkDock) {
         Brush.verticalGradient(
-            0f to Color(0x3DFFFFFF),
-            0.5f to Color(0x14FFFFFF),
-            1f to Color(0x28000000),
+            0f to Color(0x66FFFFFF),
+            0.45f to Color(0x14FFFFFF),
+            1f to Color(0x33FFFFFF),
         )
     } else {
         Brush.verticalGradient(
-            0f to Color(0xCCFFFFFF),
-            0.5f to Color(0x44FFFFFF),
-            1f to Color(0x18000000),
+            0f to Color(0xF2FFFFFF),
+            0.45f to Color(0x33FFFFFF),
+            1f to Color(0x55FFFFFF),
         )
     }
 
@@ -252,14 +269,14 @@ internal fun Dock(
              * 阴影 elevation 14dp 不动（那是"浮起来"的层次）。
              */
             .glass(
-                Corner.panel,
+                dockShape,
                 elevation = 14.dp,
                 tint = dockTint,
-                blur = 24.dp,
+                blur = 14.dp,
                 border = false,
             )
-            // 外边框：亮色是上白下淡黑（玻璃受光），深色反过来压一层白
-            .border(width = 1.dp, brush = dockBorder, shape = Corner.panel)
+            // 外边框 1.2dp：亮色上缘接近纯白（受光），下缘留一点亮，模拟玻璃厚度
+            .border(width = 1.2.dp, brush = dockBorder, shape = dockShape)
             .padding(6.dp),
     ) {
         val slot: Dp = if (vertical) SIDE_SLOT else maxWidth / tabs.size.coerceAtLeast(1)
@@ -314,7 +331,13 @@ internal fun Dock(
                      * #282：参考图选中项背后是一颗**浅灰胶囊底块**（不是 6% 黑，
                      * 而是更明显一点的浅灰 #E5E5EA 半透明），让选中位一眼可辨。
                      */
-                    .background(if (isDarkDock) Color(0x24FFFFFF) else Color(0x12000000), pillShape),
+                    // 2026-12-05：选中块也做成「玻璃微滴」——半透明白 + 一圈亮边
+                    .background(if (isDarkDock) Color(0x2EFFFFFF) else Color(0x55FFFFFF), pillShape)
+                    .border(
+                        width = 0.8.dp,
+                        color = if (isDarkDock) Color(0x3DFFFFFF) else Color(0x99FFFFFF),
+                        shape = pillShape,
+                    ),
             )
         }
 

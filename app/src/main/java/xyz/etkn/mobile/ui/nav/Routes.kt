@@ -1,23 +1,17 @@
 package xyz.etkn.mobile.ui.nav
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import kotlinx.serialization.Serializable
-import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.ui.unit.dp
 
 /** Start destination: the top-level tabs in one swipeable pager. */
 @Serializable data object TabsRoute
@@ -96,13 +90,83 @@ import androidx.compose.material.icons.rounded.LibraryMusic
  * 统一用同一个图标的 Rounded 变体（若不存在则回落到 Outlined），
  * 靠 tint 变蓝区分 —— 和 iOS tab bar 的行为一致。
  */
+/**
+ * 2026-12-05（方案 1：苹果媒体精致剪影风）**Dock 四个图标改为自绘矢量**。
+ *
+ * 原来用 Material 的 Outlined/Rounded 两套，视觉重量不统一（音乐那个是多层带边框，
+ * 另外三个是单层轮廓/单层实心）。这里统一成 24×24 单层实心剪影，
+ * 内部细节靠 `EvenOdd` 填充规则镂空出来，不依赖任何额外图标库。
+ */
+private fun buildSolidIcon(name: String, pathData: String, evenOdd: Boolean = false): ImageVector =
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(pathData).toNodes(),
+            pathFillType = if (evenOdd) {
+                androidx.compose.ui.graphics.PathFillType.EvenOdd
+            } else {
+                androidx.compose.ui.graphics.PathFillType.NonZero
+            },
+            fill = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
+        )
+    }.build()
+
+/** 首页：场记板外形 + 打板斜条 + 内部镂空播放三角。 */
+private val DockHomeIcon: ImageVector by lazy {
+    buildSolidIcon(
+        "DockHome",
+        "M5,4 H19 C20.66,4 22,5.34 22,7 V17 C22,18.66 20.66,20 19,20 H5 C3.34,20 2,18.66 2,17 V7 C2,5.34 3.34,4 5,4 Z " +
+            "M6.5,4 L8.5,8 H10.5 L8.5,4 Z M11.5,4 L13.5,8 H15.5 L13.5,4 Z M16.5,4 L18.5,8 H20.5 L18.5,4 Z " +
+            "M3.5,8.2 H20.5 V9.5 H3.5 Z " +
+            "M10.2,11.6 L15.6,14.5 L10.2,17.4 Z",
+        evenOdd = true,
+    )
+}
+
+/** 音乐：双音符实心剪影（符头 + 符干 + 符杠）。 */
+private val DockMusicIcon: ImageVector by lazy {
+    buildSolidIcon(
+        "DockMusic",
+        "M19,3 L9,5.2 C8.45,5.32 8,5.81 8,6.38 V15.55 C7.38,15.2 6.66,15 5.9,15 C3.75,15 2,16.57 2,18.5 " +
+            "C2,20.43 3.75,22 5.9,22 C8.05,22 9.8,20.43 9.8,18.5 V9.8 L18.2,7.95 V13.55 " +
+            "C17.58,13.2 16.86,13 16.1,13 C13.95,13 12.2,14.57 12.2,16.5 C12.2,18.43 13.95,20 16.1,20 " +
+            "C18.25,20 20,18.43 20,16.5 V4.2 C20,3.42 19.65,2.85 19,3 Z",
+    )
+}
+
+/** 探索：圆盘指南针 + 镂空指针（EvenOdd 让指针区域透出底色）。 */
+private val DockDiscoverIcon: ImageVector by lazy {
+    buildSolidIcon(
+        "DockDiscover",
+        "M12,2 C17.52,2 22,6.48 22,12 C22,17.52 17.52,22 12,22 C6.48,22 2,17.52 2,12 C2,6.48 6.48,2 12,2 Z " +
+            "M16.24,7.76 L10.2,10.2 L7.76,16.24 L13.8,13.8 Z M12,11.1 A0.9,0.9 0 1,0 12,12.9 A0.9,0.9 0 1,0 12,11.1 Z",
+        evenOdd = true,
+    )
+}
+
+/** 我的：圆润人像剪影（头 + 肩，重心比 Material Person 略低更稳）。 */
+private val DockMeIcon: ImageVector by lazy {
+    buildSolidIcon(
+        "DockMe",
+        "M12,11.2 C14.32,11.2 16.2,9.32 16.2,7 C16.2,4.68 14.32,2.8 12,2.8 C9.68,2.8 7.8,4.68 7.8,7 " +
+            "C7.8,9.32 9.68,11.2 12,11.2 Z " +
+            "M12,13.4 C7.7,13.4 4.2,15.65 4.2,18.9 C4.2,19.85 4.95,20.5 6.0,20.5 H18.0 C19.05,20.5 19.8,19.85 19.8,18.9 " +
+            "C19.8,15.65 16.3,13.4 12,13.4 Z",
+    )
+}
+
 enum class TopLevel(val route: Any, val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     /**
      * 首页：保留 Home（唯一在项目里验证过存在的房子图标）。
      * 曾想换 Cottage（屋顶更圆），但无法确认 Outlined/Rounded 两个变体都存在，
      * 冒然写会 Unresolved reference。先用已确认的。
      */
-    Home(HomeRoute, "首页", Icons.Outlined.Home, Icons.Rounded.Home),
+    Home(HomeRoute, "首页", DockHomeIcon, DockHomeIcon),
     Libraries(LibrariesRoute, "媒体库", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
     /**
      * 音乐：换回 `LibraryMusic` 造型（用户截图指定的那个：方框 + 音符 + 后层叠）。
@@ -121,16 +185,16 @@ enum class TopLevel(val route: Any, val label: String, val icon: ImageVector, va
      * Dock 统一用 `selectedIcon` 槽位（实心版），两个槽位都填 Rounded，
      * 让它的视觉重量与另外三个实心图标对齐，不再一深一浅。
      */
-    Music(MusicRoute, "音乐", Icons.Rounded.LibraryMusic, Icons.Rounded.LibraryMusic),
+    Music(MusicRoute, "音乐", DockMusicIcon, DockMusicIcon),
     /**
      * 探索：保留 Explore（项目里验证过）。
      * TravelExplore 是更简洁的地球+镜，但同样无法确认两个变体都在，
      * 先用已确认的，避免 CI 报 Unresolved reference。
      */
-    Discover(DiscoverRoute, "探索", Icons.Outlined.Explore, Icons.Rounded.Explore),
+    Discover(DiscoverRoute, "探索", DockDiscoverIcon, DockDiscoverIcon),
     Search(SearchRoute, "搜索", Icons.Outlined.Search, Icons.Rounded.Search),
     /** Person：只有头肩，没有外圈 —— 对应 SF 的 person。 */
-    Me(MeRoute, "我的", Icons.Outlined.Person, Icons.Rounded.Person),
+    Me(MeRoute, "我的", DockMeIcon, DockMeIcon),
 }
 
 /**
