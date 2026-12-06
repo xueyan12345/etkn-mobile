@@ -430,7 +430,14 @@ internal fun Dock(
                             indication = null,
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    // 2026-12-05（Dock 图标+文字没垂直居中）**负间距改用 spacedBy 承担**。
+                    //
+                    // 原来 -3dp 是在 Text 上用 Modifier.offset(y = -3dp) 实现的 ——
+                    // offset 只挪绘制位置，布局占位还留在原处，于是整个 Column 的内容
+                    // 在垂直方向上「实际占位比看到的更高」，再加一行底部空白，
+                    // 居中就永远偏上几 dp。改用 spacedBy(-3dp, CenterVertically)：
+                    // 负间距是真实布局参数，图标+文字这一组才是真正居中。
+                    verticalArrangement = Arrangement.spacedBy((-3).dp, Alignment.CenterVertically),
                 ) {
                     /**
                      * 2026-11-29（#242）**图标与文字按 iOS 标签栏规格**。
@@ -503,7 +510,12 @@ internal fun Dock(
                         tab.label, color = tint, maxLines = 1,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.offset(y = (-3).dp),
+                        // includeFontPadding = false：中文字体自带上下留白，
+                        // 开着的话文字视觉重心会比实际行高偏下，和负间距叠加后
+                        // 整个组合看起来仍然不是正中。关掉后容器高度贴合字形。
+                        style = androidx.compose.ui.text.TextStyle(
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        ),
                     )
                 }
             }
