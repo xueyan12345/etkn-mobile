@@ -157,21 +157,18 @@ object CodecPolicy {
         }
 
         /**
-         * ② HDR10 / HLG：**只有启用 TextureView 画布旋转的机型才切 mpv**。
+         * ② HDR10 / HLG（非杜比视界）：交给 mpv（vo=gpu）做 tone-map 提亮。
          *
-         * 2026-12-06：原来无条件切 mpv，但那条规则的前提是「Exo 走 TextureView
-         * 会丢 HDR 元数据导致发暗」。正常 SurfaceView 硬件直通的设备根本不存在这个问题，
-         * 反而因为走 mpv 起播慢（实测 Exo 1 秒出画、亮度也正常）。
-         * 所以只在真的要拿画布旋转兜底时才让 mpv 做 tone-map。
+         * 2026-12-06 实测（OPPO OPD2515 / Android 16，同片源 4K HEVC HDR10）：
+         *  · Exo 硬解直通受系统 SurfaceFlinger currentBufferRatio 波动限制，中间调偏暗；
+         *  · mpv + vo=gpu + mediacodec 直通时内置 GLSL tone-mapping 实时提亮中间调，
+         *    且 loadfile 到首帧上屏只要 0.65 秒，跟 Exo 一样快。
+         * 所以对**所有设备**生效，不再按画布旋转机型限制。
          */
         val isHdr = range.contains("HDR") ||
             transfer == "smpte2084" || transfer == "arib-std-b67"
-        if (isHdr && CanvasRotationSupport.enabled) {
-            return Choice(
-                Engine.Mpv,
-                Decoder.Either,
-                "HDR（$range/$transfer）+ 画布旋转 → mpv tone-map 防发暗",
-            )
+        if (isHdr) {
+            return Choice(Engine.Mpv, Decoder.Either, "HDR（$range/$transfer）→ mpv tone-map 提亮")
         }
 
         // ③ 查编码表

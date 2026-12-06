@@ -34,7 +34,14 @@ object EngineMemory {
      * 只改 CodecPolicy 没用 —— 已经看过的剧集会被 remembered 强行拉回 mpv。
      * 换一个 key 空间等于一次性清空这些历史记录，用户重新播放时按新策略判定。
      */
-    private const val PREFS = "engine_memory_v2"
+    /**
+     * 2026-12-06：**再升一次到 v3**。
+     *
+     * v2 时期（1.86.34/1.86.36）HDR10 只在画布旋转机型才走 mpv，
+     * 其余设备都被判成 Exo 记了下来。现在规则改回「HDR10 一律 mpv」，
+     * 那些旧记录会把用户拉回 Exo，所以再换一次 key 空间让它们失效。
+     */
+    private const val PREFS = "engine_memory_v3"
 
     /** 记住这部片子用哪个内核。 */
     fun remember(context: Context, itemId: String, engine: Engine) {
