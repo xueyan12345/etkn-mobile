@@ -118,6 +118,8 @@ import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Person
 
 @Composable
 fun MusicHomeScreen() {
@@ -559,7 +561,12 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
              * 平白多出 20dp+ 的空洞。这里按「当前列表里有没有分组卡片」分流。
              */
             verticalArrangement = Arrangement.spacedBy(
-                if (paged.items.none { it.isMusicGroup }) 0.dp else 12.dp,
+                // 纯歌曲列表、歌手主列表（单列整行）都用 0；专辑网格保持 12dp
+                if (paged.items.none { it.isMusicGroup } || (route.tab == "artists" && route.key.isEmpty())) {
+                    0.dp
+                } else {
+                    12.dp
+                },
             ),
             modifier = Modifier.fillMaxSize().then(modifier),
         ) {
@@ -756,7 +763,32 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
             }
             if (route.tab == "artists" && route.key.isNotEmpty() && !route.tracksOnly) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "artist-tracks") {
-                    TextButton(onClick = { nav.to(route.copy(tracksOnly = true, title = "${route.title} · 全部歌曲")) }) { Text("播放歌手全部歌曲") }
+                    // 2026-12-06：与歌曲列表的「播放」按钮同一套 iOS 圆角实心样式
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF007AFF))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { nav.to(route.copy(tracksOnly = true, title = "${route.title} · 全部歌曲")) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.PlayArrow, null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "播放歌手全部歌曲",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
                 }
             }
             items(folders, key = { "f-" + (it.key ?: it.id) }) { folder -> SquareCard(folder, onClick = { nav.open(folder) }, width = null) }
@@ -824,8 +856,23 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                         )
                     }
                 } else {
-                    item(key = "g-" + (entry.key ?: entry.id), contentType = "group") {
-                        SquareCard(entry, onClick = { nav.open(entry) }, width = null)
+                    /**
+                     * 2026-12-06：歌手主列表（`tab == "artists"` 且没有进入某位歌手）
+                     * 用整行 ArtistRow；专辑网格仍用 SquareCard。
+                     */
+                    val isArtistList = route.tab == "artists" && route.key.isEmpty()
+                    if (isArtistList) {
+                        item(
+                            span = { GridItemSpan(maxLineSpan) },
+                            key = "a-" + (entry.key ?: entry.id),
+                            contentType = "artist",
+                        ) {
+                            ArtistRow(entry, onClick = { nav.open(entry) })
+                        }
+                    } else {
+                        item(key = "g-" + (entry.key ?: entry.id), contentType = "group") {
+                            SquareCard(entry, onClick = { nav.open(entry) }, width = null)
+                        }
                     }
                 }
             }
@@ -862,6 +909,76 @@ private fun ArtistBio(text: String) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.animateContentSize().clickable { expanded = !expanded }.padding(vertical = 4.dp),
     )
+}
+
+/**
+ * 2026-12-06（方案 A：Apple Music 圆形头像单列列表）**歌手主列表用整行，不用网格卡**。
+ *
+ * 原来歌手是 90dp 的方形卡片、一行四个，头像是方的、下面挤两行小字。
+ * Apple Music 的歌手页是「圆形头像 + 名字 + N 首 + 右箭头」的单列列表 ——
+ * 名字能写全、曲目数能放下，而且扫读时一眼一个人。
+ *
+ * 分隔线起点跳过「头像 56 + 间距 14 = 70dp」，与文字左边缘对齐
+ * （与 TrackRow 的分隔线同一套做法）。
+ */
+@Composable
+private fun ArtistRow(artist: Item, onClick: () -> Unit) {
+    val isDark = MaterialTheme.colorScheme.surface.red < 0.5f
+    Column(
+        Modifier.fillMaxWidth().clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClick,
+        ),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Artwork(
+                images().music(artist, 56.dp.px()),
+                Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .border(
+                        0.5.dp,
+                        if (isDark) Color(0x22FFFFFF) else Color(0x14000000),
+                        CircleShape,
+                    ),
+                artist.name,
+                placeholder = Icons.Rounded.Person,
+            )
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text(
+                    artist.name,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isDark) Color.White else Color(0xFF000000),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                artist.count?.let { c ->
+                    Text(
+                        "$c 首",
+                        fontSize = 13.sp,
+                        color = Color(0xFF8A8A8E),
+                        maxLines = 1,
+                    )
+                }
+            }
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight, null,
+                tint = Color(0xFFC7C7CC),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(start = 70.dp)
+                .height(0.5.dp)
+                .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)),
+        )
+    }
 }
 
 @Composable
@@ -934,7 +1051,9 @@ fun TrackRow(
     val rowDark = MaterialTheme.colorScheme.surface.red < 0.5f
     val dividerColor = if (rowDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
     val iconTint = Color(0xFF8A8A8E)
-    val inset = horizontalPadding.coerceAtLeast(8.dp)
+    // 2026-12-06：不再额外内缩 8dp —— 歌曲页/歌单/歌手全部歌曲传 0dp，
+    // 之前 coerce 到 8dp 会让这几处的左右边缘比顶部分段条内缩一截，看起来不齐。
+    val inset = horizontalPadding
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
