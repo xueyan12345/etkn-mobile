@@ -101,6 +101,7 @@ import androidx.compose.ui.graphics.Color
 import xyz.etkn.mobile.ui.components.IosSegmentedCapsule
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 
 @Composable
 fun SearchScreen() {
@@ -275,7 +276,7 @@ fun SearchScreen() {
                                                 },
                                                 indication = null,
                                             ) {
-                                                // TextFieldState 的官方 API：写入并让光标落到末尾
+                                                // 顶层扩展函数，需 import（见文件头部）
                                                 text.setTextAndPlaceCursorAtEnd(term)
                                                 rememberTerm(term)
                                             }
