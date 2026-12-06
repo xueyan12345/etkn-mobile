@@ -51,6 +51,29 @@ class PlayerActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        /**
+         * 2026-12-06（HDR 亮度激发）**给窗口声明 COLOR_MODE_HDR**。
+         *
+         * ColorOS 这类设备只有在窗口明确以 HDR 色彩模式运行时，才会放开屏幕的 HDR 亮度余量。
+         * 不声明的话，HDR10 / 杜比视界片源也能播，但画面是压在 SDR 亮度里的，看着发闷、发暗。
+         *
+         * 只在屏幕本身支持 HDR 时才设，SDR 屏硬设会触发异常的色彩映射。
+         * API 26 起才有 window.colorMode，低版本直接跳过。
+         */
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val hdrTypes = runCatching {
+                @Suppress("DEPRECATION")
+                val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    display
+                } else {
+                    windowManager.defaultDisplay
+                }
+                d?.hdrCapabilities?.supportedHdrTypes
+            }.getOrNull()
+            if (hdrTypes != null && hdrTypes.isNotEmpty()) {
+                window.colorMode = android.content.pm.ActivityInfo.COLOR_MODE_HDR
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
