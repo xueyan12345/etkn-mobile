@@ -156,11 +156,22 @@ object CodecPolicy {
             return Choice(Engine.Exo, Decoder.Either, "杜比视界（Exo 颜色正确，mpv P5 偏绿）")
         }
 
-        // ② HDR10 / HLG：交给 mpv 做 tone-map
+        /**
+         * ② HDR10 / HLG：**只有启用 TextureView 画布旋转的机型才切 mpv**。
+         *
+         * 2026-12-06：原来无条件切 mpv，但那条规则的前提是「Exo 走 TextureView
+         * 会丢 HDR 元数据导致发暗」。正常 SurfaceView 硬件直通的设备根本不存在这个问题，
+         * 反而因为走 mpv 起播慢（实测 Exo 1 秒出画、亮度也正常）。
+         * 所以只在真的要拿画布旋转兜底时才让 mpv 做 tone-map。
+         */
         val isHdr = range.contains("HDR") ||
             transfer == "smpte2084" || transfer == "arib-std-b67"
-        if (isHdr) {
-            return Choice(Engine.Mpv, Decoder.Either, "HDR（$range/$transfer）→ mpv tone-map 防发暗")
+        if (isHdr && CanvasRotationSupport.enabled) {
+            return Choice(
+                Engine.Mpv,
+                Decoder.Either,
+                "HDR（$range/$transfer）+ 画布旋转 → mpv tone-map 防发暗",
+            )
         }
 
         // ③ 查编码表

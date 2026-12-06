@@ -27,7 +27,14 @@ import androidx.core.content.edit
  */
 object EngineMemory {
 
-    private const val PREFS = "engine_memory"
+    /**
+     * 2026-12-06：**存储名升到 v2，让旧版错误记忆自然失效**。
+     *
+     * 旧版把所有 HDR10 片源都记为 Mpv（那时规则是无条件切 mpv）。
+     * 只改 CodecPolicy 没用 —— 已经看过的剧集会被 remembered 强行拉回 mpv。
+     * 换一个 key 空间等于一次性清空这些历史记录，用户重新播放时按新策略判定。
+     */
+    private const val PREFS = "engine_memory_v2"
 
     /** 记住这部片子用哪个内核。 */
     fun remember(context: Context, itemId: String, engine: Engine) {

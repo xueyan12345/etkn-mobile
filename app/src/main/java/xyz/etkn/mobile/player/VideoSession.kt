@@ -814,7 +814,11 @@ class VideoSession(
                 )
                 val retrySource = current
                 main.post {
-                    if (!released && source === retrySource) playSource(retrySource, position)
+                    if (!released && source === retrySource) {
+                        // 2026-12-06：重试前重置计时起点
+                        loadStartedAt = SystemClock.elapsedRealtime()
+                        playSource(retrySource, position)
+                    }
                 }
                 return
             }
@@ -930,6 +934,17 @@ class VideoSession(
         userPickedEngineThisPlayback = true
         autoPickDone = true
         forcedEngine = target.let { if (it == PlayerEngine.Exo) Engine.Exo else Engine.Mpv }
+        /**
+         * 2026-12-06：**全局设置是「自动」时，把用户这次的手动选择记进该集记忆**。
+         *
+         * 不记的话下次打开同一集又按 CodecPolicy 判回原内核，
+         * 用户会觉得「我明明切过，怎么又变回去了」。
+         * 只在 Auto 下写记忆 —— 全局锁定某个内核时，settings 本身就是权威，不需要额外记忆。
+         */
+        if (settings.engine == PlayerEngine.Auto) {
+            val forced = forcedEngine
+            item?.id?.let { id -> if (forced != null) EngineMemory.remember(context, id, forced) }
+        }
         val cur = source
         val pos = player?.currentPosition ?: 0L
         android.util.Log.i(
@@ -953,6 +968,8 @@ class VideoSession(
          * 这里本来就在主线程（点击回调），不需要再 post 一次。
          */
         if (cur != null && !released) {
+            // 2026-12-06：重置起播计时起点，让 `ready after Xms` 只统计这次内核的耗时
+            loadStartedAt = SystemClock.elapsedRealtime()
             runCatching { playSource(cur, pos) }
                 .onFailure { android.util.Log.e(TAG, "切换内核重建失败", it) }
         } else {
