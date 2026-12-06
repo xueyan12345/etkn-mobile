@@ -9,7 +9,6 @@ import kotlinx.coroutines.launch
 import xyz.etkn.mobile.AppGraph
 import xyz.etkn.mobile.data.model.Item
 import xyz.etkn.mobile.data.model.ItemsPage
-import xyz.etkn.mobile.data.model.MusicHome
 import xyz.etkn.mobile.data.model.Playlist
 import xyz.etkn.mobile.ui.common.Load
 import xyz.etkn.mobile.ui.common.userMessage
@@ -106,53 +105,110 @@ class MusicLibrariesViewModel(private val graph: AppGraph) : ViewModel() {
  *        没缓存 → 保持 Loading，走正常网络请求
  * ```
  */
+/**
+ * 2026-12-06（每日随机）**当天固定、跨天换新的种子**。
+ *
+ * 存在 `etkn_music_daily`：`date_<key> == 今天` 时直接复用 `seed_<key>`，
+ * 所以同一天反复进出页面看到的是同一批顺序；跨天第一次进来才换新种子。
+ * 只在用户真的点进音乐页时才调用（页面懒加载），不点就不产生任何后台开销。
+ */
+fun dailyMusicSeed(context: android.content.Context, key: String): Int {
+    val prefs = context.getSharedPreferences("etkn_music_daily", android.content.Context.MODE_PRIVATE)
+    val today = java.time.LocalDate.now().toString()
+    val savedDate = prefs.getString("date_$key", null)
+    val savedSeed = prefs.getInt("seed_$key", Int.MIN_VALUE)
+    if (savedDate == today && savedSeed != Int.MIN_VALUE) return savedSeed
+    val fresh = kotlin.random.Random.nextInt()
+    prefs.edit().putString("date_$key", today).putInt("seed_$key", fresh).apply()
+    return fresh
+}
+
+/** 同一天内手动再点一次「随机」时用：强制换种子并落盘。 */
+fun bumpDailyMusicSeed(context: android.content.Context, key: String): Int {
+    val prefs = context.getSharedPreferences("etkn_music_daily", android.content.Context.MODE_PRIVATE)
+    val fresh = kotlin.random.Random.nextInt()
+    prefs.edit()
+        .putString("date_$key", java.time.LocalDate.now().toString())
+        .putInt("seed_$key", fresh)
+        .apply()
+    return fresh
+}
+
 class MusicRecommendedViewModel(private val graph: AppGraph, private val parentId: String) : ViewModel() {
-    private val _state = MutableStateFlow<Load<MusicHome>>(Load.Loading)
-    val state: StateFlow<Load<MusicHome>> = _state.asStateFlow()
+    /**
+     * 2026-12-06（每日推荐）**推荐页 = 每天首次打开随机抽 50 首**。
+     *
+     * 原来是服务端给的「最近听的 / 最近常听」两段，同一批歌天天不变。
+     * 现在改成从全库歌曲里按「今天」的种子抽 50 首：同一天不变，跨天换一批。
+     * 数据来自 `MusicListCache`（歌曲页会写全库缓存）；没有缓存时才现拉全量。
+     */
+    private val _state = MutableStateFlow<Load<List<Item>>>(Load.Loading)
+    val state: StateFlow<Load<List<Item>>> = _state.asStateFlow()
+
+    /** 当前这 50 首，播放/随机都基于它。 */
+    private var daily: List<Item> = emptyList()
 
     init {
-        /**
-         * ① 先读缓存（IO 线程），有就立刻显示。
-         *    用 runCatching 兜住：缓存格式变了/读坏了不能影响正常加载。
-         */
-        viewModelScope.launch {
-            val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { xyz.etkn.mobile.music.MusicHomeCache.read(graph.app, parentId) }.getOrNull()
-            }
-            if (cached != null && _state.value is Load.Loading) {
-                _state.value = Load.Ready(cached)
-                android.util.Log.i(
-                    "ETKN-Music",
-                    "推荐页缓存命中：latest=${cached.latest.size} recent=${cached.recent.size} frequent=${cached.frequent.size}",
-                )
-            }
-        }
-        /** ② 后台拉最新（不管有没有缓存都拉，保证数据新鲜）。 */
         load()
     }
 
     fun load() {
         viewModelScope.launch {
-            runCatching { graph.api.musicHome(parentId, 12) }
-                .onSuccess { home ->
-                    _state.value = Load.Ready(home)
-                    /** 回写缓存，下次进来秒开。 */
+            val seed = dailyMusicSeed(graph.app, "rec_$parentId")
+            // ① 歌曲页写过全库缓存 → 直接按今天的种子抽 50 首
+            val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { xyz.etkn.mobile.music.MusicListCache.read(graph.app, parentId, "songs") }
+                    .getOrDefault(emptyList())
+            }
+            var pool = cached
+            // ② 没有缓存（第一次装/还没进过歌曲页）→ 现拉全量
+            if (pool.isEmpty()) {
+                pool = runCatching { loadAllSongs() }.getOrDefault(emptyList())
+                if (pool.isNotEmpty()) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { xyz.etkn.mobile.music.MusicHomeCache.write(graph.app, parentId, home) }
+                        runCatching { xyz.etkn.mobile.music.MusicListCache.write(graph.app, parentId, "songs", pool) }
                     }
                 }
-                .onFailure { e ->
-                    /**
-                     * 拉失败时：**如果已经有缓存内容，就别把界面打回错误页**。
-                     * 用户在地铁/弱网时看到一堆错误比看到旧数据难受得多。
-                     */
-                    if (_state.value !is Load.Ready) {
-                        _state.value = Load.Failed(e.userMessage())
-                    } else {
-                        android.util.Log.w("ETKN-Music", "推荐页刷新失败，保留缓存内容", e)
-                    }
-                }
+            }
+            if (pool.isEmpty()) {
+                _state.value = Load.Failed("没有取到歌曲")
+                return@launch
+            }
+            val picked = kotlin.random.Random(seed).let { rnd -> pool.shuffled(rnd) }.take(50)
+            daily = picked
+            _state.value = Load.Ready(picked)
+            android.util.Log.i("ETKN-Music", "每日推荐：全库 ${pool.size} 首 → 今日抽 ${picked.size} 首")
         }
+    }
+
+    /** 分页把全库歌曲拉完（只在没有缓存时走这条路，一次成本）。 */
+    private suspend fun loadAllSongs(): List<Item> {
+        val pageSize = 200
+        val first = graph.api.musicList(parentId, "songs", "", 0, pageSize)
+        val all = first.items.filter { it.isAudio && !it.isMusicGroup }.toMutableList()
+        var start = pageSize
+        while (start < first.total) {
+            val page = runCatching { graph.api.musicList(parentId, "songs", "", start, pageSize) }.getOrNull() ?: break
+            all += page.items.filter { it.isAudio && !it.isMusicGroup }
+            start += pageSize
+        }
+        return all
+    }
+
+    /** 按当前这 50 首的顺序播放。 */
+    fun playAll() {
+        if (daily.isNotEmpty()) graph.music.play(daily, 0, "daily")
+    }
+
+    /** 打乱这 50 首再播。 */
+    fun shuffle() {
+        if (daily.isNotEmpty()) graph.music.play(daily.shuffled(), 0, "daily")
+    }
+
+    /** 点播其中一首。 */
+    fun play(track: Item) {
+        val i = daily.indexOfFirst { it.id == track.id }
+        if (i >= 0) graph.music.play(daily, i, "daily") else graph.music.play(listOf(track), 0, "daily")
     }
 }
 
@@ -347,7 +403,12 @@ class MusicListViewModel(
      * · 用户再点一次「随机排序」时换种子 → 立刻打乱一次
      * · 排序期间种子不变 → 列表稳定，不会自己跳
      */
-    private var shuffleSeed: Int = 0
+    /**
+     * 2026-12-06：种子改成「按天」的。
+     * 原来写死 0 —— 每天进来顺序永远一样，用户看到的就是「随机排序从来不变」。
+     * 现在每天首次进页面换一次；同一天内保持稳定，不会自己跳。
+     */
+    private var shuffleSeed: Int = dailyMusicSeed(graph.app, "sort_${parentId}_$tab")
 
     private fun sortPrefKey() = "music_sort_$tab"
     private fun readSortPref(): MusicSort = runCatching {
@@ -510,7 +571,10 @@ class MusicListViewModel(
             shuffleSeed = (shuffleSeed + 1) or (System.nanoTime().toInt() shl 1)
         } else {
             _sort.value = value
-            if (value == MusicSort.Random) shuffleSeed = System.nanoTime().toInt()
+            // 2026-12-06：手动再点一次「随机排序」→ 当天也换一批
+            if (value == MusicSort.Random) {
+                shuffleSeed = bumpDailyMusicSeed(graph.app, "sort_${parentId}_$tab")
+            }
         }
         saveSortPref(value)
         /** 全量拉取后重排（歌曲 tab / 歌单 / 歌手全部歌曲；其他 tab 本身就是分组卡片）。 */

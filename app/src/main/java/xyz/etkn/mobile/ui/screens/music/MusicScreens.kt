@@ -267,18 +267,77 @@ private fun RequestNotificationsOnce() {
 private fun Recommended(parentId: String) {
     val vm = graphViewModel(key = "rec-$parentId") { MusicRecommendedViewModel(it, parentId) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val nav = LocalNav.current
     val graph = LocalContext.current.graph
     when (val s = state) {
         Load.Loading -> LoadingState()
         is Load.Failed -> ErrorState(s.message, vm::load)
-        is Load.Ready -> LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
+        is Load.Ready -> {
             /**
-             * 用户口径（2026-11-27，#33）**删掉「最新专辑」模块**（用户圈掉的那块）。
-             * 推荐页只保留「最近听的」和「最近常听」两个歌曲列表。
+             * 2026-12-06（每日推荐）**推荐页改成「今天抽的 50 首」**。
+             *
+             * 原来是「最近听的 / 最近常听」两段、天天同一批。
+             * 现在最上方是与歌曲页完全一致的控制区（等宽「播放 / 随机播放」+ 排序位置留白），
+             * 下面直接铺这 50 首 TrackRow —— 左右边距、行距、分隔线都与歌曲页同源。
              */
-            trackSection("recent", "最近听的", s.value.recent) { graph.music.play(s.value.recent, s.value.recent.indexOf(it), "recent") }
-            trackSection("frequent", "最近常听", s.value.frequent) { graph.music.play(s.value.frequent, s.value.frequent.indexOf(it), "frequent") }
+            val tracks = s.value
+            val recDark = MaterialTheme.colorScheme.surface.red < 0.5f
+            val ghostBg = if (recDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+            val iosBlue = Color(0xFF007AFF)
+            LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
+                item(key = "daily-controls") {
+                    Column(Modifier.padding(top = 8.dp, bottom = 2.dp).fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // 播放：实心蓝底白字，与歌曲页同规格 36dp / 14sp
+                            Row(
+                                Modifier.weight(1f).height(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(iosBlue)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { vm.playAll() },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("播放", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+                            // 随机播放：浅底 + 蓝字
+                            Row(
+                                Modifier.weight(1f).height(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ghostBg)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) { vm.shuffle() },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, null, tint = iosBlue, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("随机播放", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = iosBlue)
+                            }
+                        }
+                        if (tracks.isNotEmpty()) {
+                            Text(
+                                "共 ${tracks.size} 首",
+                                fontSize = 13.sp,
+                                color = Color(0xFF8A8A8E),
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                    }
+                }
+                items(tracks, key = { "daily-${it.id}" }) { track ->
+                    TrackRow(track, onClick = { vm.play(track) }, horizontalPadding = 0.dp)
+                }
+            }
         }
     }
 }
