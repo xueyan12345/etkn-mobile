@@ -152,9 +152,29 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                 .putExtra(MainActivity.EXTRA_PAGE, MainActivity.PAGE_NOW_PLAYING),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        /** 通知栏封面走图片客户端（令牌只发给 ETKN 同源）。 */
+        /**
+         * 通知栏 / 系统 Session 封面。
+         *
+         * 2026-12-06（车机不显示封面）**必须用 DefaultDataSource 包一层**。
+         *
+         * 为了省流量，MusicConnection.localOrRemoteArtwork 会把 artworkUri 换成
+         * 本地 FileProvider 的 `content://<pkg>.updates/sessionart/...`。
+         * 但 OkHttpDataSource **只认 http/https**，遇到 content:// 直接失败
+         * → Media3 拿不到 Bitmap → MediaSession 里 METADATA_KEY_ALBUM_ART 为空
+         * → CarLife / OPPO Car+ 车机卡片没有专辑图（手机上看不出来的那种毛病）。
+         *
+         * DefaultDataSource 会按 scheme 自动分流：
+         *   content:// / file:// → 本地 FileDataSource
+         *   http(s)://           → 我们传进去的 OkHttpDataSource
+         * 两种都能读，本地图还是零网络秒出。
+         */
         val bitmaps = DataSourceBitmapLoader.Builder(this)
-            .setDataSourceFactory(OkHttpDataSource.Factory(graph.http.images))
+            .setDataSourceFactory(
+                androidx.media3.datasource.DefaultDataSource.Factory(
+                    this,
+                    OkHttpDataSource.Factory(graph.http.images),
+                ),
+            )
             .build()
         /**
          * 2026-12-03（#363）**给系统 Session 用的 player 屏蔽「起播瞬间的 BUFFERING」**。

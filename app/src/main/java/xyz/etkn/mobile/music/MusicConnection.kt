@@ -1446,12 +1446,26 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     context.packageName + ".updates",
                     file,
                 )
+                /**
+                 * 2026-12-06（车机不显示封面）**把车联相关包名也加进授权列表**。
+                 *
+                 * 这些是 CarLife / OPPO Car+ / 各家车机互联的包名。少一个，
+                 * 对应车机就算拿到了 content:// URI 也会被 SecurityException 拦掉，
+                 * 表现同样是"没有专辑封面"。
+                 */
                 listOf(
                     "com.android.systemui",
                     "android",
                     "com.android.providers.media.module",
                     "com.coloros.systemui",
                     "com.oplus.systemui",
+                    // ---- 车联 / CarLife 相关 ----
+                    "com.oplus.ocar",
+                    "com.oplus.carlink",
+                    "com.heytap.carlink",
+                    "com.coloros.carlink",
+                    "com.baidu.carlife",
+                    "com.baidu.carlifevehicle",
                 ).forEach { pkg ->
                     runCatching {
                         context.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
