@@ -58,6 +58,9 @@ import xyz.etkn.mobile.ui.components.images
 import xyz.etkn.mobile.ui.nav.LocalBottomInset
 import xyz.etkn.mobile.ui.nav.LocalNav
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.rounded.DeleteOutline
 
 /**
  * **下载管理**（2026-11-29，#378 按剧分组重做）。
@@ -138,27 +141,40 @@ fun DownloadsScreen() {
     /** 二级页判据：只要点开过就留在二级页，哪怕这一组已经删空。 */
     val inDetail = openedKey != null
 
-    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+        // 2026-12-06：底色接入 IosSettings 主题体系（深色/纯黑为 #000000）
+    Box(Modifier.fillMaxSize().background(iosBgColor())) {
         when {
             /** 二级页优先判断：删空了也要留着（先于 entries.isEmpty 判断）。 */
             inDetail -> {
                 val list = opened?.entries.orEmpty()
                 if (list.isEmpty()) {
                     MessageState("这一部已经没有下载了", icon = Icons.Rounded.Download)
-                } else LazyColumn(
-                Modifier.fillMaxSize().glassSource(haze),
-                contentPadding = PaddingValues(top = glassBarClearance(), bottom = LocalBottomInset.current + 24.dp),
-            ) {
-                items(list.sortedBy { it.offlineItem().indexNumber ?: 0 }, key = { it.downloadId }) { entry ->
-                    EpisodeDownloadRow(
-                        entry = entry,
-                        urls = urls,
-                        downloadProgress = progress[entry.downloadId],
-                        local = localProgress[entry.itemId],
-                        onPlay = { PlayerLauncher.playDownload(context, entry) },
-                        onDelete = { deleting = entry },
-                    )
-                }
+                } else {
+                    val sorted = list.sortedBy { it.offlineItem().indexNumber ?: 0 }
+                    LazyColumn(
+                        Modifier.fillMaxSize().glassSource(haze),
+                        contentPadding = PaddingValues(top = glassBarClearance(), bottom = LocalBottomInset.current + 24.dp),
+                    ) {
+                        // 2026-12-06：与一级页同一套分组语言
+                        item(key = "episodes-group-title") {
+                            IosGroupTitle("已下载 ${sorted.size} 集", first = true)
+                        }
+                        item(key = "episodes-group") {
+                            IosGroup {
+                                sorted.forEachIndexed { idx, entry ->
+                                    EpisodeDownloadRow(
+                                        entry = entry,
+                                        urls = urls,
+                                        downloadProgress = progress[entry.downloadId],
+                                        local = localProgress[entry.itemId],
+                                        onPlay = { PlayerLauncher.playDownload(context, entry) },
+                                        onDelete = { deleting = entry },
+                                        showDivider = idx < sorted.size - 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             entries.isEmpty() -> MessageState("还没有下载内容", icon = Icons.Rounded.Download)
@@ -166,11 +182,28 @@ fun DownloadsScreen() {
                 Modifier.fillMaxSize().glassSource(haze),
                 contentPadding = PaddingValues(top = glassBarClearance(), bottom = LocalBottomInset.current + 24.dp),
             ) {
-                items(groups, key = { it.key }) { group ->
-                    SeriesCard(group, onClick = {
-                        openedKey = group.key
-                        openedTitle = group.title
-                    }, onDeleteAll = { deletingGroup = group })
+                /**
+                 * 2026-12-06：一级列表从「每部剧一张独立小卡」改成
+                 * 「所有剧放进同一张 IosGroup 大卡片」——这是 iOS 设置页的分组语言，
+                 * 也是与其他设置页统一的关键。
+                 */
+                item(key = "downloads-group-title") {
+                    IosGroupTitle("已下载 · ${groups.size} 部", first = true)
+                }
+                item(key = "downloads-group") {
+                    IosGroup {
+                        groups.forEachIndexed { idx, group ->
+                            SeriesCard(
+                                group,
+                                onClick = {
+                                    openedKey = group.key
+                                    openedTitle = group.title
+                                },
+                                onDeleteAll = { deletingGroup = group },
+                                showDivider = idx < groups.size - 1,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -276,6 +309,7 @@ private fun SeriesCard(
     onClick: () -> Unit,
     /** 2026-12-02（#345）整部剧删除。用户要「删除整部剧」，原来只能删单集。 */
     onDeleteAll: (() -> Unit)? = null,
+    showDivider: Boolean = false,
 ) {
     val urls = images()
     val first = group.entries.first().offlineItem()
@@ -346,28 +380,34 @@ private fun SeriesCard(
     val url = candidates.firstOrNull()
     val p = group.progressEntry
 
+    Column(Modifier.fillMaxWidth()) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
-            .clickable(onClick = onClick)
-            .padding(10.dp),
+            // 2026-12-06：整组放在 IosGroup 卡片里，行本身不再自带白底与圆角
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Artwork(
             url,
-            Modifier.size(width = 62.dp, height = 92.dp).clip(RoundedCornerShape(8.dp)),
+            Modifier.size(width = 62.dp, height = 92.dp)
+                .clip(RoundedCornerShape(8.dp))
+                // 极淡描边：白底海报在浅色卡片上不然会糊在一起
+                .border(0.5.dp, iosSeparatorColor(), RoundedCornerShape(8.dp)),
             group.title,
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 group.title,
-                fontSize = 17.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF000000),
+                color = iosTextColor(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -375,7 +415,7 @@ private fun SeriesCard(
             Text(
                 "已下载 ${group.entries.size} 集",
                 fontSize = 13.sp,
-                color = Color(0xFF8E8E93),
+                color = iosSecondaryColor(),
             )
             if (p != null) {
                 Spacer(Modifier.height(6.dp))
@@ -389,7 +429,7 @@ private fun SeriesCard(
                 Box(
                     Modifier.fillMaxWidth().height(3.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFFE5E5EA)),
+                        .background(iosSeparatorColor()),
                 ) {
                     Box(
                         Modifier.fillMaxWidth(p.fraction.coerceIn(0f, 1f)).height(3.dp)
@@ -407,18 +447,35 @@ private fun SeriesCard(
          */
         if (onDeleteAll != null) {
             Spacer(Modifier.width(4.dp))
-            Icon(
-                Icons.Rounded.Delete,
-                "删除整部剧",
-                Modifier
-                    .size(20.dp)
+            Box(
+                Modifier.size(28.dp)
                     .clip(CircleShape)
-                    .clickable { onDeleteAll() },
-                tint = Color(0xFFC7C7CC),
-            )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onDeleteAll() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.DeleteOutline,
+                    "删除整部剧",
+                    Modifier.size(20.dp),
+                    tint = iosSecondaryColor(),
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
-        Text("›", fontSize = 22.sp, color = Color(0xFFC7C7CC))
+        Text("›", fontSize = 22.sp, color = iosSecondaryColor())
+    }
+        // 分隔线从封面右侧起画（封面 62 + 间距 12 + 行内左内边距 16）
+        if (showDivider) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(start = 90.dp)
+                    .height(0.5.dp)
+                    .background(iosSeparatorColor()),
+            )
+        }
     }
 }
 
@@ -448,6 +505,7 @@ private fun EpisodeDownloadRow(
     local: LocalProgress.Entry?,
     onPlay: () -> Unit,
     onDelete: () -> Unit,
+    showDivider: Boolean = false,
 ) {
     val item = entry.offlineItem()
     val done = downloadProgress?.status == DownloadProgress.Status.Done
@@ -496,14 +554,18 @@ private fun EpisodeDownloadRow(
      * · 右侧两行：标题（17sp 半粗）在上，集号 · 状态（13sp 灰）在下
      * · 播放进度条压在最底部，只在有过播放记录时出现
      */
+    Column(Modifier.fillMaxWidth()) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
-            .clickable(enabled = done, onClick = onPlay)
-            .padding(10.dp),
+            // 2026-12-06：整组已在 IosGroup 卡片里，行不再自带白底与圆角
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = done,
+                onClick = onPlay,
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         /**
@@ -515,24 +577,45 @@ private fun EpisodeDownloadRow(
          * 塞进 56×56 的方框里会被裁掉左右两侧（或上下留黑），
          * 所以看着「太方」。改成 76×43（≈16:9），和视频画面同比例。
          */
-        if (episodeArt != null) {
-            Artwork(
-                episodeArt,
-                Modifier.size(width = 76.dp, height = 43.dp).clip(RoundedCornerShape(8.dp)),
-                episodeTitle,
-            )
-        } else {
-            Box(
-                Modifier.size(width = 76.dp, height = 43.dp).clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFF2F2F7)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.PlayCircle,
-                    null,
-                    Modifier.size(24.dp),
-                    tint = if (done) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+        /**
+         * 2026-12-06：集图升级到 96×54（16:9），并把本地播放进度做成
+         * 贴压在缩略图底边内部的 3dp 蓝条 —— 不再另占文字区一行。
+         */
+        Box(
+            Modifier.size(width = 96.dp, height = 54.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .border(0.5.dp, iosSeparatorColor(), RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (episodeArt != null) {
+                Artwork(
+                    episodeArt,
+                    Modifier.fillMaxSize(),
+                    episodeTitle,
                 )
+            } else {
+                Box(Modifier.fillMaxSize().background(iosCardColor())) {
+                    Icon(
+                        Icons.Rounded.PlayCircle,
+                        null,
+                        Modifier.size(24.dp).align(Alignment.Center),
+                        tint = if (done) Color(0xFF007AFF) else iosSecondaryColor(),
+                    )
+                }
+            }
+            if (local != null) {
+                Box(
+                    Modifier.align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color(0x66000000)),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(local.fraction.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(Color(0xFF007AFF)),
+                    )
+                }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -540,17 +623,17 @@ private fun EpisodeDownloadRow(
             /** 标题在上（主） */
             Text(
                 episodeTitle,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xFF000000),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = iosTextColor(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             /** 集号 + 状态在下（次） */
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
                 if (!label.isNullOrBlank()) {
-                    Text(label, fontSize = 13.sp, color = Color(0xFF8E8E93))
-                    Text(" · ", fontSize = 13.sp, color = Color(0xFFC7C7CC))
+                    Text(label, fontSize = 13.sp, color = iosSecondaryColor())
+                    Text(" · ", fontSize = 13.sp, color = iosSecondaryColor())
                 }
                 val status = when (downloadProgress?.status) {
                     null, DownloadProgress.Status.Waiting -> "等待中"
@@ -564,10 +647,10 @@ private fun EpisodeDownloadRow(
                     status,
                     fontSize = 13.sp,
                     color = if (downloadProgress?.status == DownloadProgress.Status.Failed) Color(0xFFFF3B30)
-                            else Color(0xFF8E8E93),
+                            else iosSecondaryColor(),
                 )
                 if (local != null) {
-                    Text(" · ", fontSize = 13.sp, color = Color(0xFFC7C7CC))
+                    Text(" · ", fontSize = 13.sp, color = iosSecondaryColor())
                     Text(
                         "看到 ${(local.fraction * 100).toInt()}%",
                         fontSize = 13.sp,
@@ -575,28 +658,34 @@ private fun EpisodeDownloadRow(
                     )
                 }
             }
-            /** 本地播放进度条 */
-            if (local != null) {
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFFE5E5EA)),
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth(local.fraction.coerceIn(0f, 1f)).height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color(0xFF007AFF)),
-                    )
-                }
-            }
+            // 2026-12-06：进度条已压在集图底边上，文字区不再重复一行
         }
         Spacer(Modifier.width(4.dp))
         Box(
-            Modifier.size(40.dp).clickable(onClick = onDelete),
+            Modifier.size(32.dp)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDelete,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Delete, "删除", Modifier.size(20.dp), tint = Color(0xFFC7C7CC))
+            Icon(
+                Icons.Rounded.DeleteOutline, "删除",
+                Modifier.size(20.dp),
+                tint = iosSecondaryColor(),
+            )
+        }
+    }
+        // 分隔线从缩略图右侧起画（图 96 + 间距 12 + 行内左内边距 16）
+        if (showDivider) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(start = 124.dp)
+                    .height(0.5.dp)
+                    .background(iosSeparatorColor()),
+            )
         }
     }
 }
