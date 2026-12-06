@@ -1,7 +1,5 @@
 package xyz.etkn.mobile.ui.components
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +29,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 
 /**
  * 2026-12-05（iOS 圆角分段胶囊）**音乐页与探索页顶栏统一到同一套控件**。
@@ -69,15 +68,36 @@ fun <T> IosSegmentedCapsule(
             .background(trackColor)
             .padding(2.dp),
     ) {
+        /**
+         * 2026-12-06（分段条呼吸）**浮点索引 + 欠阻尼弹簧 + 液态微滴拉伸**。
+         *
+         * 原来用 animateDpAsState 直奔目标像素，没有回弹；现在按「浮点索引」驱动，
+         * 位移与拉伸都从同一个值推导：
+         * · dampingRatio 0.58 / stiffness 340 → 到位时轻轻过头再回弹
+         * · 位移走到两格之间时（sin 峰值）横向拉长 10%、纵向压扁 5%，
+         *   就是 iOS 液态玻璃那种「被拖着走」的形变
+         */
         val slotWidth = maxWidth / items.size
-        val thumbOffset by animateDpAsState(
-            targetValue = slotWidth * selectedIndex,
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        val slotPx = with(androidx.compose.ui.platform.LocalDensity.current) { slotWidth.toPx() }
+        val animatedIndex by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = selectedIndex.toFloat(),
+            animationSpec = androidx.compose.animation.core.spring(
+                dampingRatio = 0.58f,
+                stiffness = 340f,
+            ),
             label = "segThumb",
         )
         Box(
             Modifier
-                .offset(x = thumbOffset)
+                .graphicsLayer {
+                    val stretch = kotlin.math.sin(
+                        kotlin.math.PI * kotlin.math.abs(animatedIndex - kotlin.math.floor(animatedIndex)),
+                    ).toFloat()
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
+                    translationX = slotPx * animatedIndex
+                    scaleX = 1f + 0.10f * stretch
+                    scaleY = 1f - 0.05f * stretch
+                }
                 .width(slotWidth)
                 .fillMaxHeight()
                 .shadow(2.dp, CircleShape, clip = false)

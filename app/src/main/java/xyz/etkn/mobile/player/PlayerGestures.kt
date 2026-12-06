@@ -185,14 +185,32 @@ internal fun GestureLayer(
                 val stepPx = 16.dp.toPx()
                 // 累计水平位移（跨 onDrag 帧），只在这次手势内有效
                 var dxTotal = 0f
-                var prevSpeed = 1f
                 var lastSpeed = 2f
+                /**
+                 * 2026-12-06（长按倍速卡死）**holding 必须被 try/finally 兜住**。
+                 *
+                 * 现象：长按加速期间切集/弹窗/加载把手势协程取消，onDragEnd 与
+                 * onDragCancel 都不会被调用 → 播放器永远停在 2.0×。
+                 *
+                 * 修法两层：
+                 * ① 回落目标取 `session.ui.value.speed`（真实倍速偏好）而不是
+                 *    `player.playbackParameters.speed` —— 万一上次卡住停在 2.0，
+                 *    复位时也不会把 2.0 当成"原速"。
+                 * ② 外层 try/finally，只要还处于 holding 就无条件复位到 ui 里的倍速并清浮窗。
+                 */
+                var holding = false
+                val restore = {
+                    holding = false
+                    player.setPlaybackSpeed(session.ui.value.speed)
+                    onFeedback(null)
+                }
+                try {
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
                         dxTotal = 0f
-                        prevSpeed = player.playbackParameters.speed
                         lastSpeed = 2f
                         if (player.isPlaying) {
+                            holding = true
                             player.setPlaybackSpeed(2f)
                             onFeedback(GestureFeedback.Speed(2f))
                         }
@@ -211,14 +229,15 @@ internal fun GestureLayer(
                         }
                     },
                     onDragEnd = {
-                        player.setPlaybackSpeed(prevSpeed)
-                        onFeedback(null)
+                        restore()
                     },
                     onDragCancel = {
-                        player.setPlaybackSpeed(prevSpeed)
-                        onFeedback(null)
+                        restore()
                     },
                 )
+                } finally {
+                    if (holding) restore()
+                }
             }
             .pointerInput(enabled, player) {
                 if (!enabled) return@pointerInput

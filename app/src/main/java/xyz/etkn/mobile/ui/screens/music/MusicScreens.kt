@@ -283,7 +283,19 @@ private fun Recommended(parentId: String) {
             val recDark = MaterialTheme.colorScheme.surface.red < 0.5f
             val ghostBg = if (recDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
             val iosBlue = Color(0xFF007AFF)
-            LazyColumn(contentPadding = PaddingValues(bottom = LocalBottomInset.current)) {
+            /**
+             * 2026-12-06（推荐页贴边）**补上左右屏幕边距**。
+             *
+             * 这里原来只给了 bottom，而里面的按钮、计数、TrackRow 全是 0dp 边距，
+             * 整页就贴死在屏幕左右边缘，与歌曲页对不齐。
+             */
+            LazyColumn(
+                contentPadding = PaddingValues(
+                    start = Etkn.space.screen,
+                    end = Etkn.space.screen,
+                    bottom = LocalBottomInset.current,
+                ),
+            ) {
                 item(key = "daily-controls") {
                     Column(Modifier.padding(top = 8.dp, bottom = 2.dp).fillMaxWidth()) {
                         Row(

@@ -1113,7 +1113,9 @@ class VideoSession(
     private fun ensurePlayer(wanted: Engine): Player {
         val existing = _player.value
         if (existing != null && engine == wanted) return existing
-        val speed = existing?.playbackParameters?.speed ?: settings.defaultSpeed
+        // 2026-12-06：倍速以 UI 状态为准 —— 长按倍速期间切内核时，
+        // 不能把上一刻的临时 2.0× 当成用户偏好带过来（会永久卡在倍速）。
+        val speed = _ui.value.speed
         if (existing != null) {
             closeDanmaku()
             existing.removeListener(listener)
@@ -1470,6 +1472,8 @@ class VideoSession(
          * 才保留 `autoPickDone = false`，让轨道解析后再判一次。
          */
         val player = ensurePlayer(pickedEngine)
+        // 2026-12-06：切集/切内核后显式回到用户设定的倍速，避免把长按中的临时倍速带过去
+        runCatching { player.setPlaybackSpeed(_ui.value.speed) }
         started = false
         stopped = false
         completedBySkip = false

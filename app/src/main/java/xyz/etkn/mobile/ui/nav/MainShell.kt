@@ -113,19 +113,22 @@ fun MainShell(session: ActiveSession) {
      * 现在：跨度 > 1 时先无动画 scrollToPage 到目标的前一个/后一个，再
      * animateScrollToPage 最后一格 —— 用户看到的就是完整的一段弹性滑动。
      */
+    /**
+     * 2026-12-06（跨页切换要看得见微晃）**去掉硬跳，全程欠阻尼弹簧**。
+     *
+     * 上一版为了「跨多页时动画不被中间页吃掉」先 scrollToPage 到相邻页再滚最后一格，
+     * 结果硬跳的那一下很生硬，用户要的是「四页切换都有柔和左右微晃」。
+     * 现在直接 animateScrollToPage，阻尼比 0.54（欠阻尼）→ 到位时轻微过冲再回来。
+     */
     val tabSpring = androidx.compose.animation.core.spring<Float>(
-        dampingRatio = 0.72f,
-        stiffness = 360f,
+        dampingRatio = 0.54f,
+        stiffness = 280f,
     )
     nav.tabs = tabs
     nav.selectTab = { tab ->
         val index = tabs.indexOf(tab)
         if (index >= 0 && index != pager.currentPage) {
             pagerScope.launch {
-                val diff = index - pager.currentPage
-                if (kotlin.math.abs(diff) > 1) {
-                    pager.scrollToPage(if (diff > 0) index - 1 else index + 1)
-                }
                 pager.animateScrollToPage(index, animationSpec = tabSpring)
             }
         }
