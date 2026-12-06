@@ -131,6 +131,11 @@ fun DiscoverScreen() {
     val doubanSort by vm.doubanSort.collectAsStateWithLifecycle()
     val doubanTags by vm.doubanTags.collectAsStateWithLifecycle()
     val mpConfig by LocalContext.current.graph.moviePilot.config.collectAsStateWithLifecycle()
+    /**
+     * 2026-12-06：`LocalContext.current` 是 @Composable 调用，不能在点击回调里取。
+     * 这里提前拿到 graph，下面的卡片点击 lambda 直接用。
+     */
+    val appGraph = LocalContext.current.graph
     val nav = LocalNav.current
     val haze = rememberHazeState()
     /**
@@ -260,11 +265,11 @@ fun DiscoverScreen() {
                     if (source == DiscoverSource.DoubanCharts || source == DiscoverSource.Douban) {
                         val cachedId = vm.cachedDoubanTmdbId(item)
                         if (cachedId != null) {
-                            LocalContext.current.graph.discover.put(item.copyWith("id" to JsonPrimitive(cachedId)))
+                            appGraph.discover.put(item.copyWith("id" to JsonPrimitive(cachedId)))
                             nav.to(DiscoverDetailRoute(cachedId, item.kind.wire, item.title))
                         } else {
                             val tempId = "douban:${item.id}"
-                            LocalContext.current.graph.discover.put(item.copyWith("id" to JsonPrimitive(tempId)))
+                            appGraph.discover.put(item.copyWith("id" to JsonPrimitive(tempId)))
                             nav.to(DiscoverDetailRoute(tempId, item.kind.wire, item.title))
                         }
                     } else {
