@@ -815,8 +815,10 @@ class VideoSession(
                 current != null && !rangeRetryAttempted
             ) {
                 rangeRetryAttempted = true
-                val sid = item?.id ?: ""
-                xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
+                val sid = item?.id
+                if (!sid.isNullOrBlank()) {
+                    xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
+                }
                 Log.w(
                     TAG,
                     "Exo 触发 IO_READ_POSITION_OUT_OF_RANGE，清除该集缓存元数据后重试 " +
@@ -857,6 +859,26 @@ class VideoSession(
              */
             val target = forcedEngine
             if (current != null && failed != null && failed != target && !discTried && autoSwitchAllowed) {
+                /**
+                 * 2026-12-07（mpv 报 moov atom not found）**换核前再清一次缓存元数据**。
+                 *
+                 * 第一次失败已经 clear 过一次，但那之后 playSource 重建了上游、
+                 * SimpleCache 又把同一集写回了一份错位的长度元数据；第二次失败直接换核时
+                 * mpv 走 LocalProxy 读到的还是同一份脏数据 → `moov atom not found`。
+                 *
+                 * 两个约束（用户审核 2026-12-07 提出）：
+                 *  · sid 必须非空、且与第一次 remove 用的是同一个 key（item.id），
+                 *    否则 remove("") 什么都删不到；
+                 *  · 只有 IO_READ_POSITION_OUT_OF_RANGE 才清 —— 换核常见原因是解码器/格式
+                 *    不支持，那种情况缓存本身是好的，删了等于白白丢进度。
+                 */
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) {
+                    val sid = item?.id
+                    if (!sid.isNullOrBlank()) {
+                        xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
+                        Log.w(TAG, "ENGINE_SWITCH 前清除错位缓存元数据 sid=$sid")
+                    }
+                }
                 val other = if (failed == Engine.Exo) Engine.Mpv else Engine.Exo
                 forcedEngine = other
                 Log.i(
