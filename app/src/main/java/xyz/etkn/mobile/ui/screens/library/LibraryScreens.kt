@@ -1047,10 +1047,20 @@ fun PosterGrid(
     LaunchedEffect(grid, paged) {
         snapshotFlow { shouldLoad }.collect { if (it) onLoadMore() }
     }
+    /**
+     * 2026-12-06（媒体库列数与首页/探索页不一致）**常规海报库与探索页对齐：手机 3 列、平板 5 列**。
+     *
+     * 原来用 Adaptive(140/108dp)：平板竖屏 640dp 下只放得下 4 列，
+     * 单张海报被拉到 ~141dp，比首页海报行和探索页大一圈；窄屏手机还可能掉成 2 列。
+     * 探索页固定 `if (screenW >= 600) 5 else 3`，这里照抄。
+     *
+     * 外部显式传了 cell（搜索页的音乐 140dp / MV 200dp）时保持原 Adaptive 行为。
+     */
+    val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val cols = if (screenW >= 600) 5 else 3
     LazyVerticalGrid(
         state = grid,
-        // #358：列数恢复原样（我上一版擅自改成 132dp 变三列，用户反馈「变少了，不好看」）
-        columns = GridCells.Adaptive(cell ?: if (LocalWindowLayout.current.wide) 140.dp else 108.dp),
+        columns = if (cell != null) GridCells.Adaptive(cell) else GridCells.Fixed(cols),
         contentPadding = PaddingValues(start = Etkn.space.screen, end = Etkn.space.screen, top = top, bottom = LocalBottomInset.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
