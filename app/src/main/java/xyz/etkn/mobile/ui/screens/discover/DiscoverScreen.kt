@@ -53,6 +53,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -542,6 +544,19 @@ private fun DiscoverTopBar(
         }
         }
         if (searching) {
+            /**
+             * 2026-12-06（点击搜索即弹键盘）**搜索框展开后自动聚焦**。
+             *
+             * 用户点了右上角搜索图标，界面已经变成搜索态，还要再点一下输入框
+             * 才弹键盘——多这一下。现在展开就 focus + show。
+             */
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(searching) {
+                if (searching) {
+                    focus.requestFocus()
+                    keyboard?.show()
+                }
+            }
             Row(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
@@ -557,7 +572,7 @@ private fun DiscoverTopBar(
                     }
                     BasicTextField(
                         state = text,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = Color(0xFF000000)),
                         cursorBrush = SolidColor(Color(0xFF007AFF)),
                         lineLimits = TextFieldLineLimits.SingleLine,

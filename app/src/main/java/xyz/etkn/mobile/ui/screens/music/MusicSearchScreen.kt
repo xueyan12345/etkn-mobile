@@ -40,6 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -57,7 +60,10 @@ import xyz.etkn.mobile.ui.components.GlassBackBar
 import xyz.etkn.mobile.ui.components.glassBarClearance
 import xyz.etkn.mobile.ui.nav.LocalBottomInset
 import xyz.etkn.mobile.ui.nav.LocalNav
+import xyz.etkn.mobile.ui.nav.MusicListRoute
 import xyz.etkn.mobile.ui.nav.MusicSearchRoute
+import xyz.etkn.mobile.ui.components.IosSegmentedCapsule
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import xyz.etkn.mobile.ui.theme.Corner
 import xyz.etkn.mobile.ui.theme.Etkn
 import androidx.lifecycle.viewModelScope
@@ -102,7 +108,9 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
     val state by vm.state.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focus = remember { FocusRequester() }
     val grid = rememberLazyGridState()
+    var tab by rememberSaveable { mutableStateOf(MusicSearchTab.All) }
     /** 在外层取出：内层 `onClick` 是普通 lambda，不能直接调 LocalContext.current。 */
     val music = LocalContext.current.graph.music
 
@@ -126,6 +134,18 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
         val next = (listOf(t) + recent.filter { it != t }).take(8)
         recent = next
         prefs.edit().putString(prefsKey, next.joinToString("\u0001")).apply()
+    }
+
+    /**
+     * 2026-12-06（点击搜索即弹键盘）**只在输入框为空时自动聚焦一次**。
+     *
+     * 从专辑/歌手页返回、框里还有词时不重新顶起键盘遮挡结果。
+     */
+    LaunchedEffect(Unit) {
+        if (query.isEmpty()) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
     }
 
     // 输入停顿 320ms 再发请求，避免每敲一个字打一次服务端
@@ -216,7 +236,7 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF007AFF)),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
                 }
                 if (query.isNotEmpty()) {
@@ -248,13 +268,14 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                         },
                         indication = null,
                     ) {
-                        if (query.isNotEmpty()) {
-                            query = ""
-                            keyboard?.hide()
-                        } else {
-                            keyboard?.hide()
-                            nav.back()
-                        }
+                        /**
+                         * 2026-12-06（与全局搜索页对齐）**「取消」直接收键盘并返回**。
+                         *
+                         * 原来有输入时只清空不返回，与全局搜索页的行为不一致；
+                         * 清空输入交给框内的 Clear 按钮，这里只负责退出。
+                         */
+                        keyboard?.hide()
+                        nav.back()
                     }
                     .padding(vertical = 4.dp),
             )
@@ -339,64 +360,182 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                     } else if (result.isEmpty) {
                         MessageState("没有找到「$query」", icon = Icons.Rounded.MusicNote)
                     } else {
-                        LazyVerticalGrid(
-                            state = grid,
-                            columns = GridCells.Adaptive(140.dp),
-                            contentPadding = PaddingValues(
-                                start = Etkn.space.screen,
-                                end = Etkn.space.screen,
-                                bottom = LocalBottomInset.current,
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            /** ① 歌曲：直接点就播（这是最常用的） */
-                            if (result.tracks.isNotEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }, key = "h-tracks") {
-                                    SectionLabel("歌曲 · ${result.tracks.size}")
-                                }
-                                result.tracks.forEach { track ->
-                                    item(span = { GridItemSpan(maxLineSpan) }, key = "t-${track.id}") {
-                                        TrackRow(
-                                            track,
-                                            onClick = {
-                                                keyboard?.hide()
-                                                music.play(result.tracks, result.tracks.indexOf(track), "search")
-                                            },
-                                            horizontalPadding = 0.dp,
-                                        )
+                        /**
+                         * 2026-12-06（音乐搜索结果分层）**全部/歌曲/歌手/专辑 分类切换**。
+                         *
+                         * 用户原话：「搜出来上百首歌，歌手和专辑全被挤到看不见的地方了」
+                         *
+                         * 「全部」页按 歌曲 → 歌手 → 专辑 三层预览，每块只放精选若干条
+                         * 并带「全部 >」跳到对应分类，避免单类把其它两类挤没。
+                         * 列数与媒体库/探索页统一：手机 3 列、平板 5 列。
+                         */
+                        val screenW = LocalConfiguration.current.screenWidthDp
+                        val cols = if (screenW >= 600) 5 else 3
+                        Column(Modifier.fillMaxSize()) {
+                            IosSegmentedCapsule(
+                                items = MusicSearchTab.entries,
+                                selected = tab,
+                                label = { it.label },
+                                onSelect = { tab = it },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Etkn.space.screen)
+                                    .padding(bottom = 8.dp),
+                                height = 36.dp,
+                                fontSize = 14.sp,
+                            )
+                            LazyVerticalGrid(
+                                state = grid,
+                                columns = GridCells.Fixed(cols),
+                                contentPadding = PaddingValues(
+                                    start = Etkn.space.screen,
+                                    end = Etkn.space.screen,
+                                    top = 8.dp,
+                                    bottom = LocalBottomInset.current,
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            ) {
+                                when (tab) {
+                                    /**
+                                     * 「全部」：三块分层预览。
+                                     * 歌曲前 8 / 歌手前 3 / 专辑前 cols 张（刚好一行）。
+                                     */
+                                    MusicSearchTab.All -> {
+                                        if (result.tracks.isNotEmpty()) {
+                                            item(span = { GridItemSpan(maxLineSpan) }, key = "h-tracks") {
+                                                SectionHeader(
+                                                    "歌曲 · ${result.tracks.size}",
+                                                    showMore = result.tracks.size > 8,
+                                                    onMore = { tab = MusicSearchTab.Tracks },
+                                                )
+                                            }
+                                            result.tracks.take(8).forEach { track ->
+                                                item(span = { GridItemSpan(maxLineSpan) }, key = "t-${track.id}") {
+                                                    TrackRow(
+                                                        track,
+                                                        onClick = {
+                                                            keyboard?.hide()
+                                                            music.play(result.tracks, result.tracks.indexOf(track), "search")
+                                                        },
+                                                        horizontalPadding = 0.dp,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (result.artists.isNotEmpty()) {
+                                            item(span = { GridItemSpan(maxLineSpan) }, key = "h-artists") {
+                                                SectionHeader(
+                                                    "歌手 · ${result.artists.size}",
+                                                    showMore = result.artists.size > 3,
+                                                    onMore = { tab = MusicSearchTab.Artists },
+                                                )
+                                            }
+                                            result.artists.take(3).forEach { artist ->
+                                                item(span = { GridItemSpan(maxLineSpan) }, key = "ar-${artist.name}") {
+                                                    ArtistRow(
+                                                        artist,
+                                                        onClick = {
+                                                            keyboard?.hide()
+                                                            nav.to(
+                                                                MusicListRoute(
+                                                                    route.parentId,
+                                                                    "artists",
+                                                                    artist.name,
+                                                                    artist.name,
+                                                                ),
+                                                            )
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (result.albums.isNotEmpty()) {
+                                            item(span = { GridItemSpan(maxLineSpan) }, key = "h-albums") {
+                                                SectionHeader(
+                                                    "专辑 · ${result.albums.size}",
+                                                    showMore = result.albums.size > cols,
+                                                    onMore = { tab = MusicSearchTab.Albums },
+                                                )
+                                            }
+                                            items(result.albums.take(cols).size, key = { "a-" + result.albums[it].name }) { i ->
+                                                val album: Item = result.albums[i]
+                                                SquareCard(
+                                                    album,
+                                                    onClick = {
+                                                        keyboard?.hide()
+                                                        nav.to(
+                                                            MusicListRoute(
+                                                                route.parentId,
+                                                                "albums",
+                                                                album.name,
+                                                                album.name,
+                                                            ),
+                                                        )
+                                                    },
+                                                    width = null,
+                                                )
+                                            }
+                                        }
                                     }
-                                }
-                            }
-                            /** ② 专辑 */
-                            if (result.albums.isNotEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }, key = "h-albums") {
-                                    SectionLabel("专辑 · ${result.albums.size}")
-                                }
-                                items(result.albums.size, key = { "a-" + result.albums[it].name }) { i ->
-                                    val album: Item = result.albums[i]
-                                    /** 用户口径（#40）点专辑 → 按专辑名再搜一次，列出这张专辑的歌。 */
-                                    SquareCard(
-                                        album,
-                                        onClick = { query = album.name },
-                                        width = null,
-                                    )
-                                }
-                            }
-                            /** ③ 歌手 */
-                            if (result.artists.isNotEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }, key = "h-artists") {
-                                    SectionLabel("歌手 · ${result.artists.size}")
-                                }
-                                items(result.artists.size, key = { "ar-" + result.artists[it].name }) { i ->
-                                    val artist: Item = result.artists[i]
-                                    /** 用户口径（#40）点歌手 → 按歌手名再搜，列出他的歌。 */
-                                    SquareCard(
-                                        artist,
-                                        onClick = { query = artist.name },
-                                        width = null,
-                                    )
+                                    /** 歌曲：全部命中的音轨，点就播。 */
+                                    MusicSearchTab.Tracks -> {
+                                        result.tracks.forEach { track ->
+                                            item(span = { GridItemSpan(maxLineSpan) }, key = "t-${track.id}") {
+                                                TrackRow(
+                                                    track,
+                                                    onClick = {
+                                                        keyboard?.hide()
+                                                        music.play(result.tracks, result.tracks.indexOf(track), "search")
+                                                    },
+                                                    horizontalPadding = 0.dp,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    /** 歌手：复用 ArtistRow，圆形头像 + 曲目数。 */
+                                    MusicSearchTab.Artists -> {
+                                        result.artists.forEach { artist ->
+                                            item(span = { GridItemSpan(maxLineSpan) }, key = "ar-${artist.name}") {
+                                                ArtistRow(
+                                                    artist,
+                                                    onClick = {
+                                                        keyboard?.hide()
+                                                        nav.to(
+                                                            MusicListRoute(
+                                                                route.parentId,
+                                                                "artists",
+                                                                artist.name,
+                                                                artist.name,
+                                                            ),
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    /** 专辑：SquareCard 按 cols 排列（手机 3 / 平板 5）。 */
+                                    MusicSearchTab.Albums -> {
+                                        items(result.albums.size, key = { "a-" + result.albums[it].name }) { i ->
+                                            val album: Item = result.albums[i]
+                                            SquareCard(
+                                                album,
+                                                onClick = {
+                                                    keyboard?.hide()
+                                                    nav.to(
+                                                        MusicListRoute(
+                                                            route.parentId,
+                                                            "albums",
+                                                            album.name,
+                                                            album.name,
+                                                        ),
+                                                    )
+                                                },
+                                                width = null,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -408,14 +547,51 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
     }
 }
 
+/** 音乐搜索的分类页签。 */
+private enum class MusicSearchTab(val label: String) {
+    All("全部"),
+    Tracks("歌曲"),
+    Artists("歌手"),
+    Albums("专辑"),
+}
+
+/**
+ * 音乐搜索「全部」页的分块标题：左边标题、右边「全部 >」。
+ *
+ * 只在内容确实超过预览条数时显示「全部 >」，否则点了也看不出变化。
+ */
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = Etkn.space.section - 8.dp, bottom = 2.dp),
-    )
+private fun SectionHeader(title: String, showMore: Boolean, onMore: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = Etkn.space.section - 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (showMore) {
+            Row(
+                Modifier.clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onMore,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("全部", fontSize = 14.sp, color = Color(0xFF007AFF))
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    null,
+                    tint = Color(0xFF007AFF),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
 }
 
 

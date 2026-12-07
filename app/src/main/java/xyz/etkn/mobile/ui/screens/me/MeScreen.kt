@@ -78,7 +78,7 @@ import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.Corner
 import xyz.etkn.mobile.ui.actions.rememberPopupAnchor
 import xyz.etkn.mobile.ui.actions.PopupChoice
-import xyz.etkn.mobile.ui.screens.search.SearchScreen
+import xyz.etkn.mobile.ui.nav.SearchRoute
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.clickable
@@ -108,9 +108,6 @@ fun MeScreen() {
      * 那处已删，现在只用来守卫，不再持有引用。
      */
     (graph.sessions.state.collectAsStateWithLifecycle().value as? SessionState.SignedIn)?.session ?: return
-    // 用户口径（2026-11-23）：搜索覆盖层开关（搜索已从底栏挪到这里）
-    var showSearch by remember { mutableStateOf(false) }
-
     // Tablets: a readable centred column instead of edge-to-edge rows.
     Box(
         // #232：一级「我的」页背景统一成 iOS 分组灰，和二级设置页同一个底
@@ -174,7 +171,7 @@ fun MeScreen() {
                  * 2026-12-03（#366）：大标题删掉后 top 从 12 → 6dp，避免顶部太空。
                  */
                 Modifier.padding(start = Etkn.space.screen, end = Etkn.space.screen, top = 6.dp, bottom = 8.dp),
-                onClick = { showSearch = true },
+                onClick = { nav.to(SearchRoute) },
             )
         }
         // 用户口径（2026-11-23）：顶部那块账号信息卡（头像 + 用户名 + 服务器地址）整块删掉，
@@ -302,20 +299,16 @@ fun MeScreen() {
     }
 
 
-    // 用户口径（2026-11-23）：点击搜索框后覆盖一层完整搜索界面（复刻原搜索页）
-    if (showSearch) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = { showSearch = false },
-            properties = androidx.compose.ui.window.DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
-            androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                SearchScreen()
-            }
-        }
-    }
+    /**
+     * 2026-12-06（搜索返回丢结果）**设置页搜索改成独立页面栈**。
+     *
+     * 原来这里弹一个全屏 Dialog 盖在「我的」页上。从搜索结果点进影片详情再返回，
+     * Dialog 早被销毁、`showSearch` 也已复位，于是直接掉回 4-Dock 首页，
+     * 刚才搜到的列表全没了。
+     *
+     * 现在改成 `nav.to(SearchRoute)` 进独立路由：详情页 pop 回来时
+     * 搜索页还在栈上，关键词与结果原样保留。
+     */
 
     /**
      * 「我的」页的退出登录入口与弹窗**已删除**（2026-11-30）。

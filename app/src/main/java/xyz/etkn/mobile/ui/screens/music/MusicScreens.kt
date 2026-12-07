@@ -993,7 +993,7 @@ private fun ArtistBio(text: String) {
  * （与 TrackRow 的分隔线同一套做法）。
  */
 @Composable
-private fun ArtistRow(artist: Item, onClick: () -> Unit) {
+internal fun ArtistRow(artist: Item, onClick: () -> Unit) {
     val isDark = MaterialTheme.colorScheme.surface.red < 0.5f
     Column(
         Modifier.fillMaxWidth().clickable(
