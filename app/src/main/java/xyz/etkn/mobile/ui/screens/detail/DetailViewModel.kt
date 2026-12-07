@@ -104,10 +104,27 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
         viewModelScope.launch {
             graph.itemChanges.collect { change ->
                 val data = (_state.value as? Load.Ready)?.value
+                val seasonChanged = data?.seasons?.any { it.id == change.id } == true
                 when {
                     change.id == id && change.deleted -> _deleted.value = true
-                    change.id == id || data?.similar?.any { it.id == change.id } == true ||
-                        episodes.contains(change.id) -> load()
+                    seasonChanged && change.deleted && data != null && data.seasons.size <= 1 -> _deleted.value = true
+                    change.id == id || seasonChanged || data?.similar?.any { it.id == change.id } == true ||
+                        episodes.contains(change.id) -> {
+                        if (seasonChanged) {
+                            cachedSeriesId = null
+                            cacheSeasons = emptyList()
+                            if (change.deleted && data != null) {
+                                val nextSeason = data.seasons.firstOrNull { it.id != change.id }
+                                val targetSeries = if (data.item.isSeries) data.item.id else data.item.seriesId
+                                if (nextSeason != null && targetSeries != null &&
+                                    (episodes.state.value.seasonId == change.id || data.item.seasonId == change.id)
+                                ) {
+                                    selectSeason(targetSeries, nextSeason.id)
+                                }
+                            }
+                        }
+                        load()
+                    }
                 }
             }
         }

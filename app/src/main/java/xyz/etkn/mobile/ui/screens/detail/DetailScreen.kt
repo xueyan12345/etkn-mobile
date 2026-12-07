@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -3035,8 +3036,15 @@ private fun SeasonCard(
     val width = Etkn.space.seasonCard
     val count = (season.recursiveItemCount ?: 0).takeIf { it > 0 } ?: (season.childCount ?: 0)
     val rating = season.communityRating
+    val press = rememberItemPress(season)
     Column(
-        Modifier.width(width).clickable(onClick = onClick),
+        Modifier
+            .width(width)
+            .then(press.modifier)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (press.enabled) press::open else null,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
