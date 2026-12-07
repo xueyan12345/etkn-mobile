@@ -270,7 +270,7 @@ private fun DetailContent(
      */
     val centered = false
         val seriesId = if (item.isSeries) item.id else item.seriesId
-        val press = rememberItemPress(item)
+        val press = rememberItemPress(item, allowCast = true)
         /**
          * 用户口径（2026-11-23）**切集不许把页面滚回顶部**。
          *

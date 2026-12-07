@@ -118,7 +118,7 @@ data class PopupChoice(
 /** A small glass menu dropped from [anchor]; drawn by [ItemMenuHost] so it blurs the page like the item menu. */
 internal class GlassPopup(val anchor: Rect, val choices: List<PopupChoice>)
 
-data class MenuTarget(val item: Item, val anchor: Rect, val resume: Boolean)
+data class MenuTarget(val item: Item, val anchor: Rect, val resume: Boolean, val allowCast: Boolean = false)
 
 /** The editors / confirmations the menu opens after it closes. */
 sealed interface ItemDialog {
@@ -152,14 +152,14 @@ class ItemMenu(private val graph: AppGraph, private val scope: CoroutineScope) {
 
     private val api get() = graph.api
 
-    fun open(item: Item, anchor: Rect, resume: Boolean = false) {
+    fun open(item: Item, anchor: Rect, resume: Boolean = false, allowCast: Boolean = false) {
         if (busy || !eligible(item)) return
         graph.sessions.current?.let {
             admin = it.isAdmin
             canRefresh = it.canRefreshMetadata
             canDelete = it.canDeleteMedia
         }
-        target = MenuTarget(item, anchor, resume)
+        target = MenuTarget(item, anchor, resume, allowCast)
         // Permissions can change while signed in; the visible menu follows the fresh answer.
         scope.launch {
             runCatching { api.currentUser() }.onSuccess {
@@ -183,10 +183,13 @@ class ItemMenu(private val graph: AppGraph, private val scope: CoroutineScope) {
         val item = t.item
         val managed = MANAGED_ID.matches(item.id)
         return buildList {
-            add(
-                if (item.userData.isFavorite) Entry(ItemAction.Favorite, "取消收藏", Icons.Rounded.Favorite)
-                else Entry(ItemAction.Favorite, "收藏", Icons.Rounded.FavoriteBorder),
-            )
+            // 服务端 /Items?Filters=IsFavorite 不返回 Season，收藏了也看不到，季卡片不提供
+            if (item.type != "Season") {
+                add(
+                    if (item.userData.isFavorite) Entry(ItemAction.Favorite, "取消收藏", Icons.Rounded.Favorite)
+                    else Entry(ItemAction.Favorite, "收藏", Icons.Rounded.FavoriteBorder),
+                )
+            }
             if (item.type != "Audio") {
                 add(
                     if (item.userData.played) Entry(ItemAction.Played, "标记为未看", Icons.Rounded.RemoveDone)
@@ -200,8 +203,8 @@ class ItemMenu(private val graph: AppGraph, private val scope: CoroutineScope) {
                 if (item.type in VIDEO_TYPES) add(Entry(ItemAction.Previews, "提取缩略图", Icons.Rounded.Slideshow))
             }
             if (managed && (admin || canDelete)) add(Entry(ItemAction.Delete, "删除", Icons.Rounded.Delete, danger = true))
-            // 用户口径（2026-11-23）：投屏从播放器移到这里（视频类才显示）
-            if (item.type in VIDEO_TYPES) add(Entry(ItemAction.Cast, "投屏", Icons.Rounded.Cast))
+            // 仅详情页播放旁三点菜单，且仅可播放视频条目显示投屏；卡片长按不显示
+            if (t.allowCast && item.type in CASTABLE_TYPES) add(Entry(ItemAction.Cast, "投屏", Icons.Rounded.Cast))
             if (t.resume) add(Entry(ItemAction.HideResume, "从继续观看移除", Icons.Rounded.VisibilityOff))
         }
     }
@@ -281,6 +284,7 @@ class ItemMenu(private val graph: AppGraph, private val scope: CoroutineScope) {
         private val MANAGED_ID = Regex("^item-[1-9]\\d*$")
         private val ELIGIBLE = setOf("Movie", "Series", "Season", "Episode", "Video", "Audio", "MusicVideo", "BoxSet")
         val VIDEO_TYPES = setOf("Movie", "Series", "Season", "Episode", "Video")
+        val CASTABLE_TYPES = setOf("Movie", "Episode", "Video")
         private const val REFRESH_POLLS = 120
 
         fun eligible(item: Item): Boolean = item.id.isNotEmpty() && item.type in ELIGIBLE
@@ -296,6 +300,7 @@ class ItemPress internal constructor() {
     internal var menu: ItemMenu? = null
     internal var item: Item? = null
     internal var resume = false
+    internal var allowCast = false
     private var bounds = Rect.Zero
     val modifier: Modifier = Modifier.onGloballyPositioned { bounds = it.boundsInRoot() }
 
@@ -303,7 +308,7 @@ class ItemPress internal constructor() {
 
     fun open() {
         val target = item ?: return
-        menu?.open(target, bounds, resume)
+        menu?.open(target, bounds, resume, allowCast)
     }
 }
 
@@ -327,11 +332,12 @@ fun rememberPopupAnchor(): PopupAnchor {
 }
 
 @Composable
-fun rememberItemPress(item: Item, resume: Boolean = false): ItemPress {
+fun rememberItemPress(item: Item, resume: Boolean = false, allowCast: Boolean = false): ItemPress {
     val press = remember { ItemPress() }
     press.menu = LocalItemMenu.current
     press.item = item
     press.resume = resume
+    press.allowCast = allowCast
     return press
 }
 
