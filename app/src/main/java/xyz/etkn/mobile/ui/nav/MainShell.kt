@@ -103,6 +103,9 @@ fun MainShell(session: ActiveSession) {
     val tabs = visibleTabs(settings.tabs, canDiscover, side)
     val pager = rememberPagerState { tabs.size }
     val pagerScope = rememberCoroutineScope()
+    // 2026-12-08（#392）切页动画互斥：上一次没跑完就再点 Dock，
+    // 两个 animateScrollToPage 打架会把 pager 停在半页。
+    val tabAnimJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     /**
      * 2026-12-06：**恢复原版切换动画**。
      *
@@ -114,7 +117,10 @@ fun MainShell(session: ActiveSession) {
     nav.tabs = tabs
     nav.selectTab = { tab ->
         val index = tabs.indexOf(tab)
-        if (index >= 0) pagerScope.launch { pager.animateScrollToPage(index, animationSpec = spring) }
+        if (index >= 0) {
+            tabAnimJob[0]?.cancel()
+            tabAnimJob[0] = pagerScope.launch { pager.animateScrollToPage(index, animationSpec = spring) }
+        }
     }
     val onTabs = destination == null || destination.hasRoute<TabsRoute>()
     // On the pager the highlight follows the page being swiped to; over pages, a pushed tab route.

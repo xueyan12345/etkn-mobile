@@ -15,11 +15,17 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -152,6 +158,18 @@ private fun TabPager(tabs: List<TopLevel>, pager: PagerState, vertical: Boolean)
      *  · `beyondViewportPageCount = 0` → 相邻页不预构建，不会再出现两页并排
      *  · 没有归位逻辑 → 不存在「自己翻页」的路径
      */
+    /**
+     * 2026-12-08（#392）**停止后非整页偏移自愈**。
+     *
+     * 内层横滑残余惯性可能把 pager 推到半页位置；
+     * 一旦滚动停下且 offset 不是 0，立刻滚回整数页。
+     * 这不是「自己翻页」——它只会回到 currentPage，不会换页。
+     */
+    LaunchedEffect(pager.isScrollInProgress, pager.currentPageOffsetFraction) {
+        if (!pager.isScrollInProgress && pager.currentPageOffsetFraction != 0f) {
+            pager.scrollToPage(pager.currentPage)
+        }
+    }
     val key = { page: Int -> tabs.getOrNull(page)?.name ?: page }
     val content: @Composable PagerScope.(Int) -> Unit = { page -> TabPage(tabs.getOrNull(page), pager.settledPage == page) }
     // Pages run the way the dock does. Beside a side dock they slide vertically and only the dock
@@ -226,12 +244,36 @@ private fun TabPager(tabs: List<TopLevel>, pager: PagerState, vertical: Boolean)
     }
 }
 
+/**
+ * 2026-12-08（#392）**只拦截横向残余嵌套滚动**。
+ *
+ * 内层 LazyRow / 轮播图滑到边缘时，没消费完的横向惯性会透传给外层 TabPager，
+ * 把相邻页拖出来卡成半页并排。
+ *
+ * 只在 onPostScroll / onPostFling 拦（内层已经先拿到手势）：
+ *  · onPreScroll 不动 → 轮播图、各 LazyRow 的正常左右滑动完全不受影响
+ *  · 只吃掉横向（x），纵向原样归还 → 页面上下滚动正常
+ */
+private val BlockHorizontalLeak = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        Offset(available.x, 0f)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(available.x, 0f)
+}
+
 @Composable
 private fun TabPage(tab: TopLevel?, active: Boolean) {
     // 首页 runs its poster under the side dock and insets the rest itself; other tabs just start after it.
     val inset = LocalStartInset.current
     val ownInset = tab == TopLevel.Home
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(start = if (ownInset) 0.dp else inset)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .nestedScroll(BlockHorizontalLeak)
+            .padding(start = if (ownInset) 0.dp else inset),
+    ) {
         CompositionLocalProvider(LocalTabActive provides active, LocalStartInset provides if (ownInset) inset else 0.dp) {
             when (tab) {
                 TopLevel.Home -> HomeScreen()
