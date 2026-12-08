@@ -100,9 +100,13 @@ class DoubanClient(private val http: OkHttpClient) {
     private fun doubanItem(raw: JsonObject, kind: DiscoverKind): DiscoverItem? {
         val doubanId = raw.str("id").ifEmpty { raw.str("douban_id") }
         if (doubanId.isEmpty()) return null
-        val poster = raw.obj("pic")?.str("normal")?.ifEmpty { raw.obj("pic")?.str("large").orEmpty() }
-            ?.ifEmpty { raw.obj("cover")?.str("url").orEmpty() }
-            ?: raw.str("poster_path")
+        val poster = listOf(
+            raw.obj("pic")?.str("normal"),
+            raw.obj("pic")?.str("large"),
+            raw.obj("cover")?.str("url"),
+            raw.str("cover_url"),
+            raw.str("poster_path"),
+        ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
         val vote = raw.obj("rating")?.double("value") ?: raw.double("vote_average") ?: 0.0
         val year = raw.str("year").ifEmpty {
             YEAR_RE.find(raw.str("card_subtitle"))?.value.orEmpty()
