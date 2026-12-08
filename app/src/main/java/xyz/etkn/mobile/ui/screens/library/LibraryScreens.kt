@@ -1048,16 +1048,19 @@ fun PosterGrid(
         snapshotFlow { shouldLoad }.collect { if (it) onLoadMore() }
     }
     /**
-     * 2026-12-06（媒体库列数与首页/探索页不一致）**常规海报库与探索页对齐：手机 3 列、平板 5 列**。
+     * 2026-12-06（媒体库列数与首页/探索页不一致）**常规海报库与探索页对齐**。
      *
      * 原来用 Adaptive(140/108dp)：平板竖屏 640dp 下只放得下 4 列，
      * 单张海报被拉到 ~141dp，比首页海报行和探索页大一圈；窄屏手机还可能掉成 2 列。
-     * 探索页固定 `if (screenW >= 600) 5 else 3`，这里照抄。
+     *
+     * 2026-12-08：与探索页同步改为按宽度自适应
+     * `if (screenW < 600) 3 else ((screenW - 20) / 130).coerceAtLeast(5)`，
+     * 保证手机 3 列、各尺寸平板竖/横屏下封面宽度都稳定在 ~112-128dp。
      *
      * 外部显式传了 cell（搜索页的音乐 140dp / MV 200dp）时保持原 Adaptive 行为。
      */
     val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val cols = if (screenW >= 600) 5 else 3
+    val cols = if (screenW < 600) 3 else ((screenW - 20) / 130).coerceAtLeast(5)
     LazyVerticalGrid(
         state = grid,
         columns = if (cell != null) GridCells.Adaptive(cell) else GridCells.Fixed(cols),

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -428,15 +429,17 @@ private fun DiscoverTopBar(
              * 它是「换数据源」的主切换，下面第二行只是分类/榜单的次级筛选，
              * 两行同高会看不出主次。
              */
-            IosSegmentedCapsule(
-                items = DiscoverSource.entries,
-                selected = source,
-                label = { it.label },
-                onSelect = onSource,
-                modifier = Modifier.fillMaxWidth(),
-                height = 38.dp,
-                fontSize = 15.sp,
-            )
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                IosSegmentedCapsule(
+                    items = DiscoverSource.entries,
+                    selected = source,
+                    label = { it.label },
+                    onSelect = onSource,
+                    modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                    height = 38.dp,
+                    fontSize = 15.sp,
+                )
+            }
         }
         /**
          * 2026-12-05（豆瓣榜单）**第二行**。
@@ -680,12 +683,12 @@ private fun DiscoverGrid(
      * ## 列数
      * ```
      * 手机   → 固定 3 列（每张约 112dp，与主页卡片同大）
-     * 平板   → 固定 5 列（卡片由屏宽均分，自动适应各种平板尺寸）
+     * 平板   → 按可用宽度自适应：((screenW - 20) / 130).coerceAtLeast(5)
+     *         8.8 寸竖屏 640dp → 5 列；11 寸横屏 1280dp → 9 列；14.6 寸横屏 1600dp → 12 列
      * ```
-     * 平板 5 列时单张会变窄（例如 1200dp 宽：约 (1200-40-48)/5 ≈ 222dp），
-     * 这是用户明确要的密度，不影响手机端。
+     * 封面宽度在所有平板上稳定在 ~112-128dp，与首页一致，不设列数上限。
      */
-    val cols = if (screenW >= 600) 5 else 3
+    val cols = if (screenW < 600) 3 else ((screenW - 20) / 130).coerceAtLeast(5)
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Fixed(cols),
