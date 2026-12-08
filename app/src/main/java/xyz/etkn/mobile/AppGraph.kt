@@ -14,7 +14,7 @@ import xyz.etkn.mobile.data.api.ImageUrls
 import xyz.etkn.mobile.data.api.ServerProbe
 import xyz.etkn.mobile.data.cast.Dlna
 import xyz.etkn.mobile.data.discover.DiscoverStore
-import xyz.etkn.mobile.data.discover.MoviePilotClient
+import xyz.etkn.mobile.data.discover.DoubanClient
 import xyz.etkn.mobile.data.downloads.Downloads
 import xyz.etkn.mobile.data.events.IngestNotices
 import xyz.etkn.mobile.data.events.ServerEvents
@@ -110,13 +110,13 @@ class AppGraph(val app: Application) {
     val discover = DiscoverStore()
 
     /**
-     * 2026-12-05（豆瓣数据源接入）**MoviePilot 客户端**（用户自建，默认 :3000）。
+     * 2026-12-08（豆瓣直连）**豆瓣客户端**。
      *
-     * 未配置地址/token 时 [MoviePilotClient.config] 的 `enabled` 为 false，
-     * 探索页不显示「豆瓣」入口，UI 与接入前完全一致。
-     * 走 [http.external]：第三方服务，不带 ETKN 凭据。
+     * 直接请求豆瓣公开只读接口（`m.douban.com/rexxar/api/v2/...`），
+     * 打开探索页默认显示「豆瓣榜单」，不需要任何配置。
+     * 走 [http.external]：第三方站点，不带 ETKN 凭据。
      */
-    val moviePilot by lazy { MoviePilotClient(http.external, app) }
+    val douban by lazy { DoubanClient(http.external) }
 
     /**
      * Item-level changes made from this device (favourite, metadata, images, delete …). Lists

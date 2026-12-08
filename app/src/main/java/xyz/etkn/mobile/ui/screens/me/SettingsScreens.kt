@@ -132,13 +132,6 @@ enum class SettingsPage(val title: String) {
      * 现在只做入口占位，点进去是一张空状态卡。
      */
     CacheManager("缓存管理"),
-    /**
-     * 2026-12-05（豆瓣数据源接入）**MoviePilot 配置页**。
-     *
-     * 填 MoviePilot 地址 + API Token（MP `app.env` 里的 `API_TOKEN`）。
-     * 配置后探索页出现「TMDb | 豆瓣」切换；清空后恢复纯 TMDb。
-     */
-    MoviePilot("MoviePilot"),
     Update("关于软件"),
 }
 
@@ -418,13 +411,6 @@ fun SettingsScreen(page: SettingsPage) {
                      * 这里先给出入口 + 空状态，后续接真实清理/查看功能。
                      */
                     SettingsPage.CacheManager -> CacheManagerScreen()
-                    /**
-                     * 2026-12-05（豆瓣数据源接入）**MoviePilot 配置页**。
-                     *
-                     * 保存/清空都写 [xyz.etkn.mobile.MoviePilotClient] 的 StateFlow，
-                     * 探索页 collect 它就会实时切换，这里不需要额外通知。
-                     */
-                    SettingsPage.MoviePilot -> MoviePilotSettings()
                     SettingsPage.Update -> AboutSettings(settings) { exportingLog = true }
                 }
             }

@@ -33,7 +33,7 @@ import xyz.etkn.mobile.ui.common.userMessage
 /** Poster wall: page numbers from 1, stops on an empty page or `total_pages` (≤ 500). */
 class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
     private val api = graph.api
-    private val mp = graph.moviePilot
+    private val douban = graph.douban
     private val _kind = MutableStateFlow(DiscoverKind.Movie)
     val kind: StateFlow<DiscoverKind> = _kind.asStateFlow()
     private val _filter = MutableStateFlow(DiscoverFilter())
@@ -46,15 +46,11 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
     private var loadJob: Job? = null
 
     /**
-     * 2026-12-05（豆瓣数据源接入）**数据源切换**。
+     * 2026-12-08（豆瓣直连）**默认落在「豆瓣榜单」**。
      *
-     * 2026-12-05（豆瓣榜单）：已配置 MoviePilot 时默认落在「豆瓣榜单」（用户点名的默认落点），
-     * 未配置时仍为 TMDb。MoviePilot 一旦被清空，任何非 TMDb 源都切回 TMDb 并 reload
-     * —— 否则会停在一个已经用不了的豆瓣列表上。
+     * 豆瓣改成客户端直连公开接口后不再需要任何配置，探索页一进来就是豆瓣榜单。
      */
-    private val _source = MutableStateFlow(
-        if (mp.config.value.enabled) DiscoverSource.DoubanCharts else DiscoverSource.Tmdb,
-    )
+    private val _source = MutableStateFlow(DiscoverSource.DoubanCharts)
     val source: StateFlow<DiscoverSource> = _source.asStateFlow()
     /** 当前选中的豆瓣榜单（只在 [DiscoverSource.DoubanCharts] 下有意义）。 */
     private val _chart = MutableStateFlow(DoubanChart.Showing)
@@ -72,15 +68,6 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
 
     init {
         reload()
-        /** MoviePilot 配置被清空 → 立刻回到 TMDb，不留在失效的豆瓣列表。 */
-        viewModelScope.launch {
-            mp.config.collect { config ->
-                if (!config.enabled && _source.value != DiscoverSource.Tmdb) {
-                    _source.value = DiscoverSource.Tmdb
-                    reload()
-                }
-            }
-        }
     }
 
     fun setKind(kind: DiscoverKind) {
@@ -125,7 +112,7 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
     /**
      * 2026-12-05（豆瓣数据源接入）**豆瓣模式下搜索自动切回 TMDb**。
      *
-     * MoviePilot 的豆瓣发现接口没有关键词参数（只有 sort/tags/page/count），
+     * 豆瓣发现接口没有关键词参数（只有 sort/tags/start/count），
      * 榜单接口更是只有 page/count，所以豆瓣两种模式下输入关键词无处可发。
      * 用户按了搜索却什么都不发生比提示更糟，这里直接切回 TMDb 并带上关键词
      * —— 搜索框回车行为不变，只是数据源跟着换。
@@ -179,16 +166,15 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /**
-     * 豆瓣一页。`totalPages` 由 MoviePilotClient 按「返回不足 30 条即最后一页」算出，
+     * 豆瓣一页。`totalPages` 由 DoubanClient 按「返回不足 30 条即最后一页」算出，
      * 这里只负责并进列表与结束判定。
      */
     private fun loadDouban(target: Int) {
-        val config = mp.config.value
         val kind = _kind.value
         val sort = _doubanSort.value
         val tags = _doubanTags.value
         loadJob = viewModelScope.launch {
-            runCatching { mp.fetchDouban(config, kind, sort, tags, target) }
+            runCatching { douban.fetchDouban(kind, sort, tags, target) }
                 .onSuccess { result ->
                     page = target
                     result.items.forEach(graph.discover::put)
@@ -202,14 +188,13 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /**
-     * 豆瓣榜单的一页。与 [loadDouban] 逻辑一致，只是取数走 [MoviePilotClient.fetchDoubanChart]。
+     * 豆瓣榜单的一页。与 [loadDouban] 逻辑一致，只是取数走 [DoubanClient.fetchDoubanChart]。
      * 榜单种类（电影/剧集）由 [DoubanChart.kind] 决定，与当前 `kind` 开关无关。
      */
     private fun loadDoubanChart(target: Int) {
-        val config = mp.config.value
         val chart = _chart.value
         loadJob = viewModelScope.launch {
-            runCatching { mp.fetchDoubanChart(config, chart, target) }
+            runCatching { douban.fetchDoubanChart(chart, target) }
                 .onSuccess { result ->
                     page = target
                     result.items.forEach(graph.discover::put)
@@ -228,7 +213,7 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
      * 换不到返回 null，由页面提示「未匹配到 TMDb 条目」。
      */
     suspend fun resolveDoubanTmdbId(item: DiscoverItem): String? =
-        runCatching { mp.resolveTmdbId(mp.config.value, item, api) }
+        runCatching { douban.resolveTmdbId(item, api) }
             .getOrNull()
             ?.also { tmdbId ->
                 graph.discover.put(item.copyWith("id" to JsonPrimitive(tmdbId)))
@@ -240,7 +225,7 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
      * 页面点击时用它判断能不能直接拿真实 TMDb id 跳转（0ms）；
      * 没解析过就先用 `douban:` 临时 id 进详情，由详情页后台补解析。
      */
-    fun cachedDoubanTmdbId(item: DiscoverItem): String? = mp.cachedTmdbId(item)
+    fun cachedDoubanTmdbId(item: DiscoverItem): String? = douban.cachedTmdbId(item)
 
     private fun loadOptions() {
         val kind = _kind.value
@@ -298,7 +283,7 @@ class DiscoverDetailViewModel(private val graph: AppGraph, id: String, kind: Dis
             var effective = current
             if (current.id.startsWith("douban:")) {
                 val realId = runCatching {
-                    graph.moviePilot.resolveTmdbId(graph.moviePilot.config.value, current, api)
+                    graph.douban.resolveTmdbId(current, api)
                 }.getOrNull()
                 if (realId == null) {
                     _extras.update { it.copy(seasonsLoading = false) }

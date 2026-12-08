@@ -132,7 +132,6 @@ fun DiscoverScreen() {
     val chart by vm.chart.collectAsStateWithLifecycle()
     val doubanSort by vm.doubanSort.collectAsStateWithLifecycle()
     val doubanTags by vm.doubanTags.collectAsStateWithLifecycle()
-    val mpConfig by LocalContext.current.graph.moviePilot.config.collectAsStateWithLifecycle()
     /**
      * 2026-12-06：`LocalContext.current` 是 @Composable 调用，不能在点击回调里取。
      * 这里提前拿到 graph，下面的卡片点击 lambda 直接用。
@@ -284,10 +283,10 @@ fun DiscoverScreen() {
             kind = kind,
             onKind = vm::setKind,
             /**
-             * MoviePilot 未配置时传 null：顶栏内部据此完全不画数据源切换条，
+             * 豆瓣直连后始终有数据源：顶栏据此画「TMDb | 豆瓣」切换条，
              * 这就是"未配置时 UI 100% 保持原样"的落点。
              */
-            source = if (mpConfig.enabled) source else null,
+            source = source,
             onSource = vm::setSource,
             /**
              * 2026-12-05（豆瓣榜单）榜单模式下服务端只支持 page/count，没有排序与标签，
@@ -349,7 +348,7 @@ fun DiscoverScreen() {
 private fun DiscoverTopBar(
     kind: DiscoverKind,
     onKind: (DiscoverKind) -> Unit,
-    /** null = MoviePilot 未配置 → 不画数据源切换条（UI 与接入前一致）。 */
+    /** null = 不画数据源切换条；豆瓣直连后恒为非空。 */
     source: DiscoverSource?,
     onSource: (DiscoverSource) -> Unit,
     /** 负数 = 不画筛选按钮（豆瓣榜单模式，服务端没有排序/标签）。 */
@@ -415,7 +414,7 @@ private fun DiscoverTopBar(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         /**
-         * 2026-12-05（豆瓣数据源接入）**数据源切换条**（仅 MoviePilot 已配置时出现）。
+         * 2026-12-05（豆瓣数据源接入）**数据源切换条**。
          *
          * 放在「电影 | 剧集」分段控件**上方**，同一套视觉：
          * 浅灰底槽 `#E3E3E8` + 白色选中块 + 9dp 圆角。

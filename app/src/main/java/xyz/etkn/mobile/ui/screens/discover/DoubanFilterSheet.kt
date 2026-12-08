@@ -39,7 +39,7 @@ import xyz.etkn.mobile.ui.components.PillGap
  * 地区  多选：华语 欧美 韩国 日本 中国大陆 美国 中国香港 中国台湾 英国
  * 年代  多选：2026 2025 2024 2023 2022 2021 2020年代 2010年代 2000年代
  * ```
- * 标签全部按 MoviePilot 的 `tags` 原样逗号拼接传给服务端（不做本地映射）。
+ * 标签全部按豆瓣 `tags` 原样逗号拼接传给服务端（不做本地映射）。
  *
  * 复用 `FilterSheet` 里的视觉组件（`FilterGroup` / `IosSegmented` / `IosFilterChip` /
  * `IosSegmented`），保证两个面板看起来是同一套东西。
