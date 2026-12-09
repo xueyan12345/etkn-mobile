@@ -24,7 +24,7 @@ import xyz.etkn.mobile.data.discover.SharedMusicItem
 
 /** What a search looks through; 影视 by default. */
 enum class SearchScope(val label: String, val hint: String, val none: String) {
-    Video("影视", "搜索电影、剧集", "没有找到相关影视"),
+    Video("影视", "搜索电影、剧集或演员", "没有找到相关影视"),
     Music("音乐", "搜索专辑、歌手", "没有找到相关音乐"),
     MusicVideo("MV", "搜索 MV", "没有找到相关 MV"),
 }

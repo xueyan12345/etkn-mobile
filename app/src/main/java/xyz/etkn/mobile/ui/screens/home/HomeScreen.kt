@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,8 +18,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -29,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -86,6 +91,7 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
     val nav = LocalNav.current
     val list = rememberLazyListState()
     val screenHeight = windowSizeDp().height
+    /** 2026-12-09：「媒体库」右侧放大镜 → 搜索页。 */
     val wide = LocalWindowLayout.current.wide
     // Tablets: a cinematic band instead of a near-full-screen poster.
     val heroHeight = if (wide) (screenHeight * 0.58f).coerceIn(380.dp, 560.dp) else (screenHeight * 0.64f).coerceIn(420.dp, 620.dp)
@@ -281,7 +287,29 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
             // 长按封面 → 弹服务端功能菜单（生成封面/提取缩略图/扫描/刷新），非管理员自动不出菜单项。
             if (!hideLibraries) {
             // #295：第一个区块去掉顶部 18dp，避免「媒体库」上方多一行空行
-            shelf("libraries", "媒体库", data.libraries, onMore = null, showChevron = false, topPadding = 0.dp) { library ->
+            shelf(
+                key = "libraries",
+                title = "媒体库",
+                items = data.libraries,
+                onMore = null,
+                showChevron = false,
+                topPadding = 0.dp,
+                trailing = {
+                    IconButton(
+                        onClick = { nav.to(xyz.etkn.mobile.ui.nav.SearchRoute) },
+                        modifier = Modifier
+                            .padding(end = (Etkn.space.screen - 8.dp).coerceAtLeast(0.dp))
+                            .size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "搜索",
+                            tint = Color(0xFF000000),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                },
+            ) { library ->
                 val anchor = xyz.etkn.mobile.ui.actions.rememberPopupAnchor()
                 val actions = buildList {
                     if (canManage) {

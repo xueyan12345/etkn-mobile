@@ -236,7 +236,7 @@ fun SearchScreen() {
                     if (recentTerms.isEmpty()) {
                         MessageState(
                             when (scope) {
-                                SearchScope.Video -> "输入片名或剧名开始搜索"
+                                SearchScope.Video -> "输入片名、剧名或演员开始搜索"
                                 SearchScope.Music -> "输入歌名、专辑或歌手开始搜索"
                                 SearchScope.MusicVideo -> "输入 MV 名称开始搜索"
                             },

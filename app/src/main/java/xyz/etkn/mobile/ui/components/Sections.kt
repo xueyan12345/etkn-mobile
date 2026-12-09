@@ -46,6 +46,8 @@ fun SectionHeader(
     onMore: (() -> Unit)? = null,
     /** 有 onMore 就显示 > 并整行可点；没有就不显示箭头。 */
     showChevron: Boolean = true,
+    /** 2026-12-09：行尾附加控件（如「媒体库」右侧的搜索图标）。默认 null 不影响现有调用。 */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val arrow = showChevron && onMore != null
     val clickable = if (arrow) Modifier.clickable(onClick = onMore!!) else Modifier
@@ -110,6 +112,10 @@ fun SectionHeader(
                 modifier = Modifier.size(20.dp).padding(start = 2.dp, top = 1.dp),
             )
         }
+        if (trailing != null) {
+            if (arrow) Spacer(Modifier.weight(1f))
+            trailing()
+        }
     }
 }
 
@@ -138,10 +144,12 @@ fun Shelf(
      * 原因是这个 18dp 是给"模块之间"的，第一个区块照吃就多出一行空白。
      */
     topPadding: androidx.compose.ui.unit.Dp = 20.dp,
+    /** 2026-12-09：透传给 SectionHeader 的行尾控件。 */
+    trailing: (@Composable () -> Unit)? = null,
     itemContent: @Composable (Item) -> Unit,
 ) {
     Column(modifier.fillMaxWidth().padding(top = topPadding)) {
-        SectionHeader(title, onMore = onMore, showChevron = showChevron)
+        SectionHeader(title, onMore = onMore, showChevron = showChevron, trailing = trailing)
         val listState = rememberLazyListState()
         if (resetKey != null) {
             LaunchedEffect(resetKey) {
@@ -171,10 +179,12 @@ fun LazyListScope.shelf(
     resetKey: Any? = null,
     /** 见 [Shelf]：第一个区块传 0 可去掉顶部多出的空行。 */
     topPadding: androidx.compose.ui.unit.Dp = 24.dp,
+    /** 2026-12-09：透传给 Shelf / SectionHeader 的行尾控件。 */
+    trailing: (@Composable () -> Unit)? = null,
     itemContent: @Composable (Item) -> Unit,
 ) {
     if (items.isEmpty()) return
     item(key = key, contentType = "shelf") {
-        Shelf(title, items, onMore = onMore, showChevron = showChevron, resetKey = resetKey, topPadding = topPadding, itemContent = itemContent)
+        Shelf(title, items, onMore = onMore, showChevron = showChevron, resetKey = resetKey, topPadding = topPadding, trailing = trailing, itemContent = itemContent)
     }
 }

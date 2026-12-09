@@ -359,16 +359,74 @@ class EtknApi(
      *
      * 不会串用户：结果由 `Users/{uid}` 的库权限过滤，xy 账号搜这些词仍是 0 条。
      */
-    suspend fun search(term: String, start: Int, limit: Int): ItemsPage {
-        val path = query(
-            "${u()}/Items",
-            "Recursive" to true, "IncludeItemTypes" to "Movie,Series,Video", "Limit" to limit, "StartIndex" to start,
-            "SortBy" to "SortName", "Fields" to "PrimaryImageAspectRatio,Overview,ProductionYear,CommunityRating,TMDbRating,UserData",
-            "SearchTerm" to term,
-        )
-        val result = get(path)
-        val items = result.items()
-        return ItemsPage(items, result.int("TotalRecordCount", start + items.size))
+    suspend fun search(term: String, start: Int, limit: Int): ItemsPage = coroutineScope {
+        val titleDeferred = async {
+            val path = query(
+                "${u()}/Items",
+                "Recursive" to true, "IncludeItemTypes" to "Movie,Series,Video", "Limit" to limit, "StartIndex" to start,
+                "SortBy" to "SortName", "Fields" to "PrimaryImageAspectRatio,Overview,ProductionYear,CommunityRating,TMDbRating,UserData",
+                "SearchTerm" to term,
+            )
+            val result = get(path)
+            val items = result.items()
+            items to result.int("TotalRecordCount", start + items.size)
+        }
+
+        /**
+         * 2026-12-09 **按演员名搜索本地参演作品**。
+         *
+         * 用户口径：「本地媒体库支持按演员搜剧」。
+         *
+         * `/Persons?SearchTerm=` 找同名演员 → 取前 3 位 →
+         * 各自 `/Persons/{id}/Items` 取其参演的 Movie/Series，
+         * 与片名搜索结果合并去重。任一步异常都 runCatching 兜底为空，
+         * 绝不影响正常的片名搜索。
+         *
+         * 只在首页（start == 0）做，翻页时不重复请求演员。
+         */
+        val personWorksDeferred = async {
+            if (start != 0) return@async emptyList()
+            runCatching {
+                val persons = get(
+                    query(
+                        "/api/tv/Persons",
+                        "UserId" to s.userId,
+                        "SearchTerm" to term,
+                        "Limit" to 5,
+                    ),
+                ).items()
+                persons.take(3).map { person ->
+                    async {
+                        runCatching {
+                            get(
+                                query(
+                                    "/api/tv/Persons/${enc(person.id)}/Items",
+                                    "UserId" to s.userId,
+                                    "IncludeItemTypes" to "Movie,Series",
+                                    "StartIndex" to 0,
+                                    "Limit" to limit,
+                                    "Fields" to "PrimaryImageAspectRatio,Overview,ProductionYear,CommunityRating,TMDbRating,UserData",
+                                ),
+                            ).items()
+                        }.getOrDefault(emptyList())
+                    }
+                }.flatMap { it.await() }
+            }.getOrDefault(emptyList())
+        }
+
+        val (titleItems, titleTotal) = titleDeferred.await()
+        val personWorks = personWorksDeferred.await()
+        if (personWorks.isEmpty()) {
+            return@coroutineScope ItemsPage(titleItems, titleTotal)
+        }
+        val merged = (titleItems + personWorks).distinctBy { it.id }
+        val total = if (titleItems.size < limit) {
+            merged.size
+        } else {
+            val extra = merged.size - titleItems.size
+            titleTotal + extra
+        }
+        ItemsPage(merged, total)
     }
 
     /**
