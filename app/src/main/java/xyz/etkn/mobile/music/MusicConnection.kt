@@ -1755,9 +1755,10 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * ② 重试仍失败就先看本地缓存，命中则直接用缓存播放（不联网）。
          * ③ 本地也没有才按原逻辑抛出。
          */
-        var info: xyz.etkn.mobile.data.model.PlaybackInfo? = null
-        var lastNetError: Throwable? = null
-        if (resolved[id] == null) {
+        var pendingInfo: xyz.etkn.mobile.data.model.PlaybackInfo? = null
+        val offlineSpec: DataSpec? = if (resolved[id] == null) runBlocking {
+            var info: xyz.etkn.mobile.data.model.PlaybackInfo? = null
+            var lastNetError: Throwable? = null
             for (attempt in 0 until 3) {
                 try {
                     info = graph.api.playbackInfo(id, audio = true)
@@ -1774,7 +1775,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     "ETKN-Music",
                     "resolve 网络异常(第 ${attempt + 1} 次) id=$id: ${lastNetError?.javaClass?.simpleName}",
                 )
-                if (attempt < 2) kotlinx.coroutines.delay(900L)
+                if (attempt < 2) delay(900L)
             }
             if (info == null && lastNetError != null) {
                 val store = MusicCache.get(context)
@@ -1785,7 +1786,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                         "ETKN-Music",
                         "resolve 断网但命中本地缓存(${cachedBytes}B)，离线续播 id=$id",
                     )
-                    return spec
+                    return@runBlocking spec
                         .withUri(Uri.parse("http://localhost/cached/$id"))
                         .buildUpon()
                         .setKey(cacheKey)
@@ -1793,9 +1794,15 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 }
                 throw lastNetError!!
             }
+            pendingInfo = info
+            null
+        } else {
+            null
         }
+        offlineSpec?.let { return it }
         val entry = resolved[id] ?: runBlocking {
-            val okInfo = info ?: graph.api.playbackInfo(id, audio = true)
+            val okInfo = pendingInfo ?: graph.api.playbackInfo(id, audio = true)
+            pendingInfo = null
             val source = okInfo.sources.firstOrNull()
                 ?: throw IllegalStateException("这首歌暂无可播放版本")
             val url = PlaybackAddress.music(
