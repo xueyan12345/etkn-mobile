@@ -1707,7 +1707,32 @@ class VideoSession(
          */
         val engineNow = engine
         val cacheMaxBytes = settings.cacheDiskGb.coerceIn(0, 200).toLong() * 1024L * 1024L * 1024L
-        val playUri: android.net.Uri = if (cacheMaxBytes > 0 && engineNow == Engine.Mpv) {
+        /**
+         * 2026-12-09 **mpv 只有「非 AVI 且本地已有缓存分片」时才走 LocalProxy**。
+         *
+         * ## 为什么
+         * `.avi` 容器的索引 `idx1` 在文件末尾，`avidec` 解封装探测时会高频前后随机
+         * Range seek。而 `LocalProxy` 每次请求都 `Connection: close`，未命中缓存时
+         * 每次都要重新打上游 emby → 302 → 115cdn，几十次 `Broken pipe` /
+         * `Connection reset`，mpv 在 `MPV_EVENT_FILE_LOADED` 之前就卡死超时。
+         *
+         * 且当本地根本没写过任何分片时，只读代理既不能写缓存也没有命中收益，
+         * 纯属额外损耗 —— 不如直连上游，让 mpv 自己复用 HTTP/1.1 长连接。
+         *
+         * 判定「已有分片」用 `SimpleCache.getCachedBytes(key, 0, MAX) > 0`：
+         * `VideoCache` 里没有 `getCachedSpans`，这是 SimpleCache 自带的连续区间统计。
+         * 缓存 key 就是 DataSpec.key = itemId（见 VideoCache.keyFactory）。
+         */
+        val hasCachedSpans = cacheMaxBytes > 0L && runCatching {
+            xyz.etkn.mobile.player.cache.VideoCache
+                .cacheForProxy(context, cacheMaxBytes)
+                ?.getCachedBytes(current.id, 0L, Long.MAX_VALUE)
+                ?.let { it > 0L } == true
+        }.getOrDefault(false)
+        val isAvi = chosen.container.equals("avi", ignoreCase = true)
+        val playUri: android.net.Uri = if (
+            cacheMaxBytes > 0 && engineNow == Engine.Mpv && hasCachedSpans && !isAvi
+        ) {
             /**
              * 用户口径（2026-11-27）**代理用只读数据源**（修 502）。
              * 写入只由 preloadAhead 一条流负责，见 VideoCache.readOnlyDataSource 的说明。

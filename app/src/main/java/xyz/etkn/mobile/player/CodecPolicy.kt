@@ -87,7 +87,7 @@ object CodecPolicy {
         // 注意：**不要**给这些选 mpv —— mpv 硬解它们会失败且不回退（#206 实测）
         put("mpeg2video", Choice(Engine.Exo, Decoder.Software, "MPEG-2：实测 Exo+FFmpeg 5ms，mpv 硬解失败"))
         put("mpeg1video", Choice(Engine.Exo, Decoder.Software, "MPEG-1：Exo+FFmpeg"))
-        put("mpeg4", Choice(Engine.Exo, Decoder.Software, "MPEG-4 Part2 (DivX/XviD)：Exo+FFmpeg"))
+        put("mpeg4", Choice(Engine.Mpv, Decoder.Software, "MPEG-4 Part2 (DivX/XviD)：NextLib 不含 mpeg4 视频解码，且系统硬解易崩，交给 mpv"))
         put("msmpeg4v1", Choice(Engine.Exo, Decoder.Software, "MS-MPEG4 v1：Exo+FFmpeg"))
         put("msmpeg4v2", Choice(Engine.Exo, Decoder.Software, "MS-MPEG4 v2：Exo+FFmpeg"))
         put("msmpeg4v3", Choice(Engine.Exo, Decoder.Software, "MS-MPEG4 v3：Exo+FFmpeg"))
