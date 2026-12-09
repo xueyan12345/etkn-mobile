@@ -1703,6 +1703,32 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         return player
     }
 
+    /**
+     * 2026-12-09 **判断异常链里有没有「瞬时网络错误」**。
+     *
+     * `ApiClient.kt` 的 `Call.await()` 会把底层 `UnknownHostException` / `IOException`
+     * 包进 `EtknException.Network(cause)` —— 它不是 `IOException` 子类，
+     * 所以只 `catch (e: UnknownHostException)` 一次都触发不了。
+     * 必须顺着 `cause` 链往下看。
+     */
+    private fun isTransientNetworkError(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        var depth = 0
+        while (cur != null && depth < 8) {
+            if (cur is xyz.etkn.mobile.data.net.EtknException.Network ||
+                cur is java.net.UnknownHostException ||
+                cur is java.net.ConnectException ||
+                cur is java.net.SocketTimeoutException ||
+                cur is java.io.IOException
+            ) {
+                return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
     /** Runs on the loader thread; blocking here is expected by ResolvingDataSource. */
     private fun resolve(spec: DataSpec): DataSpec {
         if (spec.uri.scheme != SCHEME) return spec
@@ -1756,31 +1782,67 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * ③ 本地也没有才按原逻辑抛出。
          */
         var pendingInfo: xyz.etkn.mobile.data.model.PlaybackInfo? = null
+        /**
+         * 2026-12-09 **本地完整缓存优先，零等待起播**。
+         *
+         * 上一版无论缓存有没有，都先阻塞请求 `playbackInfo` ——
+         * 刚连上 CarLife Wi-Fi 时网络没切过来就卡在那里。
+         * 现在先看磁盘：整首都在缓存里就直接播，网络请求丢到后台补
+         * `playbackInfo`（补 sourceId / 歌词用，失败也不影响出声）。
+         */
+        val cacheStore = MusicCache.get(context)
+        val cacheKeyNow = MusicCache.cacheKeyFor(id)
+        val fullyCached = cacheStore != null && runCatching {
+            cacheStore.isCached(cacheKeyNow, 0L, Long.MAX_VALUE)
+        }.getOrDefault(false)
+        if (fullyCached && resolved[id] == null) {
+            android.util.Log.i("ETKN-Music", "resolve 命中完整本地缓存，零等待直接起播 id=$id")
+            graph.scope.launch {
+                runCatching {
+                    val bgInfo = graph.api.playbackInfo(id, audio = true)
+                    val s = bgInfo.sources.firstOrNull() ?: return@runCatching
+                    val u = PlaybackAddress.music(
+                        s, active.server, active.token, active.userId, bgInfo.playSessionId,
+                    )
+                    resolved[id] = Resolved(u, bgInfo.playSessionId, s.id, s.runTimeTicks, s.size)
+                    if (s.size > 0L) sourceBytes[id] = s.size
+                    if (_state.value.current?.id == id && _state.value.sourceId == null) {
+                        _state.value = _state.value.copy(sourceId = s.id)
+                        runCatching { saveMemory() }
+                    }
+                }
+            }
+            return spec
+                .withUri(Uri.parse("http://localhost/cached/$id"))
+                .buildUpon()
+                .setKey(cacheKeyNow)
+                .build()
+        }
         val offlineSpec: DataSpec? = if (resolved[id] == null) runBlocking {
             var info: xyz.etkn.mobile.data.model.PlaybackInfo? = null
-            var lastNetError: Throwable? = null
-            for (attempt in 0 until 3) {
+            var lastErr: Throwable? = null
+            /**
+             * 最多 6 次（首次 + 5 次重试），每次失败间隔 1s ——
+             * 给系统把默认路由从车机 Wi-Fi 切回移动网络留窗口。
+             */
+            for (attempt in 0 until 6) {
                 try {
                     info = graph.api.playbackInfo(id, audio = true)
-                    lastNetError = null
+                    lastErr = null
                     break
-                } catch (e: java.net.UnknownHostException) {
-                    lastNetError = e
-                } catch (e: java.net.ConnectException) {
-                    lastNetError = e
-                } catch (e: java.net.SocketTimeoutException) {
-                    lastNetError = e
+                } catch (e: Throwable) {
+                    if (!isTransientNetworkError(e)) throw e
+                    lastErr = e
                 }
                 android.util.Log.w(
                     "ETKN-Music",
-                    "resolve 网络异常(第 ${attempt + 1} 次) id=$id: ${lastNetError?.javaClass?.simpleName}",
+                    "resolve 网络未就绪(${attempt + 1}/6) id=$id: " +
+                        "${lastErr?.cause?.message ?: lastErr?.message}",
                 )
-                if (attempt < 2) delay(900L)
+                if (attempt < 5) delay(1_000L)
             }
-            if (info == null && lastNetError != null) {
-                val store = MusicCache.get(context)
-                val cacheKey = MusicCache.cacheKeyFor(id)
-                val cachedBytes = store?.getCachedBytes(cacheKey, 0L, Long.MAX_VALUE) ?: 0L
+            if (info == null && lastErr != null) {
+                val cachedBytes = cacheStore?.getCachedBytes(cacheKeyNow, 0L, Long.MAX_VALUE) ?: 0L
                 if (cachedBytes > 0L) {
                     android.util.Log.w(
                         "ETKN-Music",
@@ -1789,10 +1851,10 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     return@runBlocking spec
                         .withUri(Uri.parse("http://localhost/cached/$id"))
                         .buildUpon()
-                        .setKey(cacheKey)
+                        .setKey(cacheKeyNow)
                         .build()
                 }
-                throw lastNetError!!
+                throw lastErr!!
             }
             pendingInfo = info
             null
