@@ -574,6 +574,61 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                      * 已就绪 → 正常播放/暂停；未就绪 → 按键不生效（需先手动播放一次）。
                      */
 
+                    /**
+                     * 2026-12-09 **CarLife / Car+ 连接后「点下一首」唤醒续播**。
+                     *
+                     * ## 用户实测
+                     * ```
+                     * 「点击下一首无法唤醒或恢复播放上次音乐」
+                     * ```
+                     * 车机连上后按方向盘下一首，Media3 默认逻辑会把曲目切走，
+                     * 但播放器仍是暂停/IDLE 状态，用户听不到任何声音。
+                     *
+                     * ## 处理
+                     * 只在「没在播」时拦截：唤醒播放（不跳歌），然后 return SUCCESS，
+                     * 不让默认逻辑把歌切走却停在暂停。
+                     *
+                     * 正在播放 / 正在缓冲起播时不拦，走 super 正常切下一首。
+                     *
+                     * 命令必须用 `when` 精确匹配 —— Media3 的 COMMAND_* 是位掩码，
+                     * `COMMAND_SEEK_TO_NEXT = 9` 本身含 bit0，用 `and` 会把暂停键误判成切歌。
+                     */
+                    val notPlaying = !graph.music.player.isPlaying &&
+                        (!graph.music.player.playWhenReady ||
+                            graph.music.player.playbackState == Player.STATE_IDLE ||
+                            graph.music.player.playbackState == Player.STATE_ENDED)
+                    if (notPlaying) {
+                        val isSkipCommand = when (playerCommands) {
+                            Player.COMMAND_SEEK_TO_NEXT,
+                            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                            Player.COMMAND_SEEK_TO_PREVIOUS,
+                            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                            -> true
+
+                            else -> false
+                        }
+                        if (isSkipCommand) {
+                            val p = graph.music.player
+                            if (p.mediaItemCount > 1) {
+                                // 队列已恢复：就地续播，不跳歌
+                                if (p.playbackState == Player.STATE_IDLE ||
+                                    p.playbackState == Player.STATE_ENDED
+                                ) {
+                                    p.prepare()
+                                }
+                                p.play()
+                            } else {
+                                // 冷启动只有占位曲目 / 队列为空：恢复完整队列与上次进度
+                                graph.music.resumeRemembered()
+                            }
+                            android.util.Log.i(
+                                "ETKN-Music",
+                                "未在播收到切歌命令 cmd=$playerCommands → 唤醒继续播放",
+                            )
+                            return androidx.media3.session.SessionResult.RESULT_SUCCESS
+                        }
+                    }
+
                     return super.onPlayerCommandRequest(mediaSession, controller, playerCommands)
                 }
 

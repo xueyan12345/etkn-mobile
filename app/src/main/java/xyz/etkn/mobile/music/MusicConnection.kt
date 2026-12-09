@@ -1738,11 +1738,70 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             android.util.Log.i("ETKN-Music", "resolve: 等待登录态恢复成功，继续解析")
         } ?: throw IllegalStateException("未登录")
         android.util.Log.i("ETKN-Music", "resolve 回源 id=$id")
+        /**
+         * 2026-12-09 **刚连上 CarLife Wi-Fi 时短暂无网不要直接失败**。
+         *
+         * ## 用户实测
+         * ```
+         * 「刚连上无网 CarLife Wi-Fi 时因 UnknownHostException 直接报错退回 IDLE」
+         * ```
+         * 车机 Wi-Fi 没有外网，连上的瞬间系统路由还挂在它上面，
+         * DNS 解析失败 → `playbackInfo` 抛 `UnknownHostException`
+         * → 播放器报错退回 IDLE，用户看到「连上就停」。
+         *
+         * ## 处理
+         * ① 瞬时网络异常重试 3 次，每次隔 900ms ——
+         *    给系统把路由切到蜂窝留时间窗。
+         * ② 重试仍失败就先看本地缓存，命中则直接用缓存播放（不联网）。
+         * ③ 本地也没有才按原逻辑抛出。
+         */
+        var info: xyz.etkn.mobile.data.model.PlaybackInfo? = null
+        var lastNetError: Throwable? = null
+        if (resolved[id] == null) {
+            for (attempt in 0 until 3) {
+                try {
+                    info = graph.api.playbackInfo(id, audio = true)
+                    lastNetError = null
+                    break
+                } catch (e: java.net.UnknownHostException) {
+                    lastNetError = e
+                } catch (e: java.net.ConnectException) {
+                    lastNetError = e
+                } catch (e: java.net.SocketTimeoutException) {
+                    lastNetError = e
+                }
+                android.util.Log.w(
+                    "ETKN-Music",
+                    "resolve 网络异常(第 ${attempt + 1} 次) id=$id: ${lastNetError?.javaClass?.simpleName}",
+                )
+                if (attempt < 2) kotlinx.coroutines.delay(900L)
+            }
+            if (info == null && lastNetError != null) {
+                val store = MusicCache.get(context)
+                val cacheKey = MusicCache.cacheKeyFor(id)
+                val cachedBytes = store?.getCachedBytes(cacheKey, 0L, Long.MAX_VALUE) ?: 0L
+                if (cachedBytes > 0L) {
+                    android.util.Log.w(
+                        "ETKN-Music",
+                        "resolve 断网但命中本地缓存(${cachedBytes}B)，离线续播 id=$id",
+                    )
+                    return spec
+                        .withUri(Uri.parse("http://localhost/cached/$id"))
+                        .buildUpon()
+                        .setKey(cacheKey)
+                        .build()
+                }
+                throw lastNetError!!
+            }
+        }
         val entry = resolved[id] ?: runBlocking {
-            val info = graph.api.playbackInfo(id, audio = true)
-            val source = info.sources.firstOrNull() ?: throw IllegalStateException("这首歌暂无可播放版本")
-            val url = PlaybackAddress.music(source, active.server, active.token, active.userId, info.playSessionId)
-            Resolved(url, info.playSessionId, source.id, source.runTimeTicks, source.size)
+            val okInfo = info ?: graph.api.playbackInfo(id, audio = true)
+            val source = okInfo.sources.firstOrNull()
+                ?: throw IllegalStateException("这首歌暂无可播放版本")
+            val url = PlaybackAddress.music(
+                source, active.server, active.token, active.userId, okInfo.playSessionId,
+            )
+            Resolved(url, okInfo.playSessionId, source.id, source.runTimeTicks, source.size)
         }.also { resolved[id] = it }
         /**
          * 用户口径（2026-11-27，#2）**sourceId 一解析出来就立刻补存一次记忆**。

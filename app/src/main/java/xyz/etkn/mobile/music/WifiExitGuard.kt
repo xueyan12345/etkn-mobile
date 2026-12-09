@@ -420,7 +420,17 @@ object WifiExitGuard {
                 runCatching { context.graph.music.pause() }
             }
             delay(120)
-            runCatching { context.graph.music.flushMemory() }
+            /**
+             * 2026-12-09 **flushMemory 必须回主线程**。
+             *
+             * 日志实证：这段在 `DefaultDispatcher-worker-4` 执行时，
+             * `flushMemory()` 内部读 `_player?.currentPosition` 抛
+             * `IllegalStateException: Player is accessed on the wrong thread`，
+             * 导致退出前进度没落盘 —— 下次进来续播位置是旧的。
+             */
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                runCatching { context.graph.music.flushMemory() }
+            }
             delay(120)
             android.util.Log.i("ETKN-WifiExit", "进度已落盘 → 再清理会话")
             /**
