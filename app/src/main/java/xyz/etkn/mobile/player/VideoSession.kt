@@ -2751,6 +2751,10 @@ class VideoSession(
             SkipSegment.Kind.Intro -> {
                 if (autoSkippedIntro) return false
                 autoSkippedIntro = true
+                android.util.Log.i(
+                    "ETKN-Skip",
+                    "autoSkip Intro start=${segment.startMs}ms end=${segment.endMs}ms",
+                )
                 player?.seekTo(segment.endMs)
                 true
             }
@@ -2855,7 +2859,13 @@ class VideoSession(
     fun skip(segment: SkipSegment) {
         val player = player ?: return
         when (segment.kind) {
-            SkipSegment.Kind.Intro -> player.seekTo(segment.endMs)
+            SkipSegment.Kind.Intro -> {
+                android.util.Log.i(
+                    "ETKN-Skip",
+                    "manualSkip Intro start=${segment.startMs}ms end=${segment.endMs}ms",
+                )
+                player.seekTo(segment.endMs)
+            }
             SkipSegment.Kind.Credits -> if (_ui.value.next != null) playNext(completed = true) else player.seekTo(player.duration.coerceAtLeast(0))
         }
     }

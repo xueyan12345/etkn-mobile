@@ -42,9 +42,35 @@ class DanmakuFeed(
 
     fun tick() {
         if (closed) return
-        if (!player.isPlaying) {
-            request?.cancel()
-            request = null
+        /**
+         * 2026-12-11 **区分「真暂停」与「seek/跳片头缓冲中」**。
+         *
+         * 旧写法是 `if (!player.isPlaying)`。跳片头时
+         * `player.seekTo(segment.endMs)` 会让播放器短暂进入
+         * `STATE_BUFFERING`，而 `isPlaying` 在缓冲期间**恒为 false**
+         * （ExoPlayer 与 MpvPlayer 表现一致）。
+         *
+         * 于是 `VideoSession.onEvents` 一回调到这里，刚发出去的
+         * `start=0` 首屏弹幕请求就被 cancel 掉 —— 而服务端此时
+         * 往往正在做首次匹配，被打断后重发极易撞上 `busy` / `stale`，
+         * 再触发 15 秒重试冷却。用户看到的现象就是「跳片头跟拉弹幕冲突」。
+         *
+         * 真正的暂停/停止要看 `playWhenReady`（用户意图）与
+         * `playbackState`（IDLE/ENDED 表示确实不在播），
+         * 而不是缓冲期的 `isPlaying`。
+         */
+        val pausedOrStopped = !player.playWhenReady ||
+            player.playbackState == Player.STATE_IDLE ||
+            player.playbackState == Player.STATE_ENDED
+        if (pausedOrStopped) {
+            if (request != null) {
+                android.util.Log.i(
+                    "ETKN-Danmaku",
+                    "cancel target=$wanted reason=paused state=${player.playbackState} playWhenReady=${player.playWhenReady}",
+                )
+                request?.cancel()
+                request = null
+            }
             return
         }
         val position = player.currentPosition.coerceAtLeast(0)
@@ -52,7 +78,8 @@ class DanmakuFeed(
         if (current != base) {
             base = current
             retryAt = 0
-            if (request != null && (wanted < base || wanted > base + WINDOW)) {
+            if (request != null && !firstLoad && (wanted < base || wanted > base + WINDOW)) {
+                android.util.Log.i("ETKN-Danmaku", "cancel target=$wanted reason=window_shift base=$base")
                 request?.cancel()
                 request = null
             }
@@ -70,14 +97,20 @@ class DanmakuFeed(
         wanted = target
         var job: Job? = null
         job = scope.launch {
+            android.util.Log.i("ETKN-Danmaku", "fetch item=$itemId target=$target base=$base firstLoad=$firstLoad")
             val page = runCatching { api.danmaku(itemId, playSession, target) }
             if (closed || request !== job) return@launch
             request = null
             val result = page.getOrElse {
+                android.util.Log.i("ETKN-Danmaku", "fail target=$target err=${it.javaClass.simpleName}: ${it.message}")
                 if (primary) notice("弹幕拉取失败，稍后自动重试")
                 retryAt = SystemClock.elapsedRealtime() + RETRY_MS
                 return@launch
             }
+            android.util.Log.i(
+                "ETKN-Danmaku",
+                "result target=$target enabled=${result.enabled} status=${result.status} cues=${result.cues.size}",
+            )
             if (!result.enabled) {
                 onNotice("弹幕服务已关闭")
                 onServiceOff()
