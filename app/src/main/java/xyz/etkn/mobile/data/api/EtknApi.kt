@@ -373,44 +373,46 @@ class EtknApi(
         }
 
         /**
-         * 2026-12-09 **按演员名搜索本地参演作品**。
+         * 2026-12-10 **按演员名搜索本地参演作品**（服务端 1.0.26 起支持）。
          *
          * 用户口径：「本地媒体库支持按演员搜剧」。
          *
-         * `/Persons?SearchTerm=` 找同名演员 → 取前 3 位 →
-         * 各自 `/Persons/{id}/Items` 取其参演的 Movie/Series，
+         * `GET /Persons/{演员名}` 直接按名字拿 Person（id / 头像），
+         * 再 `/Persons/{id}/Items` 取其参演的 Movie/Series，
          * 与片名搜索结果合并去重。任一步异常都 runCatching 兜底为空，
          * 绝不影响正常的片名搜索。
+         *
+         * 实测（1.0.26）：
+         *   · 「郭京飞」→ person-16784，参演 8 部（漂白/极限挑战/驻站/黄雀…）
+         *   · 是**精确名字**匹配，`Persons/郭京` 返 404，不做模糊
+         *   · 不存在的名字返 404，被 runCatching 吃掉 → 当没有演员结果
+         *
+         * 旧写法 `/Persons?SearchTerm=` 在 1.0.17 及更早是 404，
+         * 别再回退到那个形状。
          *
          * 只在首页（start == 0）做，翻页时不重复请求演员。
          */
         val personWorksDeferred = async {
             if (start != 0) return@async emptyList()
             runCatching {
-                val persons = get(
-                    query(
-                        "/api/tv/Persons",
-                        "UserId" to s.userId,
-                        "SearchTerm" to term,
-                        "Limit" to 5,
-                    ),
-                ).items()
-                persons.take(3).map { person ->
-                    async {
-                        runCatching {
-                            get(
-                                query(
-                                    "/api/tv/Persons/${enc(person.id)}/Items",
-                                    "UserId" to s.userId,
-                                    "IncludeItemTypes" to "Movie,Series",
-                                    "StartIndex" to 0,
-                                    "Limit" to limit,
-                                    "Fields" to "PrimaryImageAspectRatio,Overview,ProductionYear,CommunityRating,TMDbRating,UserData",
-                                ),
-                            ).items()
-                        }.getOrDefault(emptyList())
-                    }
-                }.flatMap { it.await() }
+                val person = get(query("/api/tv/Persons/${enc(term)}", "UserId" to s.userId))
+                val pid = person.str("Id")
+                if (pid.isBlank()) {
+                    emptyList()
+                } else {
+                    runCatching {
+                        get(
+                            query(
+                                "/api/tv/Persons/${enc(pid)}/Items",
+                                "UserId" to s.userId,
+                                "IncludeItemTypes" to "Movie,Series",
+                                "StartIndex" to 0,
+                                "Limit" to limit,
+                                "Fields" to "PrimaryImageAspectRatio,Overview,ProductionYear,CommunityRating,TMDbRating,UserData",
+                            ),
+                        ).items()
+                    }.getOrDefault(emptyList())
+                }
             }.getOrDefault(emptyList())
         }
 
