@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.rememberHazeState
 import xyz.etkn.mobile.data.discover.DiscoverItem
 import xyz.etkn.mobile.data.discover.DiscoverKind
+import xyz.etkn.mobile.graph
 import xyz.etkn.mobile.ui.common.Load
 import xyz.etkn.mobile.ui.common.LocalWindowLayout
 import xyz.etkn.mobile.ui.common.graphViewModel
@@ -59,6 +61,7 @@ import xyz.etkn.mobile.ui.components.glassSource
 import xyz.etkn.mobile.ui.nav.DiscoverDetailRoute
 import xyz.etkn.mobile.ui.nav.LocalBottomInset
 import xyz.etkn.mobile.ui.nav.LocalNav
+import xyz.etkn.mobile.ui.screens.music.TrackRow
 import xyz.etkn.mobile.ui.nav.LocalTabActive
 import xyz.etkn.mobile.ui.screens.discover.DiscoverCard
 import xyz.etkn.mobile.ui.screens.library.PosterGrid
@@ -323,10 +326,84 @@ fun SearchScreen() {
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) {
                             when (scope) {
-                                SearchScope.Music -> PosterGrid(
-                                    paged, grid, vm::loadMore, vm::retry, top = top, cell = 140.dp,
-                                    card = { SquareCard(it, onClick = { open(it) }, width = null) }, onOpen = open,
-                                )
+                                /**
+                                 * 2026-12-10 **音乐结果改成列表行，与独立的音乐搜索页一致**。
+                                 *
+                                 * 用户反馈：全局搜索切到「音乐」时，歌曲和专辑都被渲染成
+                                 * 两列大正方形封面卡（`SquareCard`），跟音乐页的 `TrackRow`
+                                 * 列表不是一套样子，看起来像两个 App。
+                                 *
+                                 * 现在：歌曲用 `TrackRow`（小方图 + 歌名 + 歌手·专辑·时长 + 菜单），
+                                 * 专辑仍用 `SquareCard` 排在歌曲下方，各自带「歌曲 · N」「专辑 · N」小标题。
+                                 *
+                                 * 不能直接把 `PosterGrid` 换掉就完事 —— 它内部自带分页触发，
+                                 * 这里用 `LazyVerticalGrid` 自己实现，所以要照抄它的
+                                 * 「距底部 6 格就 loadMore」逻辑，否则长列表拉不动。
+                                 */
+                                SearchScope.Music -> {
+                                    val tracks = paged.items.filter { !it.isMusicGroup }
+                                    val albums = paged.items.filter { it.isMusicGroup }
+                                    val music = ctxSearch.graph.music
+                                    val needMore by remember(grid, paged.items.size, paged.endReached, paged.loading) {
+                                        derivedStateOf {
+                                            !paged.endReached && !paged.loading &&
+                                                (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >=
+                                                (grid.layoutInfo.totalItemsCount - 6).coerceAtLeast(0)
+                                        }
+                                    }
+                                    LaunchedEffect(needMore) {
+                                        if (needMore) vm.loadMore()
+                                    }
+                                    LazyVerticalGrid(
+                                        state = grid,
+                                        columns = GridCells.Adaptive(140.dp),
+                                        contentPadding = PaddingValues(
+                                            start = Etkn.space.screen,
+                                            end = Etkn.space.screen,
+                                            top = top,
+                                            bottom = LocalBottomInset.current + 12.dp,
+                                        ),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        if (tracks.isNotEmpty()) {
+                                            item(span = { GridItemSpan(maxLineSpan) }, key = "m-h-tracks") {
+                                                Text(
+                                                    "歌曲 · ${tracks.size}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                                )
+                                            }
+                                            tracks.forEachIndexed { index, track ->
+                                                item(span = { GridItemSpan(maxLineSpan) }, key = "m-t-${track.id}") {
+                                                    TrackRow(
+                                                        track = track,
+                                                        onClick = {
+                                                            keyboard?.hide()
+                                                            music.play(tracks, index, "search")
+                                                        },
+                                                        horizontalPadding = 0.dp,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (albums.isNotEmpty()) {
+                                            item(span = { GridItemSpan(maxLineSpan) }, key = "m-h-albums") {
+                                                Text(
+                                                    "专辑 · ${albums.size}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                                )
+                                            }
+                                            items(albums, key = { "m-a-${it.id}" }) { album ->
+                                                SquareCard(album, onClick = { open(album) }, width = null)
+                                            }
+                                        }
+                                    }
+                                }
                                 SearchScope.MusicVideo -> PosterGrid(
                                     paged, grid, vm::loadMore, vm::retry, top = top, cell = 200.dp,
                                     card = { LibraryTile(it, onClick = { open(it) }) }, onOpen = open,
