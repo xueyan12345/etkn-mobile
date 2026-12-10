@@ -134,14 +134,6 @@ data class Settings(
     // 用户口径（2026-11-23）：缓存与预加载六项（照参考图的缓存设置页）
     /** 预加载下一集（把下一集提前写进磁盘缓存）。 */
     val preloadNext: Boolean = true,
-    /**
-     * 2026-12-06（HDR 亮度激发）**强制以 HDR 色彩模式输出**，默认关闭。
-     *
-     * 关掉时播放器完全不声明 HDR 色彩模式（与改动前行为一致）；
-     * 打开且屏幕本身支持 HDR 时，窗口声明 COLOR_MODE_HDR，
-     * ColorOS 这类设备才会放开屏幕的 HDR 亮度余量。
-     */
-    val forceHdrOutput: Boolean = false,
     /** 内存侧前向缓冲上限（MB）。 */
     val cacheMemoryMb: Int = 400,
     /** 内存侧前向缓冲上限（秒）。 */
@@ -338,7 +330,6 @@ class AppSettings(private val context: Context) {
         val diagnosticsEnabled = booleanPreferencesKey("diagnostics_enabled")
         val heroMode = stringPreferencesKey("hero_mode")
         val preloadNext = booleanPreferencesKey("preload_next")
-        val forceHdrOutput = booleanPreferencesKey("force_hdr_output")
         val cacheMemoryMb = intPreferencesKey("cache_memory_mb")
         val cacheMemorySeconds = intPreferencesKey("cache_memory_seconds")
         val cacheDiskGb = intPreferencesKey("cache_disk_gb")
@@ -385,7 +376,6 @@ class AppSettings(private val context: Context) {
         diagnosticsEnabled = this[Keys.diagnosticsEnabled] ?: false,
         heroMode = enumOr(this[Keys.heroMode], HeroMode.Auto),
         preloadNext = this[Keys.preloadNext] ?: true,
-        forceHdrOutput = this[Keys.forceHdrOutput] ?: false,
         cacheMemoryMb = this[Keys.cacheMemoryMb] ?: 400,
         cacheMemorySeconds = this[Keys.cacheMemorySeconds] ?: 1200,
         cacheDiskGb = this[Keys.cacheDiskGb] ?: 10,
@@ -427,8 +417,6 @@ class AppSettings(private val context: Context) {
     // 用户口径（2026-11-23）：缓存设置六项的写入
     suspend fun setPreloadNext(value: Boolean) = context.settingsDataStore.edit { it[Keys.preloadNext] = value }
 
-    suspend fun setForceHdrOutput(value: Boolean) =
-        context.settingsDataStore.edit { it[Keys.forceHdrOutput] = value }
     suspend fun setCacheMemoryMb(value: Int) = context.settingsDataStore.edit { it[Keys.cacheMemoryMb] = value }
     suspend fun setCacheMemorySeconds(value: Int) = context.settingsDataStore.edit { it[Keys.cacheMemorySeconds] = value }
     suspend fun setCacheDiskGb(value: Int) = context.settingsDataStore.edit { it[Keys.cacheDiskGb] = value }

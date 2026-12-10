@@ -26,7 +26,6 @@ import androidx.media3.common.VideoSize
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -52,35 +51,6 @@ class PlayerActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        /**
-         * 2026-12-06（HDR 亮度激发）**按「设置 → 播放 → 强制开启 HDR 显示输出」决定是否声明**。
-         *
-         * ColorOS 这类设备只有在窗口明确以 HDR 色彩模式运行时，才会放开屏幕的 HDR 亮度余量；
-         * 不声明的话，HDR10 / 杜比视界片源也能播，但画面压在 SDR 亮度里，看着发闷发暗。
-         *
-         * 开关默认关闭 = 与改动前行为完全一致，用户自己想开才开。
-         * 再叠一层屏幕能力判断：SDR 屏硬设 HDR 色模式会触发异常的色彩映射。
-         * API 26 起才有 window.colorMode，低版本直接跳过。
-         */
-        val forceHdr = runCatching {
-            kotlinx.coroutines.runBlocking {
-                graph.settings.flow.first().forceHdrOutput
-            }
-        }.getOrDefault(false)
-        if (forceHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val hdrTypes = runCatching {
-                @Suppress("DEPRECATION")
-                val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    display
-                } else {
-                    windowManager.defaultDisplay
-                }
-                d?.hdrCapabilities?.supportedHdrTypes
-            }.getOrNull()
-            if (hdrTypes != null && hdrTypes.isNotEmpty()) {
-                window.colorMode = android.content.pm.ActivityInfo.COLOR_MODE_HDR
-            }
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }

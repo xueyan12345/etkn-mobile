@@ -418,32 +418,41 @@ class MpvPlayer(
             }
         }
         runCatching {
+            /**
+             * 2026-12-11 **修 HDR10 片源「播着播着变淡发灰」**。
+             *
+             * ## 三个叠加的错
+             *
+             * ```text
+             * ① target-colorspace-hint=true
+             *    已经把 HDR 压成 SDR（srgb/bt.709）的帧，又被系统按 HDR 表面合成一次，
+             *    等于双重映射，画面整体发淡。
+             * ② hdr-compute-peak=true
+             *    vo=gpu 是 OpenGL ES，没有 compute shader，这行只会刷警告：
+             *    "Disabling HDR peak computation (compute shaders=0, SSBO=1)"
+             *    实际完全不生效。
+             * ③ tone-mapping=auto
+             *    按片源自适应挑曲线，同一部片子里曲线切换会让中间调忽明忽暗。
+             * ```
+             *
+             * ## 现在的组合
+             *
+             * ```text
+             * target-trc=srgb / target-prim=bt.709   输出 SDR（不变）
+             * tone-mapping=bt.2390                   固定标准曲线，高光平滑、中间调饱和
+             * hdr-compute-peak=false                 vo=gpu 下本就无效，显式关掉免得刷警告
+             * target-colorspace-hint=false           不把 SDR 帧交给 HDR 表面二次合成
+             * video-output-levels=auto               亮度范围自动（Limited/Full 不搞错）
+             * ```
+             *
+             * 注意：**不要**改成 gpu-next —— 那会换掉整个渲染路径，
+             * 和这里只调色彩属性的目标不是一回事。
+             */
             MPVLib.setPropertyString("target-trc", "srgb")
             MPVLib.setPropertyString("target-prim", "bt.709")
-            MPVLib.setPropertyString("tone-mapping", "auto")
-            MPVLib.setPropertyBoolean("hdr-compute-peak", true)
-            /**
-             * 用户口径（2026-11-26）**修「杜比视界片源偏绿」**。
-             *
-             * 谷雨是杜比视界 profile 5（dvhe.05.08），日志实证 color=NA/NA/NA ——
-             * 这类片源的色彩信息在文件头里故意留空，颜色只能靠杜比元数据（RPU）驱动，
-             * 解码输出的是杜比专用色彩空间 IPTPQc2。
-             *
-             * 如果解码器/渲染链没认出这是 DV，就会把 IPTPQc2 当普通 BT709 解释，
-             * 典型症状就是整体偏绿（绿色通道被误读）。
-             *
-             * 这里显式告诉 mpv：
-             *  · 动态度量元数据要读（ Dulby Vision RPU）
-             *  · 遇到 DV 时按它的原生色彩空间解释，再转到 SDR
-             *  · 关闭「按容器猜测色彩」的错误路径
-             */
-            /**
-             * 只保留 Android/libplacebo 上真正生效的项：
-             *  · target-colorspace-hint：让渲染器按输出设备的能力做色域映射
-             *  · video-output-levels=auto：亮度范围自动（Limited/Full 不搞错）
-             * （d3d11-* 是 Windows 专用，Android 上无效，不要写）
-             */
-            MPVLib.setPropertyBoolean("target-colorspace-hint", true)
+            MPVLib.setPropertyString("tone-mapping", "bt.2390")
+            MPVLib.setPropertyBoolean("hdr-compute-peak", false)
+            MPVLib.setPropertyBoolean("target-colorspace-hint", false)
             MPVLib.setPropertyString("video-output-levels", "auto")
         }
         requestPause(!playWhenReady)

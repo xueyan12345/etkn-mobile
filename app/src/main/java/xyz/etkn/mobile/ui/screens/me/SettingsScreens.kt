@@ -342,16 +342,6 @@ fun SettingsScreen(page: SettingsPage) {
                             SwitchRow("后台播放", settings.backgroundPlay) { scope.launch { graph.settings.setBackgroundPlay(it) } }
                             SwitchRow("音乐音量平衡", settings.musicLoudnessBalance) { scope.launch { graph.settings.setMusicLoudnessBalance(it) } }
                             /**
-                             * 2026-12-06（HDR 亮度激发）**强制以 HDR 色彩模式输出**，默认关闭。
-                             *
-                             * 打开后播放器窗口向系统声明 COLOR_MODE_HDR，
-                             * ColorOS 这类设备才会放开屏幕 HDR 亮度余量；
-                             * 屏幕本身不支持 HDR 时该开关不会有任何效果。
-                             */
-                            SwitchRow("强制开启 HDR 显示输出", settings.forceHdrOutput) {
-                                scope.launch { graph.settings.setForceHdrOutput(it) }
-                            }
-                            /**
                              * 2026-11-29（#246）**「车载歌词」开关**。
                              *
                              * 用户原话：「箭头音乐也是……用CarLife投上去播放，它就显示」
