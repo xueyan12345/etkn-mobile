@@ -105,6 +105,15 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
     private var progressJob: Job? = null
     @Volatile private var session: ActiveSession? = null
 
+    /**
+     * 音乐音量平衡开关的实时快照（2026-12-10）。
+     *
+     * 播放器创建时通过 lambda 读它，所以这里必须**每次设置变化都同步**，
+     * 否则用户在设置里关掉后，播放器还按旧的 true 继续限幅。
+     * 默认 true 与 `Settings.musicLoudnessBalance` 的默认值一致。
+     */
+    @Volatile private var loudnessBalanceEnabled: Boolean = true
+
     private var _player: ExoPlayer? = null
     val player: ExoPlayer
         get() = _player ?: create().also { _player = it }
@@ -120,6 +129,8 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             runCatching {
                 graph.settings.flow.collect { st ->
                     MusicCache.setLimit(st.musicCacheMb)
+                    // 2026-12-10 音乐音量平衡：每帧 PCM 现读，改完立刻生效。
+                    loudnessBalanceEnabled = st.musicLoudnessBalance
                 }
             }
         }
@@ -1526,7 +1537,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          */
         val cached = MusicCache.dataSource(context, upstream, MusicCache.limitMb)
         val resolving = ResolvingDataSource.Factory(cached) { spec -> resolve(spec) }
-        val player = PlayerFactory.music(context, resolving)
+        val player = PlayerFactory.music(context, resolving) { loudnessBalanceEnabled }
         /**
          * 用户口径（2026-11-27，#83）**播放进度必须定期落盘**。
          *

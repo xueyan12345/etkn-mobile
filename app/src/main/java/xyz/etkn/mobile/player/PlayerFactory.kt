@@ -289,8 +289,42 @@ object PlayerFactory {
             .apply { addAnalyticsListener(PlaybackLog()) }
     }
 
-    fun music(context: Context, dataSource: DataSource.Factory): ExoPlayer {
-        val renderers = NextRenderersFactory(context)
+    fun music(
+        context: Context,
+        dataSource: DataSource.Factory,
+        /**
+         * 音乐音量平衡开关（2026-12-10）。
+         *
+         * 传 lambda 而不是 Boolean：设置里切开关时，下一块 PCM 就生效，
+         * 不需要重建播放器重走一遍缓冲。
+         * 默认 false 让所有老调用点保持原有行为不变。
+         */
+        loudnessBalance: () -> Boolean = { false },
+    ): ExoPlayer {
+        /**
+         * 把 [LoudnessLevelingAudioProcessor] 挂到 AudioSink 的处理链上。
+         *
+         * 只能改 [DefaultAudioSink.Builder.setAudioProcessors] —— 这是 PCM
+         * 送进 AudioTrack 前的最后一道，所以手机外放 / 蓝牙 / CarLife 车机
+         * / 有线耳机**听到的是同一份处理结果**，无需各处适配。
+         *
+         * 其余两个参数（float 输出、playbackParams）必须原样透传，
+         * 否则变速变调、float 直出这些既有能力会被这次改动悄悄关掉。
+         */
+        val renderers = object : NextRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): androidx.media3.exoplayer.audio.AudioSink =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(
+                        arrayOf(LoudnessLevelingAudioProcessor(loudnessBalance)),
+                    )
+                    .build()
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         return ExoPlayer.Builder(context, renderers)

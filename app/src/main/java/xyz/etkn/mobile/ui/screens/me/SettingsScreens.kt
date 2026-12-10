@@ -340,6 +340,7 @@ fun SettingsScreen(page: SettingsPage) {
                             ChoiceRow("默认倍速", listOf(1f, 1.25f, 1.5f, 2f), settings.defaultSpeed, { "${it}×" }) { scope.launch { graph.settings.setDefaultSpeed(it) } }
                             SwitchRow("自动连播", settings.autoPlayNext) { scope.launch { graph.settings.setAutoPlayNext(it) } }
                             SwitchRow("后台播放", settings.backgroundPlay) { scope.launch { graph.settings.setBackgroundPlay(it) } }
+                            SwitchRow("音乐音量平衡", settings.musicLoudnessBalance) { scope.launch { graph.settings.setMusicLoudnessBalance(it) } }
                             /**
                              * 2026-12-06（HDR 亮度激发）**强制以 HDR 色彩模式输出**，默认关闭。
                              *

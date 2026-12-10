@@ -201,6 +201,15 @@ data class Settings(
     /** Keep the sound of a video going when the app goes to the background. */
     val backgroundPlay: Boolean = false,
     /**
+     * 2026-12-10 **音乐音量平衡**（实时响度均衡 + 防削波限幅），默认开启。
+     *
+     * 实测曲库没有服务端 `NormalizationGain`、也没有 ReplayGain 标签，
+     * 603 首响度跨度 7.8 LU、5 首存在 +0.2~+2.1 dBTP 削波。
+     * 开启后在 PCM 阶段统一到 ≈ -14 dBFS 并压住峰值。
+     * 只作用于音乐播放器，不影响视频。
+     */
+    val musicLoudnessBalance: Boolean = true,
+    /**
      * 2026-11-29（#246）**车载歌词开关**。
      *
      * 用户原话：「箭头音乐也是之前我安装手机音安装箭头音乐，然后用CarLife
@@ -343,6 +352,7 @@ class AppSettings(private val context: Context) {
         val navPosition = stringPreferencesKey("nav_position")
         val ingestNotices = booleanPreferencesKey("ingest_notices")
         val backgroundPlay = booleanPreferencesKey("background_play")
+        val musicLoudnessBalance = booleanPreferencesKey("music_loudness_balance")
         val carLyrics = booleanPreferencesKey("car_lyrics")
     }
 
@@ -393,6 +403,7 @@ class AppSettings(private val context: Context) {
         navPosition = enumOr(this[Keys.navPosition], NavPosition.Side),
         ingestNotices = this[Keys.ingestNotices] ?: true,
         backgroundPlay = this[Keys.backgroundPlay] ?: false,
+        musicLoudnessBalance = this[Keys.musicLoudnessBalance] ?: true,
         carLyrics = this[Keys.carLyrics] ?: true,
     )
 
@@ -409,6 +420,7 @@ class AppSettings(private val context: Context) {
     suspend fun setTabs(value: Set<String>?) = context.settingsDataStore.edit { if (value == null) it.remove(Keys.tabs) else it[Keys.tabs] = value }
     suspend fun setNavPosition(value: NavPosition) = context.settingsDataStore.edit { it[Keys.navPosition] = value.name }
     suspend fun setBackgroundPlay(value: Boolean) = context.settingsDataStore.edit { it[Keys.backgroundPlay] = value }
+    suspend fun setMusicLoudnessBalance(value: Boolean) = context.settingsDataStore.edit { it[Keys.musicLoudnessBalance] = value }
     suspend fun setIngestNotices(value: Boolean) = context.settingsDataStore.edit { it[Keys.ingestNotices] = value }
     suspend fun setHeroMode(value: HeroMode) = context.settingsDataStore.edit { it[Keys.heroMode] = value.name }
 
