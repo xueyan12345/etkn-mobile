@@ -82,6 +82,23 @@ object VideoCache {
     @Volatile private var maxBytes: Long = 0L
 
     /**
+     * 2026-12-11 **预加载熔断名单**。
+     *
+     * 上游 `.strm` 直链返回 `Accept-Ranges` 为空（非 `bytes`）或 seek 分片
+     * `length <= 0` 时，`preloadLoop` 仍会往 `SimpleCache` 写分片，
+     * 结果把长度元数据写成错位的，ExoPlayer 直接
+     * `ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE`。
+     *
+     * 更糟的是 `VideoSession` 清了缓存并切核，后台 `tickCache` 还在
+     * 调 `preloadAhead` 把脏分片又写回去 —— 双核一起卡死。
+     *
+     * 所以对这类片源**整集禁用预加载**，让它老实走长连接直连。
+     * 用 ConcurrentHashMap.newKeySet 而不是普通 Set：`ResolvedRedirects`
+     * 在数据源线程写、`tickCache` 在播放线程读。
+     */
+    private val disabledPreloadIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
      * 取缓存实例（单例）。
      *
      * 注意：**同一个目录只能打开一个 SimpleCache**。之前我在多处调 get()，
@@ -213,6 +230,8 @@ object VideoCache {
         limitBytes: Long,
         limitMs: Long,
     ) {
+        // 2026-12-11 熔断：上游不支持 Range / 分片异常的片源不再写缓存。
+        if (disabledPreloadIds.contains(itemId)) return
         val store = cache ?: return
         if (totalBytes <= 0 || limitBytes <= 0 || url.isBlank()) return
         val upstream = preloadUpstream ?: return
@@ -337,6 +356,21 @@ object VideoCache {
         preloadTargetBytes = 0L
         preloadUrl = ""
     }
+
+    /**
+     * 2026-12-11 对某一集**永久禁用预加载**（本次进程内）。
+     *
+     * 用于 `.strm` 上游不支持 Range 或分片长度异常的场景：
+     * 这类片源写缓存只会写脏，不如完全不缓存。
+     * 若当前正在预加载的正是这一集，顺带停掉。
+     */
+    fun disablePreloadFor(itemId: String) {
+        if (itemId.isBlank()) return
+        disabledPreloadIds.add(itemId)
+        if (preloadItemId == itemId) stopPreload()
+    }
+
+    fun isPreloadDisabled(itemId: String): Boolean = disabledPreloadIds.contains(itemId)
 
     // ---------------------------------------------------------------- 查询
 

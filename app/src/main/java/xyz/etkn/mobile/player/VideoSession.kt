@@ -818,6 +818,8 @@ class VideoSession(
                 val sid = item?.id
                 if (!sid.isNullOrBlank()) {
                     xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
+                    // 2026-12-11 熔断：不清的话重试期间 tickCache 会把错位分片再写回去。
+                    xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
                 }
                 Log.w(
                     TAG,
@@ -876,7 +878,10 @@ class VideoSession(
                     val sid = item?.id
                     if (!sid.isNullOrBlank()) {
                         xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
-                        Log.w(TAG, "ENGINE_SWITCH 前清除错位缓存元数据 sid=$sid")
+                        // 2026-12-11 切到 mpv 后也不能再往 SimpleCache 写脏分片，
+                        // 否则 mpv 重建时 hasCachedSpans 仍为 true，又被拽回 LocalProxy。
+                        xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
+                        Log.w(TAG, "ENGINE_SWITCH 前清除错位缓存元数据并熔断预加载 sid=$sid")
                     }
                 }
                 val other = if (failed == Engine.Exo) Engine.Mpv else Engine.Exo
@@ -2125,7 +2130,12 @@ class VideoSession(
          */
         val readyElapsed = android.os.SystemClock.elapsedRealtime() - loadStartedAt
         val cacheUrlNow = currentUrl
-        if (cacheUrlNow != null && currentLength > 0 && effDurMs > 0 && readyElapsed >= PRELOAD_DELAY_MS) {
+        if (cacheUrlNow != null && currentLength > 0 && effDurMs > 0 &&
+            readyElapsed >= PRELOAD_DELAY_MS &&
+            // 2026-12-11 熔断：已判定上游不支持 Range / 分片异常的这一集不再写缓存，
+            // 否则清完元数据又被写回错位分片，双核连环卡死。
+            !xyz.etkn.mobile.player.cache.VideoCache.isPreloadDisabled(currentItem.id)
+        ) {
             xyz.etkn.mobile.player.cache.VideoCache.preloadAhead(
                 itemId = currentItem.id,
                 url = cacheUrlNow,

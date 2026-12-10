@@ -1018,7 +1018,18 @@ object PlaybackCache {
                     "preload next=${target.itemId} covered=${covered / 1048576}MB " +
                         "need=${needBytes / 1048576}MB ready=$ready",
                 )
-                if (ready) nextComplete = true
+                if (ready) {
+                    /**
+                     * 2026-12-11 **必须同时写 nextEpisodeId**。
+                     *
+                     * 只设 `nextComplete = true` 会让状态机自相矛盾：
+                     * `nextEpisodeId` 还是 null，下游读到的就是
+                     * `isNextReady=false currentComplete=false nextComplete=true next=null`
+                     * —— 「下一集已就绪」但不知道是哪一集，气泡逻辑直接拧巴。
+                     */
+                    nextEpisodeId = target.itemId
+                    nextComplete = true
+                }
             } catch (t: Throwable) {
                 android.util.Log.w("ETKN-Cache", "preload failed", t)
             } finally {

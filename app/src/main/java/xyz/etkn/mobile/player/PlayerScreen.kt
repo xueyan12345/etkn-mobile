@@ -454,30 +454,33 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
          *  · 不再在没有真实尺寸的时候覆盖 portrait
          */
         /**
-         * 用户口径（2026-11-24 第二次修正）**手机起播也要立刻横屏**。
+         * 2026-12-11 **不再在这里无条件抢跑横屏**。
          *
-         * 上一版我只给兜底机型（平板）设了 forceRotate，手机什么都没做：
-         *  · 平板上「画布旋转」立刻生效 → 一进就是横屏 ✓
-         *  · 手机上系统方向还没转 → 第一眼看到的是竖屏，之后才慢慢转过去 ✗
-         *    用户原话：「打开看到的第一眼是竖的，然后才恢复横屏」
+         * ## 旧行为与后果
          *
-         * 所以这里必须对【所有机型】都立刻请求横屏：
-         *  · 现在就用 applyOrientation(false) 发方向请求
-         *    → 手机系统立刻转到横屏，第一帧就是横的
-         *  · 但绝不能让它覆盖 portrait 状态（上一版的错）：
-         *    所以调用前把 portrait 记成「未定」，让服务端尺寸/播放器回调
-         *    拿到真实尺寸后可以无条件重新应用
+         * 原来这里对所有机型都 `requestedOrientation = USER_LANDSCAPE`
+         * （平板还额外 `forceRotate = true`），目的是让第一帧就是横的。
+         * 但 `LaunchedEffect(Unit)` 跑的时候 `ui.sources` 还没加载完，
+         * `server-size` 是 `0x0` —— 也就是根本不知道片子是横是竖。
+         *
+         * 于是竖屏片源（1080x1920）进来时：
+         * ```text
+         * Unit         → 强制横屏
+         * round=1      → onVideoSizeChanged 拿到 1080x1920 → 请求竖屏
+         * round=2      → 服务端尺寸预判也拿到 → 再请求一次
+         * ```
+         * 窗口被来回拧，实机表现就是「进去先横一下，又竖回来，还在抖」。
+         *
+         * ## 现在
+         *
+         * 真实方向一律由下面两处决定，它们都拿得到真实尺寸：
+         * ```text
+         * · LaunchedEffect(ui.item?.id, ui.sourceIndex)   ← 服务端尺寸预判
+         * · onVideoSizeChanged                             ← 播放器实际解码尺寸
+         * ```
+         * 代价是横屏片源第一帧可能略竖 —— 这是正确换来的：
+         * 方向只由真实尺寸决定，不再有「先横后竖」的抽搐。
          */
-        if (!manualOrientation) {
-            // 先请求横屏（手机系统立刻转；平板系统不认，由画布旋转兜底）
-            act?.let {
-                runCatching {
-                    it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
-                }
-            }
-            // 兜底机型：画布也立刻按横屏布局，避免「先竖后横」的一帧
-            if (needsCanvasRotation) forceRotate = true
-        }
     }
 
     /**
