@@ -776,13 +776,35 @@ class VideoSession(
             val isExpiredUrl = !offline && current != null &&
                 error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
                 (httpCode == 403 || httpCode == 410)
-            if (isExpiredUrl && urlRefreshAttempts < 2) {
+            /**
+             * 2026-12-12 **上游提前断流（EOFException）也要先原地刷直链，别直接切核**。
+             *
+             * 日志实证（18:46:31~34）：快进到 pos=4330s（约 4.42GB / 总 9855MB）时，
+             * 上游连续 3 次返回 `len=0 acceptRanges=null`，Exo 读 sample 抛
+             * `EOFException` → `ERROR_CODE_IO_UNSPECIFIED`。
+             *
+             * 旧逻辑只认 403/410 才刷新直链，EOF 直接落到 `ENGINE_SWITCH` 切 mpv。
+             * 但这种 EOF 多半是时效直链在长跳转位置失效，刷新一次就能续上；
+             * 切内核反而丢掉当前进度、重建解码器。
+             *
+             * 复用 `urlRefreshAttempts`（现成的 2 次配额，`load()` 里随换集重置），
+             * 不新增字段、不清缓存。真截断的文件第 3 次会自动跳过本分支，
+             * 按原逻辑切核或报错。
+             */
+            val hasEofCause = generateSequence<Throwable?>(error.cause) { it?.cause }
+                .take(6)
+                .any { it is java.io.EOFException }
+            val isUnexpectedEof = !offline && current != null &&
+                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED &&
+                hasEofCause
+            if ((isExpiredUrl || isUnexpectedEof) && urlRefreshAttempts < 2) {
                 val activeItem = item
                 if (activeItem != null) {
                     urlRefreshAttempts++
+                    val reason = if (isExpiredUrl) "直链过期(http=$httpCode)" else "上游提前断流(EOFException)"
                     Log.w(
                         TAG,
-                        "直链过期(http=$httpCode)，重新拉 playbackInfo 续播 " +
+                        "$reason，重新拉 playbackInfo 续播 " +
                             "attempt=$urlRefreshAttempts at ${position / 1000}s",
                     )
                     scope.launch {
