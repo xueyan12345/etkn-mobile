@@ -791,7 +791,7 @@ class VideoSession(
              * 不新增字段、不清缓存。真截断的文件第 3 次会自动跳过本分支，
              * 按原逻辑切核或报错。
              */
-            val hasEofCause = generateSequence<Throwable?>(error.cause) { it?.cause }
+            val hasEofCause = generateSequence(error.cause) { it.cause }
                 .take(6)
                 .any { it is java.io.EOFException }
             val isUnexpectedEof = !offline && current != null &&
