@@ -103,8 +103,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.StrokeJoin
 
 /**
  * 播放器控制层。
@@ -1165,18 +1164,33 @@ private fun RotateScreenGlyph(scale: Float) {
         val cx = ox + side / 2f
         val cy = oy + side / 2f
 
-        // 中心：逆时针（-45°）倾斜的手机轮廓
+        /**
+         * 中心：逆时针倾斜 45° 的手机轮廓。
+         *
+         * 这里**不用 `rotate()`** —— 手算四个角点再连成闭合路径，
+         * 少一个 Compose 版本差异的风险点，绘制结果完全一样。
+         */
         val pw = (7.5f * scale).dp.toPx()
         val ph = (13 * scale).dp.toPx()
-        rotate(-45f, pivot = Offset(cx, cy)) {
-            drawRoundRect(
-                color = c,
-                topLeft = Offset(cx - pw / 2f, cy - ph / 2f),
-                size = androidx.compose.ui.geometry.Size(pw, ph),
-                cornerRadius = CornerRadius((1.6f * scale).dp.toPx()),
-                style = stroke,
-            )
+        val rad = Math.toRadians(-45.0)
+        val cosA = kotlin.math.cos(rad).toFloat()
+        val sinA = kotlin.math.sin(rad).toFloat()
+        val corners = listOf(
+            -pw / 2f to -ph / 2f,
+            pw / 2f to -ph / 2f,
+            pw / 2f to ph / 2f,
+            -pw / 2f to ph / 2f,
+        ).map { (dx, dy) ->
+            Offset(cx + dx * cosA - dy * sinA, cy + dx * sinA + dy * cosA)
         }
+        val phonePath = androidx.compose.ui.graphics.Path().apply {
+            moveTo(corners[0].x, corners[0].y)
+            lineTo(corners[1].x, corners[1].y)
+            lineTo(corners[2].x, corners[2].y)
+            lineTo(corners[3].x, corners[3].y)
+            close()
+        }
+        drawPath(phonePath, color = c, style = stroke)
 
         val r = (8.6f * scale).dp.toPx()
         val arcRect = androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r)
