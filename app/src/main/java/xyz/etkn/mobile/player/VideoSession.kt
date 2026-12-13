@@ -2751,15 +2751,6 @@ class VideoSession(
      * 字幕/音轨偏好与 [playSource] 保持一致（本地字幕优先挂上）。
      */
     private fun playFromSimpleCache(base: Item, startMs: Long) {
-        val cacheMax = settings.cacheDiskGb.coerceIn(0, 200).toLong() * 1024L * 1024L * 1024L
-        val factory = xyz.etkn.mobile.player.cache.VideoCache.dataSource(
-            context = graph.app,
-            upstream = xyz.etkn.mobile.player.cache.httpFactory(
-                graph.http.media,
-                graph.identity.userAgent,
-            ),
-            maxBytes = cacheMax,
-        )
         /**
          * 引擎按设置走：Auto 一律 Exo（与 [engineForLocal] 一致）。
          * mpv 也能吃 CacheDataSource（数据源层面与内核无关），
@@ -2786,13 +2777,16 @@ class VideoSession(
             .apply { if (localSubtitles.isNotEmpty()) setSubtitleConfigurations(localSubtitles) }
             .build()
         /**
-         * ★ 必须把 CacheDataSource 工厂挂到播放器上再 `setMediaItem`：
-         *   `setMediaSource()` 是 Exo 专属，mpv 侧没有这个方法，
-         *   而 `setMediaItem(media)` + `setMediaSourceFactory(factory)` 两者通用。
+         * ★ 不需要再挂数据源工厂。
+         *
+         * ExoPlayer 是 `PlayerFactory` 建的，那边已经在 `ExoPlayer.Builder`
+         * 上 `setMediaSourceFactory(videoSources(...))`，内部就是 CacheDataSource；
+         * 这里只给 MediaItem 一个「占位 URI + customCacheKey」，
+         * 缓存 key 命中就整段从 SimpleCache 读。
+         *
+         * （`setMediaSourceFactory` 只在 Builder 上有，ExoPlayer 接口没有 ——
+         *   直接对实例调是 `Unresolved reference`，CI 已实测。）
          */
-        (p as? ExoPlayer)?.setMediaSourceFactory(
-            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(factory),
-        )
         if (p is ExoPlayer && startMs > 0L) {
             p.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
             p.setMediaItem(media)
