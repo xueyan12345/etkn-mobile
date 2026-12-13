@@ -187,23 +187,19 @@ internal fun Dock(
      *  ③ 边缘有一道高光，模拟折射
      */
     /**
-     * 2026-12-13（第 3 版）**Dock 必须是不透底的实色**。
+     * 2026-12-13（第 4 版）**恢复透明液态玻璃**。
      *
-     * 修的 bug：浅色模式下底部 Dock 发黑发灰，透出底下滚动的深色海报，
-     * 未选中的「音乐 / 探索 / 设置」图标和文字几乎看不见。
-     *
-     * 根因：前几轮为了追「液态玻璃」，把 tint 拉到 27% 白（0x45FFFFFF）、
-     * blur 压到 14dp —— 条高 62dp 的细条上，14dp 模糊根本糊不住深色海报，
-     * 于是海报的黑直接透上来，27% 的白盖不住。
-     *
-     * 现在按用户要求改成高不透明度实色：
+     * 来回过程：
      * ```text
-     * 浅色 #FFFFFF / 92%（配合 1.2dp 浅灰描边与阴影，仍是「浮起来的一条」）
-     * 深色 #1E1E22 / 96%
+     * 第 3 版  看到「浅色下 Dock 发黑、图标看不清」，改成 92% 实白 / 96% 实黑
+     * 现在     那个「看不清」的真正原因是未选中图标用了偏淡的灰；
+     *          图标已恢复纯黑（#000000），透底玻璃上完全看得清，
+     *          所以底色回到透明，把液态玻璃质感要回来
      * ```
-     * 玻璃感留在边缘那道渐变描边上，不再靠透底实现。
+     *
+     * 浅色 27% 白 / 深色 45% 炭灰，配合 blur 24dp，能清晰透出下方海报色彩。
      */
-    val dockTint = if (isDarkDock) Color(0xF51E1E22) else Color(0xEBFFFFFF)
+    val dockTint = if (isDarkDock) Color(0x731E1E22) else Color(0x45FFFFFF)
     val dockBorder = if (isDarkDock) {
         Brush.verticalGradient(
             0f to Color(0x66FFFFFF),
@@ -291,8 +287,8 @@ internal fun Dock(
                 dockShape,
                 elevation = 14.dp,
                 tint = dockTint,
-                // 底色已接近不透明，模糊只在边缘过渡用，保留小半径即可。
-                blur = 14.dp,
+                // 底色是半透明的，模糊半径要够大才能把下面海报糊成「色块」而不是噪点。
+                blur = 24.dp,
                 border = false,
             )
             // 外边框 1.2dp：亮色上缘接近纯白（受光），下缘留一点亮，模拟玻璃厚度
@@ -352,19 +348,19 @@ internal fun Dock(
                      * 而是更明显一点的浅灰 #E5E5EA 半透明），让选中位一眼可辨。
                      */
                     /**
-                     * 2026-12-13（第 3 版）**选中块在浅色下要有可见的浅灰底**。
+                     * 2026-12-13（第 4 版）**选中块回到半透明玻璃态**。
                      *
-                     * Dock 底改成 92% 白之后，原来的「33% 白」选中块
-                     * 等于压在几乎同样白的底上 —— 完全看不出来选中哪个。
-                     * 浅色改用 iOS 的 systemGray5 浅灰；深色保持极淡白。
+                     * 第 3 版因为底色改成了 92% 实白，选中块只能换成实色浅灰
+                     * 才看得出来；底色恢复透明后，实色灰块压在玻璃上会很突兀，
+                     * 所以改回「半透明白 + 一圈亮边」，与液态玻璃同一套语言。
                      */
                     .background(
-                        if (isDarkDock) Color(0x2EFFFFFF) else Color(0xFFE5E5EA),
+                        if (isDarkDock) Color(0x2EFFFFFF) else Color(0x55FFFFFF),
                         pillShape,
                     )
                     .border(
                         width = 0.8.dp,
-                        color = if (isDarkDock) Color(0x3DFFFFFF) else Color(0x00000000),
+                        color = if (isDarkDock) Color(0x3DFFFFFF) else Color(0x99FFFFFF),
                         shape = pillShape,
                     ),
             )

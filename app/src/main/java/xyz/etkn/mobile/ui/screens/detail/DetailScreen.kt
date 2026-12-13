@@ -1148,7 +1148,8 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                          *
                          * 现在：**只放宽行数，字号不缩**（2026-12-13 v2.0.4 定）。
                          * ```text
-                         * ① 行数 2 → 4（仍保留末尾省略号兜底）
+                         * ① 行数不设上限（Int.MAX_VALUE）——
+                         *    超长片名完整显示，不再在第 4 行截断出省略号
                          * ② 字号固定 26sp —— 不按长度缩，
                          *    缩字号会让长标题反而比短标题更小，看着像降级
                          * ③ 行高 1.22 倍
@@ -1178,7 +1179,7 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                             lineHeight = (26 * 1.22f).sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            maxLines = 4,
+                            maxLines = Int.MAX_VALUE,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
