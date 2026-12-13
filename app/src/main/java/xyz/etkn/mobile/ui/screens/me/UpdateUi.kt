@@ -170,6 +170,58 @@ internal fun AboutSettings(
             password = true,
             onValueChange = { scope.launch { graph.settings.setWebProxyPass(it) } },
         )
+        /**
+         * 2026-12-14 用户口径：**「测试代理」**。
+         *
+         * 用与内置浏览器完全相同的代理配置真跑两条请求
+         * （出口 IP + 目标站状态码），把结论直接摊在行右侧/下方 ——
+         * 免得「页面打不开」时分不清是代理没通、认证失败还是被 Cloudflare 拦。
+         */
+        var testing by remember { mutableStateOf(false) }
+        var result by remember { mutableStateOf<xyz.etkn.mobile.webview.WebProxyTester.Result?>(null) }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !testing) {
+                    if (testing) return@clickable
+                    testing = true
+                    result = null
+                    scope.launch {
+                        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            xyz.etkn.mobile.webview.WebProxyTester.test(
+                                raw = settings.webProxyUrl,
+                                user = settings.webProxyUser,
+                                pass = settings.webProxyPass,
+                            )
+                        }
+                        result = r
+                        testing = false
+                    }
+                }
+                .padding(horizontal = ROW_INSET, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("测试代理", fontSize = 17.sp, color = iosTextColor(), modifier = Modifier.weight(1f))
+            Text(
+                if (testing) "测试中…" else "点击测试",
+                fontSize = 15.sp,
+                color = iosSecondaryColor(),
+                maxLines = 1,
+            )
+        }
+        result?.let { r ->
+            val color = when (r.level) {
+                xyz.etkn.mobile.webview.WebProxyTester.Result.Level.Ok -> Color(0xFF34C759)
+                xyz.etkn.mobile.webview.WebProxyTester.Result.Level.Warn -> Color(0xFFFF9500)
+                xyz.etkn.mobile.webview.WebProxyTester.Result.Level.Error -> Color(0xFFFF3B30)
+            }
+            Text(
+                r.message,
+                fontSize = 13.sp,
+                color = color,
+                modifier = Modifier.fillMaxWidth().padding(start = ROW_INSET, end = ROW_INSET, bottom = 12.dp),
+            )
+        }
         IosHintRow("仅作用于内置浏览器（如 MADREEL），支持 HTTP / SOCKS5 及账号密码认证")
     }
 

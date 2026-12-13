@@ -18,8 +18,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,35 +56,38 @@ import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.webview.LocalForwardProxy
 import xyz.etkn.mobile.webview.WebProxySpec
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * 2026-12-14 用户口径：**内置浏览器（MADREEL）**。
  *
- * ## 为什么用 WebView 而不是外部浏览器
+ * ## 本版修的四件事
  *
- * MADREEL（`m.dian115.com`）要登录才看得到内容。
- * 外部浏览器登录态与被 App 内的代理设置都对不上，等于每次重新登录。
- * 内置 WebView + 持久 Cookie 才能「登一次，以后一直用」。
+ * ```text
+ * ① 顶栏被系统状态栏压住、按钮点不到   → statusBarsPadding + 48dp 热区 + 52dp 高
+ * ② 侧滑返回出不去                   → BackHandler 只在网页可后退时启用
+ * ③ 代理异步生效，首帧直连泄露真实 IP   → 等 setProxyOverride 回调完成才 loadUrl
+ * ④ Cloudflare 因 UA 里的 "; wv)" 拦截 → 去掉该标记
+ * ```
  *
- * ## 代理只作用于这一页
+ * ## 代理边界
  *
- * 硬约束：**不得影响主 App 网络链路**。
- * 这里用 `ProxyController`（只对进程内 WebView 生效），
- * 页面退出 `clearProxyOverride` 复原 —— `ApiClient` / 播放器完全不经过它。
+ * 只对进程内 WebView 生效（`ProxyController`），页面退出必清 `clearProxyOverride`。
+ * 主 App 的 `ApiClient` / 播放器链路完全不经过它。
  *
  * ## SOCKS5 为什么要本地转发
  *
  * Chromium 的代理栈能配 `socks5://host:port`，
  * 但**不支持 SOCKS5 用户名密码认证**（RFC 1929），带认证会连不上。
- * 因此「SOCKS5 + 账号密码」走本机转发：[LocalForwardProxy] 只监听 127.0.0.1，
- * 由它完成到上游的握手，WebView 只认本地这个 HTTP 代理。
+ * 因此「SOCKS5 + 账号密码」走本机转发：[LocalForwardProxy] 只监听 127.0.0.1。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun MadreelWebScreen(title: String, url: String) {
+fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
     val context = LocalContext.current
-    /** ★ 不能叫 settings：`WebView.settings` 同名，在 apply 块里会被遮蔽成 WebSettings。 */
+    /** ★ 不能叫 settings：`WebView.settings`（WebSettings）会遮蔽同名外层变量。 */
     val appSettings by context.graph.settings.flow.collectAsStateWithLifecycle(initialValue = Settings())
     val proxy = remember(
         appSettings.webProxyEnabled,
@@ -98,6 +105,14 @@ fun MadreelWebScreen(title: String, url: String) {
 
     var progress by remember { mutableFloatStateOf(0f) }
     var loading by remember { mutableStateOf(true) }
+    /** **响应式**后退能力：顶栏箭头与系统返回键都靠它决定行为。 */
+    var canGoBack by remember { mutableStateOf(false) }
+    /** 阻断态：代理没准备好就不加载，避免直连泄露真实 IP。 */
+    var blocked by remember { mutableStateOf<String?>(null) }
+    /** 代理是否已真正生效（或本来就不需要代理）。false 时绝不 loadUrl。 */
+    var proxyReady by remember { mutableStateOf(false) }
+    /** 每次点「重试」+1，触发重新走一遍代理准备流程。 */
+    var attempt by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf<String?>(null) }
     /** 认证次数上限 2：密码错时不再无限弹认证。 */
     var authAttempts by remember { mutableIntStateOf(0) }
@@ -106,10 +121,11 @@ fun MadreelWebScreen(title: String, url: String) {
     var localProxyPort by remember { mutableStateOf(-1) }
     var webView by remember { mutableStateOf<WebView?>(null) }
 
+    val currentUrl by rememberUpdatedState(url)
+
     /**
      * SOCKS5 带认证 → 起本地转发；其它情况不需要。
-     * `DisposableEffect(proxy)` 保证代理一变就停旧的、页面销毁一定停掉，
-     * 不会残留监听端口或线程。
+     * `DisposableEffect(proxy)` 保证代理一变就停旧的、页面销毁一定停掉。
      */
     DisposableEffect(proxy) {
         var forwarder: LocalForwardProxy? = null
@@ -124,38 +140,67 @@ fun MadreelWebScreen(title: String, url: String) {
         }
     }
 
-    /** 代理配置（或本地端口）变化时重建覆写；页面退出时清除。 */
-    LaunchedEffect(proxy, localProxyPort) {
+    /**
+     * 2026-12-14 **必须等代理回调完成再放行加载**。
+     *
+     * `setProxyOverride` 是异步的：不等回调直接 `loadUrl`，
+     * 首个请求就走直连 —— 真实 IP 泄露出去，或被 Cloudflare 直接拦。
+     *
+     * 这里用 CountDownLatch 在 IO 线程等回调（最多 3 秒），
+     * 成功才把 proxyReady 置 true；失败/超时进入阻断态，**绝不直连**。
+     */
+    LaunchedEffect(proxy, localProxyPort, attempt) {
         if (proxy == null) {
             clearProxyOverride(proxyExecutor)
+            blocked = null
+            notice = null
+            proxyReady = true
             return@LaunchedEffect
         }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            notice = "当前系统 WebView 不支持代理覆写，代理设置在本页不生效"
+            blocked = "当前系统 WebView 不支持代理覆写；为避免直连暴露真实 IP，本页已停止加载。\n可关闭代理，或更新系统 WebView 后重试。"
+            proxyReady = false
             return@LaunchedEffect
         }
         val target = when {
             proxy.needsLocalForwarder -> {
-                if (localProxyPort <= 0) return@LaunchedEffect
+                if (localProxyPort <= 0) {
+                    blocked = "本地代理转发未就绪（SOCKS5 认证代理需要它）"
+                    proxyReady = false
+                    return@LaunchedEffect
+                }
                 "http://127.0.0.1:$localProxyPort"
             }
             else -> proxy.cleanUrl
         }
-        /**
-         * 下发代理配置。
-         *
-         * 这个重载返回 **Unit**（不是 ListenableFuture），内部把命令交给传入的 executor 执行。
-         */
-        notice = runCatching {
+        val done = CountDownLatch(1)
+        val err = runCatching {
             val config = ProxyConfig.Builder().addProxyRule(target).addDirect().build()
             /**
-             * 这个重载返回 Unit（不是 Future）—— CI 实测：
-             * `Initializer type mismatch: expected 'Future<Unit>', actual 'Unit'`。
-             * 它内部把命令丢给传入的 executor 异步执行，所以不需要也不该 get()。
+             * 该重载返回 **Unit**，结果通过 Runnable 回调给出 ——
+             * `Initializer type mismatch: expected Future<Unit>, actual Unit`（CI 实测）。
+             * 回调里切回主线程再 countDown，保证后续读取顺序正确。
              */
-            ProxyController.getInstance().setProxyOverride(config, proxyExecutor, Runnable { })
+            ProxyController.getInstance().setProxyOverride(config, proxyExecutor) {
+                done.countDown()
+            }
             null
-        }.getOrElse { "代理设置失败：${it.message ?: it.javaClass.simpleName}" }
+        }.getOrElse { it.message ?: it.javaClass.simpleName }
+        if (err != null) {
+            blocked = "代理设置失败：$err"
+            proxyReady = false
+            return@LaunchedEffect
+        }
+        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            done.await(3, TimeUnit.SECONDS)
+        }
+        if (ok) {
+            blocked = null
+            proxyReady = true
+        } else {
+            blocked = "代理生效超时，已停止加载以避免直连暴露真实 IP。"
+            proxyReady = false
+        }
     }
 
     DisposableEffect(Unit) {
@@ -166,10 +211,15 @@ fun MadreelWebScreen(title: String, url: String) {
         }
     }
 
-    BackHandler {
-        val wv = webView
-        if (wv != null && wv.canGoBack()) wv.goBack()
-        // 不能后退时不拦：交给外层 NavHost 的返回处理回探索页。
+    /**
+     * 2026-12-14 **只有网页可后退时才拦返回**。
+     *
+     * 原来无条件 `BackHandler {}` 但内部不保证退出，
+     * 表现就是「侧滑返回没反应，被困在页面里」。
+     * 现在 enabled = canGoBack：不可后退时系统手势直接交给 NavHost。
+     */
+    BackHandler(enabled = canGoBack) {
+        webView?.goBack()
     }
 
     Column(Modifier.fillMaxSize().background(iosBgColor())) {
@@ -177,12 +227,11 @@ fun MadreelWebScreen(title: String, url: String) {
             title = title,
             loading = loading,
             progress = progress,
-            canGoBack = webView?.canGoBack() == true,
-            onBack = { webView?.let { if (it.canGoBack()) it.goBack() } },
-            onClose = {
-                (context as? androidx.activity.ComponentActivity)
-                    ?.onBackPressedDispatcher?.onBackPressed()
+            onBack = {
+                val wv = webView
+                if (canGoBack && wv != null) wv.goBack() else onClose()
             },
+            onClose = onClose,
             onReload = { webView?.reload() },
         )
         notice?.let {
@@ -196,94 +245,154 @@ fun MadreelWebScreen(title: String, url: String) {
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                    // 显式写 this@apply.settings：WebView.settings（WebSettings）会遮蔽外层同名变量。
-                    this@apply.settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        databaseEnabled = true
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    }
-                    /**
-                     * Cookie：登录态全靠它。
-                     * `setAcceptThirdPartyCookies(webView, true)` 必须显式开 ——
-                     * 登录跳转常跨域，默认在部分 WebView 版本上是关的。
-                     */
-                    val self: WebView = this
-                    CookieManager.getInstance().apply {
-                        setAcceptCookie(true)
-                        /**
-                         * 第二个参数要 **WebView 实例**。
-                         * 在 CookieManager.apply{} 里 `this@apply` 是 CookieManager，
-                         * 传进去就是类型不匹配（CI 实测）。用外面先存好的 self。
-                         */
-                        setAcceptThirdPartyCookies(self, true)
-                    }
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                            super.onPageStarted(view, url, favicon)
-                            loading = true
+        blocked?.let { reason ->
+            ProxyBlockedPanel(
+                reason = reason,
+                onRetry = { blocked = null; attempt++ },
+                onClose = onClose,
+            )
+        }
+        if (blocked == null) {
+            AndroidView(
+                /** 网页区占满剩余高度，并避开底部导航条与输入法。 */
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .navigationBarsPadding()
+                    .imePadding(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        val self: WebView = this
+                        // 显式 this@apply.settings：WebView.settings 会遮蔽同名外层变量。
+                        this@apply.settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            /**
+                             * 2026-12-14 **去掉 UA 里的 `; wv)`**。
+                             *
+                             * Cloudflare 的 WAF 见到该标记就判成 WebView，
+                             * 直接回 "Sorry, you have been blocked"。
+                             * 换成标准 Android Chrome UA 才能正常打开。
+                             */
+                            userAgentString = userAgentString.replace("; wv)", ")")
                         }
-
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            loading = false
-                            /** 落盘 Cookie：只在页面完成时刷一次就够。 */
-                            runCatching { CookieManager.getInstance().flush() }
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            /** 第二参要 WebView 实例（this@apply 是 CookieManager）。 */
+                            setAcceptThirdPartyCookies(self, true)
                         }
-
-                        /** http/https 一律留在内置浏览器，不交给外部应用。 */
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                        ): Boolean = false
-
-                        /**
-                         * HTTP 代理需要认证时由 WebView 发起。
-                         * 失败两次就 cancel，避免密码错时无限弹框。
-                         */
-                        override fun onReceivedHttpAuthRequest(
-                            view: WebView?,
-                            handler: HttpAuthHandler?,
-                            host: String?,
-                            realm: String?,
-                        ) {
-                            val user = proxy?.user.orEmpty()
-                            val pass = proxy?.pass.orEmpty()
-                            if (handler == null) return
-                            if (user.isEmpty() || authAttempts >= 2) {
-                                handler.cancel()
-                                return
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, u: String?, favicon: Bitmap?) {
+                                super.onPageStarted(view, u, favicon)
+                                loading = true
+                                canGoBack = view?.canGoBack() == true
                             }
-                            authAttempts++
-                            handler.proceed(user, pass)
+
+                            override fun onPageFinished(view: WebView?, u: String?) {
+                                super.onPageFinished(view, u)
+                                loading = false
+                                canGoBack = view?.canGoBack() == true
+                                runCatching { CookieManager.getInstance().flush() }
+                            }
+
+                            /** 站内跳转（含单页路由 pushState）也要同步后退能力。 */
+                            override fun doUpdateVisitedHistory(
+                                view: WebView?,
+                                u: String?,
+                                isReload: Boolean,
+                            ) {
+                                super.doUpdateVisitedHistory(view, u, isReload)
+                                canGoBack = view?.canGoBack() == true
+                            }
+
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                            ): Boolean = false
+
+                            override fun onReceivedHttpAuthRequest(
+                                view: WebView?,
+                                handler: HttpAuthHandler?,
+                                host: String?,
+                                realm: String?,
+                            ) {
+                                val user = proxy?.user.orEmpty()
+                                val pass = proxy?.pass.orEmpty()
+                                if (handler == null) return
+                                if (user.isEmpty() || authAttempts >= 2) {
+                                    handler.cancel()
+                                    return
+                                }
+                                authAttempts++
+                                handler.proceed(user, pass)
+                            }
                         }
-                    }
-                    /**
-                     * 进度条走 WebChromeClient —— `onProgressChanged` 只在 chrome client 上，
-                     * 写在 WebViewClient 里是「overrides nothing」（CI 实测）。
-                     */
-                    webChromeClient = object : android.webkit.WebChromeClient() {
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            super.onProgressChanged(view, newProgress)
-                            progress = newProgress / 100f
-                            if (newProgress >= 100) loading = false
+                        /** 进度条走 WebChromeClient —— `onProgressChanged` 只在 chrome client 上。 */
+                        webChromeClient = object : android.webkit.WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                super.onProgressChanged(view, newProgress)
+                                progress = newProgress / 100f
+                                if (newProgress >= 100) loading = false
+                            }
                         }
+                        webView = this
                     }
-                    loadUrl(url)
-                    webView = this
-                }
-            },
+                },
+            )
+            /**
+             * 2026-12-14 **代理就绪后才 loadUrl**（见上面的 LaunchedEffect）。
+             * 不在 factory 里直接调，避免「先加载后配代理」。
+             */
+            LaunchedEffect(webView, proxyReady) {
+                val wv = webView ?: return@LaunchedEffect
+                if (!proxyReady) return@LaunchedEffect
+                wv.loadUrl(currentUrl)
+            }
+        }
+    }
+}
+
+/** 代理未就绪时的阻断面板：不加载页面，给出原因与两个出口。 */
+@Composable
+private fun ProxyBlockedPanel(reason: String, onRetry: () -> Unit, onClose: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "代理未就绪，已阻止直连",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = iosTextColor(),
         )
+        Text(
+            reason,
+            fontSize = 13.sp,
+            color = iosSecondaryColor(),
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Row(Modifier.padding(top = 16.dp)) {
+            Text(
+                "重试",
+                fontSize = 15.sp,
+                color = iosBlueColor(),
+                modifier = Modifier.clickable(onClick = onRetry).padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+            Text(
+                "关闭",
+                fontSize = 15.sp,
+                color = iosBlueColor(),
+                modifier = Modifier.clickable(onClick = onClose).padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
     }
 }
 
@@ -303,30 +412,34 @@ private fun clearProxyOverride(executor: java.util.concurrent.Executor) {
 }
 
 /**
- * 2026-12-14 内置浏览器顶栏：返回 + 标题 + 刷新 / 关闭，加载时下方一条进度。
+ * 2026-12-14 内置浏览器顶栏。
  *
- * 配色全部走 iOS 语义色（`iosCardColor` / `iosTextColor` / `iosBlueColor`），
- * 浅色与「深色」自适应，不写死。
+ * ★ `statusBarsPadding()` 不能省：工程开了 `enableEdgeToEdge()`，
+ *   不加就会被系统状态栏（时间/电量/信号）压住，顶部按钮点不到。
+ * ★ 三个按钮都是 48dp 热区（Material 最小可点尺寸）。
+ * ★ 配色全走 iOS 语义色，浅色/深色自适应。
  */
 @Composable
 private fun WebTopBar(
     title: String,
     loading: Boolean,
     progress: Float,
-    canGoBack: Boolean,
     onBack: () -> Unit,
     onClose: () -> Unit,
     onReload: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().background(iosCardColor())) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(iosCardColor())
+            .statusBarsPadding(),
+    ) {
         Row(
-            Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier
-                    .size(40.dp)
-                    .clickable(enabled = canGoBack, onClick = onBack),
+                Modifier.size(48.dp).clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("‹", fontSize = 26.sp, fontWeight = FontWeight.Light, color = iosBlueColor())
@@ -340,7 +453,7 @@ private fun WebTopBar(
                 maxLines = 1,
             )
             Box(
-                Modifier.size(40.dp).clickable(onClick = onReload),
+                Modifier.size(48.dp).clickable(onClick = onReload),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("刷新", fontSize = 14.sp, color = iosBlueColor())

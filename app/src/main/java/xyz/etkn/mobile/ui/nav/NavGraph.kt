@@ -115,7 +115,12 @@ internal fun AppNavHost(controller: NavHostController, tabs: List<TopLevel>, pag
             /** 2026-12-14 内置浏览器（MADREEL）。 */
             page<WebViewRoute> {
                 val route = it.toRoute<WebViewRoute>()
-                MadreelWebScreen(route.title, route.url)
+                /**
+                 * 2026-12-14 传 onClose：内置浏览器「关闭」与「不可后退时的返回」
+                 * 都要真正退出这一页（原来只调 onBackPressed，嵌套导航下可能被吞）。
+                 */
+                val nav = LocalNav.current
+                MadreelWebScreen(route.title, route.url, onClose = { nav.back() })
             }
             page<SettingsRoute> { entry ->
                 val page = entry.toRoute<SettingsRoute>().page
