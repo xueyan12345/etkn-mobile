@@ -226,6 +226,29 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
      */
     // 用户手动覆盖过方向就不再自动跟随，直到换集重置
     var manualOrientation by remember { mutableStateOf(false) }
+
+    /**
+     * 2026-12-14 **修「切集时竖屏视频被旧横屏重试回调拧回横屏」**。
+     *
+     * ## 实机日志里的时序（铁证）
+     *
+     * ```text
+     * t+0ms    server-size 读到上一集的 1920x1080 → applyOrientation(false)  want=L，排 300ms 后 verify(1)
+     * t+65ms   onVideoSizeChanged 拿到 720x1272   → applyOrientation(true)   want=P，屏幕已转成竖屏
+     * t+365ms  旧的 want=L 回调醒来，发现当前是竖屏 ok=false
+     *          → 连续强制下发 USER_LANDSCAPE，把竖屏视频又拧回横屏
+     * ```
+     *
+     * 根因：每次 `applyOrientation` 都排了新的 `verify` 重试链，
+     * 但**从不取消上一轮还没执行的 `postDelayed` 回调**，它们醒来后仍按旧意愿改方向。
+     *
+     * 解法两道闸：
+     * ① `pendingRotateVerify` —— 进函数先 `removeCallbacks` 掉上一轮
+     * ② `orientationGen` 代次 —— 回调醒来先比对代次，过期任务直接 return
+     */
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    var pendingRotateVerify by remember { mutableStateOf<Runnable?>(null) }
+    var orientationGen by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     /**
      * 用户口径（2026-11-23）：系统不认方向 -> 整层 90° 旋转（配合 TextureView 才有效）。
      * 初值 false：先让系统试；确认系统没转过去才打开。
@@ -353,6 +376,13 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
      */
     val applyOrientation: (Boolean) -> Unit = { wantPortrait ->
         portrait = wantPortrait
+        /**
+         * 2026-12-14 两处收口（见上方 mainHandler 注释）：
+         * 取消上一轮未执行的 verify，并递增代次让已排队的回调全部作废。
+         */
+        pendingRotateVerify?.let { mainHandler.removeCallbacks(it) }
+        pendingRotateVerify = null
+        val myGen = ++orientationGen
         val act = activity
         val target = if (wantPortrait) {
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
@@ -371,7 +401,23 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
         val want = if (wantPortrait) android.content.res.Configuration.ORIENTATION_PORTRAIT
         else android.content.res.Configuration.ORIENTATION_LANDSCAPE
         fun verify(round: Int) {
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val task = Runnable {
+                /**
+                 * 2026-12-14 **过期任务直接丢弃**。
+                 *
+                 * 三个条件任一成立就不许再改方向：
+                 * · `myGen != orientationGen` —— 已经有更新的一次决策接管
+                 * · `portrait != wantPortrait` —— 方向意愿已被改掉
+                 * · `manualOrientation` —— 用户手动转过，自动逻辑让位
+                 */
+                if (myGen != orientationGen || portrait != wantPortrait || manualOrientation) {
+                    android.util.Log.i(
+                        "ETKN-Rotate",
+                        "verify(round=$round) 过期丢弃 gen=$myGen/$orientationGen " +
+                            "portrait=$portrait want=$wantPortrait manual=$manualOrientation",
+                    )
+                    return@Runnable
+                }
                 /**
                  * 用户口径（2026-11-23）**这里之前用 localConfig 读方向，是错的**。
                  *
@@ -413,7 +459,9 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                     apply()
                     verify(round + 1)
                 }
-            }, 300L)
+            }
+            pendingRotateVerify = task
+            mainHandler.postDelayed(task, 300L)
         }
         verify(1)
     }
@@ -514,6 +562,16 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
     var gesture by remember { mutableStateOf<GestureFeedback?>(null) }
     var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
+    /**
+     * 2026-12-14 离开播放器时清掉未执行的方向重试，避免回调打到已销毁的 Activity。
+     */
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingRotateVerify?.let { mainHandler.removeCallbacks(it) }
+            pendingRotateVerify = null
+        }
+    }
+
     DisposableEffect(player) {
         val current = player
         playing = current?.isPlaying == true
@@ -552,8 +610,23 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
      *
      * 优先级：服务端尺寸 > 播放器 onVideoSizeChanged（服务端没给时才回落）。
      */
-    LaunchedEffect(ui.item?.id, ui.sourceIndex) {
+    LaunchedEffect(ui.item?.id, ui.sourceIndex, ui.sourcesItemId) {
         if (manualOrientation) return@LaunchedEffect
+        /**
+         * 2026-12-14 **禁止用上一集的尺寸决定方向**（模块二第 2 点）。
+         *
+         * 切集瞬间 `item` 已经变成新集，但 `sources` 可能还是上一集的数据，
+         * 这时读出来的 1920x1080 会让竖屏新集被判成横屏。
+         * 要么等这份 sources 确实属于当前集，要么直接让位给
+         * `onVideoSizeChanged` 按真实解码尺寸决定。
+         */
+        if (ui.sourcesItemId != ui.item?.id) {
+            android.util.Log.i(
+                "ETKN-Rotate",
+                "server-size 跳过：sources 属于 ${ui.sourcesItemId}，当前集 ${ui.item?.id}（等待真实尺寸）",
+            )
+            return@LaunchedEffect
+        }
         // MediaSource.video 是现成的扩展（streams 里第一个 Type=Video）
         val v = ui.sources.getOrNull(ui.sourceIndex)?.video
         val w = v?.width ?: 0

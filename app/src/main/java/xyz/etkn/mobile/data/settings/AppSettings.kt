@@ -314,6 +314,18 @@ data class Settings(
     /** 账号密码可选：填了优先用这两个，没填则从 [webProxyUrl] 里的 `user:pass@` 提取。 */
     val webProxyUser: String = "",
     val webProxyPass: String = "",
+
+    /**
+     * 2026-12-14 **频道推送（磁力 / ED2K）**。
+     *
+     * 服务端 `/api/share-imports` 只收 115 分享链接；
+     * 磁力与 ED2K 必须发进 ETKN 正在监听的 Telegram 频道才会被
+     * `ListenTelethonChannel → RouteChannelMessage → ParseShareLinks` 接住。
+     * 所以 App 侧只需要一组 Bot 凭据把它发进去。
+     */
+    val tgBotToken: String = "",
+    /** `-100xxxxxxxxxx` 或 `@channel_name`。 */
+    val tgChannelId: String = "",
 )
 
 /**
@@ -462,6 +474,8 @@ class AppSettings(private val context: Context) {
         val webProxyUrl = stringPreferencesKey("web_proxy_url")
         val webProxyUser = stringPreferencesKey("web_proxy_user")
         val webProxyPass = stringPreferencesKey("web_proxy_pass")
+        val tgBotToken = stringPreferencesKey("tg_bot_token")
+        val tgChannelId = stringPreferencesKey("tg_channel_id")
     }
 
     val flow: Flow<Settings> = context.settingsDataStore.data.map { it.toSettings() }
@@ -530,6 +544,8 @@ class AppSettings(private val context: Context) {
         webProxyUrl = this[Keys.webProxyUrl].orEmpty(),
         webProxyUser = this[Keys.webProxyUser].orEmpty(),
         webProxyPass = this[Keys.webProxyPass].orEmpty(),
+        tgBotToken = this[Keys.tgBotToken].orEmpty(),
+        tgChannelId = this[Keys.tgChannelId].orEmpty(),
     )
 
     suspend fun setTheme(mode: ThemeMode) = context.settingsDataStore.edit { it[Keys.theme] = mode.name }
@@ -554,6 +570,8 @@ class AppSettings(private val context: Context) {
     suspend fun setWebProxyUrl(value: String) = context.settingsDataStore.edit { it[Keys.webProxyUrl] = value }
     suspend fun setWebProxyUser(value: String) = context.settingsDataStore.edit { it[Keys.webProxyUser] = value }
     suspend fun setWebProxyPass(value: String) = context.settingsDataStore.edit { it[Keys.webProxyPass] = value }
+    suspend fun setTgBotToken(value: String) = context.settingsDataStore.edit { it[Keys.tgBotToken] = value }
+    suspend fun setTgChannelId(value: String) = context.settingsDataStore.edit { it[Keys.tgChannelId] = value }
 
     suspend fun setTabs(value: Set<String>?) = context.settingsDataStore.edit { if (value == null) it.remove(Keys.tabs) else it[Keys.tabs] = value }
     suspend fun setNavPosition(value: NavPosition) = context.settingsDataStore.edit { it[Keys.navPosition] = value.name }

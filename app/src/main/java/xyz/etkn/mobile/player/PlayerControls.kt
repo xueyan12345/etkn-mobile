@@ -99,6 +99,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import xyz.etkn.mobile.ui.components.rememberNetSpeed
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.rotate
 
 /**
  * 播放器控制层。
@@ -339,7 +345,8 @@ internal fun Controls(
                     )
                 }
                 if (ui.sources.size > 1) {
-                    TopLabeledAction(Icons.Rounded.VideoSettings, "版本", uiScale) { onSheet(Sheet.Versions) }
+                    /** 2026-12-14：版本按钮同步改成无字纯图标（规范要求四个按钮统一无文字）。 */
+                    TopIconAction(Icons.Rounded.VideoSettings, uiScale) { onSheet(Sheet.Versions) }
                 }
                 TopCustomLabeledAction(resizeLabel, uiScale, onResize) { AspectFitGlyph(uiScale) }
                 TopCustomLabeledAction("画中画", uiScale, onPip) { PipBadgeGlyph(uiScale) }
@@ -997,128 +1004,250 @@ private fun TopLabeledAction(
 }
 
 /** 2026-12-05 顶栏带文字标签 + 自绘图标（对齐全套渲染图的车线图标样式）。 */
+/**
+ * 2026-12-14 **顶栏按钮统一成「纯图标、无底板、无文字」**。
+ *
+ * 用户口径（本次规范模块一）：
+ * ```text
+ * 去掉底部文字和 Spacer，只留纯白图标
+ * 外层热区高 38*scale、水平内边距 8*scale、圆角 10*scale
+ * 图标一律放在 22*scale 的 Box 里居中
+ * 严禁任何半透明底板 / 阴影框
+ * ```
+ * `label` 参数保留只为调用点少改一行，实际已不绘制。
+ */
 @Composable
 private fun TopCustomLabeledAction(
-    label: String,
+    @Suppress("UNUSED_PARAMETER") label: String,
     scale: Float,
     onClick: () -> Unit,
     glyph: @Composable () -> Unit,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = (7 * scale).dp, vertical = (4 * scale).dp),
-    ) {
-        Box(Modifier.size((21 * scale).dp), contentAlignment = Alignment.Center) { glyph() }
-        Spacer(Modifier.height((2 * scale).dp))
-        Text(
-            label,
-            color = Color.White.copy(alpha = 0.84f),
-            fontSize = (9.5f * scale).sp,
-            maxLines = 1,
-        )
-    }
-}
-
-/** 四角框选 + 内部双箭头的画面比例图标（对齐渲染图样式）。 */
-@Composable
-private fun AspectFitGlyph(scale: Float) {
-    Canvas(Modifier.size((20 * scale).dp)) {
-        val s = 1.7f.dp.toPx()
-        val w = size.width
-        val h = size.height
-        val p = w * 0.12f
-        val arm = w * 0.24f
-        val c = Color.White
-        // 四角框
-        drawLine(c, androidx.compose.ui.geometry.Offset(p, p), androidx.compose.ui.geometry.Offset(p + arm, p), s, StrokeCap.Round)
-        drawLine(c, androidx.compose.ui.geometry.Offset(p, p), androidx.compose.ui.geometry.Offset(p, p + arm), s, StrokeCap.Round)
-        drawLine(c, androidx.compose.ui.geometry.Offset(w - p, p), androidx.compose.ui.geometry.Offset(w - p - arm, p), s, StrokeCap.Round)
-        drawLine(c, androidx.compose.ui.geometry.Offset(w - p, p), androidx.compose.ui.geometry.Offset(w - p, p + arm), s, StrokeCap.Round)
-        drawLine(c, androidx.compose.ui.geometry.Offset(p, h - p), androidx.compose.ui.geometry.Offset(p + arm, h - p), s, StrokeCap.Round)
-        drawLine(c, androidx.compose.ui.geometry.Offset(p, h - p), androidx.compose.ui.geometry.Offset(p, h - p - arm), s, StrokeCap.Round)
-        drawLine(c, androidx.compose.ui.geometry.Offset(w - p, h - p), androidx.compose.ui.geometry.Offset(w - p - arm, h - p), s, StrokeCap.Round)
-        drawLine(c, androidx.compose.ui.geometry.Offset(w - p, h - p), androidx.compose.ui.geometry.Offset(w - p, h - p - arm), s, StrokeCap.Round)
-        // 内部斜向缩放线
-        drawLine(c, androidx.compose.ui.geometry.Offset(w * 0.36f, h * 0.64f), androidx.compose.ui.geometry.Offset(w * 0.64f, h * 0.36f), s, StrokeCap.Round)
-    }
-}
-
-/** 圆角矩形框内嵌「PIP」字样（对齐渲染图样式）。 */
-@Composable
-private fun PipBadgeGlyph(scale: Float) {
     Box(
-        Modifier
-            .size(width = (21 * scale).dp, height = (15 * scale).dp)
-            .border((1.5f * scale).dp, Color.White, RoundedCornerShape((3.5f * scale).dp)),
+        modifier = Modifier
+            .height((38 * scale).dp)
+            .clip(RoundedCornerShape((10 * scale).dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = (8 * scale).dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            "PIP",
-            color = Color.White,
-            fontSize = (7.2f * scale).sp,
-            fontWeight = FontWeight.Bold,
-            lineHeight = (8 * scale).sp,
+        Box(Modifier.size((22 * scale).dp), contentAlignment = Alignment.Center) { glyph() }
+    }
+}
+
+/** 2026-12-14 「版本」按钮：与其它三个同规格的纯图标按钮（仅多版本时出现）。 */
+@Composable
+private fun TopIconAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    scale: Float,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .height((38 * scale).dp)
+            .clip(RoundedCornerShape((10 * scale).dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = (8 * scale).dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size((22 * scale).dp),
         )
     }
 }
 
-/** 环形双向旋转箭头（对齐渲染图样式）。 */
+/**
+ * 2026-12-14 **画面比例图标**：四角括号 + 内部双向斜箭头（两端带箭头尖端）。
+ *
+ * 规范要求：22*scale 画布，四周各留 2*scale 内边距，
+ * 实际视觉主体约 18*scale × 18*scale；线宽 1.85*scale，圆头圆角。
+ */
+@Composable
+private fun AspectFitGlyph(scale: Float) {
+    Canvas(Modifier.size((22 * scale).dp)) {
+        val s = (1.85f * scale).dp.toPx()
+        val stroke = Stroke(width = s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val c = Color.White
+        // 四周内边距 2*scale，视觉主体 18*scale
+        val p = (2 * scale).dp.toPx()
+        val left = p
+        val top = p
+        val right = size.width - p
+        val bottom = size.height - p
+        val arm = (right - left) * 0.26f
+
+        // 四角括号（┌ ┐ └ ┘）
+        drawLine(c, Offset(left, top), Offset(left + arm, top), s, StrokeCap.Round)
+        drawLine(c, Offset(left, top), Offset(left, top + arm), s, StrokeCap.Round)
+        drawLine(c, Offset(right, top), Offset(right - arm, top), s, StrokeCap.Round)
+        drawLine(c, Offset(right, top), Offset(right, top + arm), s, StrokeCap.Round)
+        drawLine(c, Offset(left, bottom), Offset(left + arm, bottom), s, StrokeCap.Round)
+        drawLine(c, Offset(left, bottom), Offset(left, bottom - arm), s, StrokeCap.Round)
+        drawLine(c, Offset(right, bottom), Offset(right - arm, bottom), s, StrokeCap.Round)
+        drawLine(c, Offset(right, bottom), Offset(right, bottom - arm), s, StrokeCap.Round)
+
+        // 内部左下 → 右上双向斜箭头（两端尖端）
+        val x0 = left + (right - left) * 0.30f
+        val y0 = bottom - (bottom - top) * 0.30f
+        val x1 = right - (right - left) * 0.30f
+        val y1 = top + (bottom - top) * 0.30f
+        drawLine(c, Offset(x0, y0), Offset(x1, y1), s, StrokeCap.Round)
+        val head = (3.2f * scale).dp.toPx()
+        // 左下端箭头（指向左下）
+        drawLine(c, Offset(x0, y0), Offset(x0 + head, y0), s, StrokeCap.Round)
+        drawLine(c, Offset(x0, y0), Offset(x0, y0 - head), s, StrokeCap.Round)
+        // 右上端箭头（指向右上）
+        drawLine(c, Offset(x1, y1), Offset(x1 - head, y1), s, StrokeCap.Round)
+        drawLine(c, Offset(x1, y1), Offset(x1, y1 + head), s, StrokeCap.Round)
+    }
+}
+
+/**
+ * 2026-12-14 **画中画图标**：圆角大框 + 右下角实心小框（去掉原来的「PIP」字母）。
+ *
+ * 规范要求：主体约 20*scale × 15.5*scale（约 4:3）居中，
+ * 大框圆角 3*scale 描边；小框 9.5*scale × 6.8*scale 实心、圆角 2*scale，
+ * 略微压住大框右下角边界 —— 这是「画面里嵌画面」的标准意象。
+ */
+@Composable
+private fun PipBadgeGlyph(scale: Float) {
+    Canvas(Modifier.size((22 * scale).dp)) {
+        val s = (1.85f * scale).dp.toPx()
+        val c = Color.White
+        // 主体 20 x 15.5 居中
+        val w = (20 * scale).dp.toPx()
+        val h = (15.5f * scale).dp.toPx()
+        val left = (size.width - w) / 2f
+        val top = (size.height - h) / 2f
+        val outer = androidx.compose.ui.geometry.Rect(left, top, left + w, top + h)
+        drawRoundRect(
+            color = c,
+            topLeft = outer.topLeft,
+            size = outer.size,
+            cornerRadius = CornerRadius((3f * scale).dp.toPx()),
+            style = Stroke(width = s, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        // 右下角实心小矩形，略微压住大框边界
+        val iw = (9.5f * scale).dp.toPx()
+        val ih = (6.8f * scale).dp.toPx()
+        val ix = outer.right - iw + (1.2f * scale).dp.toPx() * 0.5f
+        val iy = outer.bottom - ih + (1.2f * scale).dp.toPx() * 0.5f
+        drawRoundRect(
+            color = c,
+            topLeft = Offset(ix, iy),
+            size = androidx.compose.ui.geometry.Size(iw, ih),
+            cornerRadius = CornerRadius((2f * scale).dp.toPx()),
+        )
+    }
+}
+
+/**
+ * 2026-12-14 **横竖屏旋转图标**：45° 倾斜的手机轮廓 + 上下对称弧形箭头。
+ *
+ * 规范要求：整体收缩在 19*scale × 19*scale 视觉范围内（四周留足内边距），
+ * 中心手机比例约 7.5*scale × 13*scale 逆时针倾斜 45°，
+ * 左下与右上各一条贴合手机外缘的对称弧形箭头。
+ * 之前画的是整圈大弧 + 大箭头，视觉上比其它图标大一圈，就是这里要修的。
+ */
 @Composable
 private fun RotateScreenGlyph(scale: Float) {
-    Canvas(Modifier.size((20 * scale).dp)) {
-        val s = 1.7f.dp.toPx()
-        val inset = size.width * 0.14f
-        val arcSize = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
-        val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
+    Canvas(Modifier.size((22 * scale).dp)) {
+        val s = (1.85f * scale).dp.toPx()
+        val c = Color.White
+        val stroke = Stroke(width = s, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        val side = (19 * scale).dp.toPx()
+        val ox = (size.width - side) / 2f
+        val oy = (size.height - side) / 2f
+        val cx = ox + side / 2f
+        val cy = oy + side / 2f
+
+        // 中心：逆时针（-45°）倾斜的手机轮廓
+        val pw = (7.5f * scale).dp.toPx()
+        val ph = (13 * scale).dp.toPx()
+        rotate(-45f, pivot = Offset(cx, cy)) {
+            drawRoundRect(
+                color = c,
+                topLeft = Offset(cx - pw / 2f, cy - ph / 2f),
+                size = androidx.compose.ui.geometry.Size(pw, ph),
+                cornerRadius = CornerRadius((1.6f * scale).dp.toPx()),
+                style = stroke,
+            )
+        }
+
+        val r = (8.6f * scale).dp.toPx()
+        val arcRect = androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r)
+        // 左下方弧线（约 120° → 250°）
         drawArc(
-            color = Color.White,
-            startAngle = 210f,
-            sweepAngle = 250f,
+            color = c,
+            startAngle = 118f,
+            sweepAngle = 96f,
             useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = s, cap = StrokeCap.Round),
+            topLeft = arcRect.topLeft,
+            size = arcRect.size,
+            style = stroke,
         )
-        // 右上角箭头尖端
-        val ax = size.width * 0.72f
-        val ay = size.height * 0.22f
-        drawLine(Color.White, androidx.compose.ui.geometry.Offset(ax, ay), androidx.compose.ui.geometry.Offset(ax - 3.5f.dp.toPx(), ay - 1.5f.dp.toPx()), s, StrokeCap.Round)
-        drawLine(Color.White, androidx.compose.ui.geometry.Offset(ax, ay), androidx.compose.ui.geometry.Offset(ax - 0.5f.dp.toPx(), ay + 3.5f.dp.toPx()), s, StrokeCap.Round)
+        // 右上方弧线（约 298° → 430°，与下方对称）
+        drawArc(
+            color = c,
+            startAngle = 298f,
+            sweepAngle = 96f,
+            useCenter = false,
+            topLeft = arcRect.topLeft,
+            size = arcRect.size,
+            style = stroke,
+        )
+        // 两段弧末端的箭头尖端
+        val head = (2.6f * scale).dp.toPx()
+        fun anglePoint(deg: Double, rr: Float) = Offset(
+            cx + rr * kotlin.math.cos(Math.toRadians(deg)).toFloat(),
+            cy + rr * kotlin.math.sin(Math.toRadians(deg)).toFloat(),
+        )
+        // 左下弧起点（118°）箭头
+        val a1 = anglePoint(118.0, r)
+        val t1 = anglePoint(118.0 + 16.0, r - head)
+        drawLine(c, a1, t1, s, StrokeCap.Round)
+        drawLine(c, a1, Offset(a1.x - head * 0.5f, a1.y + head * 0.9f), s, StrokeCap.Round)
+        // 右上弧起点（298°）箭头
+        val a2 = anglePoint(298.0, r)
+        val t2 = anglePoint(298.0 - 16.0, r - head)
+        drawLine(c, a2, t2, s, StrokeCap.Round)
+        drawLine(c, a2, Offset(a2.x + head * 0.5f, a2.y - head * 0.9f), s, StrokeCap.Round)
     }
 }
 
-/** 2026-12-05 顶栏内核切换按钮（Exo / MPV 文字 + 下面「内核」小字）。 */
+/**
+ * 2026-12-14 **内核切换按钮**：只剩纯白粗体 `Exo` / `MPV`，去掉下面的「内核」小字。
+ *
+ * 规范要求：热区 38*scale、水平内边距 8*scale、字号 15*scale 粗体、
+ * 去掉字体额外内边距并垂直居中，视觉高度与右侧图标主体（约 16–18*scale）匹配。
+ */
 @Composable
 private fun TopEngineAction(
     engineLabel: String,
     scale: Float,
     onClick: () -> Unit,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .height((38 * scale).dp)
+            .clip(RoundedCornerShape((10 * scale).dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = (7 * scale).dp, vertical = (4 * scale).dp),
+            .padding(horizontal = (8 * scale).dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.height((21 * scale).dp), contentAlignment = Alignment.Center) {
-            Text(
-                engineLabel,
-                color = Color.White,
-                fontSize = (14.5f * scale).sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.height((2 * scale).dp))
         Text(
-            "内核",
-            color = Color.White.copy(alpha = 0.84f),
-            fontSize = (9.5f * scale).sp,
+            engineLabel,
+            color = Color.White,
+            fontSize = (15f * scale).sp,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+            ),
         )
     }
 }

@@ -319,13 +319,84 @@ fun SettingsScreen(page: SettingsPage) {
                             HiddenLibrariesPerAccount.read(mlContext, mlSessionKey)
                         }
                         var hiddenLibsNow by remember(mlSessionKey) { mutableStateOf(hiddenLibs) }
-                        SwitchRow("隐藏媒体", hiddenLibsNow) {
+                        SwitchRow("隐藏媒体库", hiddenLibsNow) {
                             hiddenLibsNow = it
                             HiddenLibrariesPerAccount.write(mlContext, mlSessionKey, it)
                             (mlContext as? Activity)?.recreate()
                         }
                         /** 服务端存的开关，见 ServerPreferences.kt 的 ServerHideWatchedLatest。 */
                         ServerHideWatchedLatest()
+                        }
+                        /**
+                         * 2026-12-14 模块四：**频道推送（磁力 / ED2K）**。
+                         *
+                         * 只放在「媒体库配置」里，不进「关于软件」。
+                         * 服务端收不到裸磁力/ED2K —— 只能靠 TG 频道监听接住，
+                         * 所以这里存一组 Bot 凭据，内置浏览器嗅探到链接后往频道里发。
+                         */
+                        IosGroupTitle("频道推送（磁力 / ED2K）")
+                        IosGroup {
+                            IosTextInputRow(
+                                label = "Bot Token",
+                                value = settings.tgBotToken,
+                                placeholder = "123456:ABC-DEF...",
+                                password = true,
+                            ) { v -> scope.launch { graph.settings.setTgBotToken(v.trim()) } }
+                            IosTextInputRow(
+                                label = "频道",
+                                value = settings.tgChannelId,
+                                placeholder = "-100xxxxxxxxxx 或 @name",
+                            ) { v -> scope.launch { graph.settings.setTgChannelId(v.trim()) } }
+                            var tgTesting by remember { mutableStateOf(false) }
+                            var tgResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+                            val tgCtx = LocalContext.current
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable(enabled = !tgTesting) {
+                                        if (tgTesting) return@clickable
+                                        tgTesting = true
+                                        tgResult = null
+                                        scope.launch {
+                                            val r = xyz.etkn.mobile.webview.TgChannelPusher.sendTest(
+                                                token = settings.tgBotToken,
+                                                channel = settings.tgChannelId,
+                                                proxyEnabled = settings.webProxyEnabled,
+                                                proxyRaw = settings.webProxyUrl,
+                                                proxyUser = settings.webProxyUser,
+                                                proxyPass = settings.webProxyPass,
+                                            )
+                                            tgResult = r
+                                            tgTesting = false
+                                            android.widget.Toast
+                                                .makeText(tgCtx, r.second, android.widget.Toast.LENGTH_LONG)
+                                                .show()
+                                        }
+                                    }
+                                    .padding(horizontal = ROW_INSET, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "测试发送",
+                                    fontSize = 17.sp,
+                                    color = iosTextColor(),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    if (tgTesting) "发送中…" else "点击测试",
+                                    fontSize = 15.sp,
+                                    color = iosSecondaryColor(),
+                                )
+                            }
+                            tgResult?.let { (ok, msg) ->
+                                Text(
+                                    msg,
+                                    fontSize = 13.sp,
+                                    color = if (ok) Color(0xFF34C759) else Color(0xFFFF3B30),
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(start = ROW_INSET, end = ROW_INSET, bottom = 10.dp),
+                                )
+                            }
+                            IosHintRow("磁力与 ED2K 不能直连入库，需发进 ETKN 正在监听的 Telegram 频道；115 分享链接走服务端接口，无需此项")
                         }
                         IosGroupTitle("通知")
                         IosGroup {

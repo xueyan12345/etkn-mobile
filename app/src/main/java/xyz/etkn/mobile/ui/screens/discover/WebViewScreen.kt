@@ -58,6 +58,23 @@ import xyz.etkn.mobile.webview.LocalForwardProxy
 import xyz.etkn.mobile.webview.WebProxySpec
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Surface
+import xyz.etkn.mobile.data.net.Credentials
+import xyz.etkn.mobile.webview.LinkPusher
+import xyz.etkn.mobile.webview.LinkSniffer
+import xyz.etkn.mobile.webview.TgChannelPusher
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 
 /**
  * 2026-12-14 用户口径：**内置浏览器（MADREEL）**。
@@ -135,6 +152,30 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
     val proxyExecutor = androidx.core.content.ContextCompat.getMainExecutor(context)
     var localProxyPort by remember { mutableStateOf(-1) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+
+    /**
+     * 2026-12-14 模块三：**链接嗅探 + 推送**。
+     *
+     * `sniffed` 按完整 URL 去重（LinkedHashMap 保序，列表显示稳定）；
+     * `pushState` 记录每条的推送结果，直接渲染在列表右侧。
+     */
+    val sniffed = remember { androidx.compose.runtime.mutableStateMapOf<String, LinkSniffer.Found>() }
+    val pushState = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    var showPanel by remember { mutableStateOf(false) }
+    var pushing by remember { mutableStateOf(false) }
+    var pushSummary by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    /** 屏幕自适应：与播放器同一套短边分档（手机 / 小平板 / 大平板）。 */
+    val shortEdge = with(androidx.compose.ui.platform.LocalDensity.current) {
+        val info = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+        /** containerSize 是像素，必须先 toDp() 再比 dp 阈值。 */
+        minOf(info.width.toDp(), info.height.toDp())
+    }
+    val uiScale = when {
+        shortEdge < 480.dp -> 1.02f
+        shortEdge < 720.dp -> 1.12f
+        else -> 1.24f
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val currentUrl by rememberUpdatedState(url)
 
@@ -267,6 +308,176 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
                 onClose = onClose,
             )
         }
+        /**
+         * 2026-12-14 模块三：**嗅探悬浮按钮**。
+         *
+         * 只在确实嗅到链接时出现，压在网页右下角（避开导航栏）。
+         * 所有尺寸都乘 `uiScale`，平板不显小、手机不臃肿。
+         */
+        if (sniffed.isNotEmpty()) {
+            Box(
+                Modifier.fillMaxWidth().padding(end = (16 * uiScale).dp, bottom = (18 * uiScale).dp),
+                contentAlignment = Alignment.BottomEnd,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy((4 * uiScale).dp),
+                    modifier = Modifier
+                        .height((40 * uiScale).dp)
+                        .clip(RoundedCornerShape((20 * uiScale).dp))
+                        .background(iosBlueColor())
+                        .clickable(enabled = !pushing) {
+                            /**
+                             * 只有 1 条 → 直接推（规范允许的「一键直接推送」）；
+                             * 多条 → 先开列表面板，让用户选单条或全部。
+                             */
+                            if (sniffed.size == 1) {
+                                val only = sniffed.values.first()
+                                val sess = context.graph.sessions.current
+                                if (sess == null) {
+                                    android.widget.Toast.makeText(context, "未登录", android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    pushing = true
+                                    pushSummary = null
+                                    scope.launch {
+                                        val r = LinkPusher.pushAll(
+                                            credentials = Credentials(sess.server, sess.token),
+                                            found = listOf(only),
+                                            tgToken = appSettings.tgBotToken,
+                                            tgChannel = appSettings.tgChannelId,
+                                            proxyEnabled = appSettings.webProxyEnabled,
+                                            proxyRaw = appSettings.webProxyUrl,
+                                            proxyUser = appSettings.webProxyUser,
+                                            proxyPass = appSettings.webProxyPass,
+                                        )
+                                        pushState[only.url] = if (r.ok) "已推送" else r.message
+                                        pushSummary = r.ok to r.message
+                                        pushing = false
+                                        android.widget.Toast
+                                            .makeText(context, r.message, android.widget.Toast.LENGTH_LONG)
+                                            .show()
+                                    }
+                                }
+                            } else {
+                                showPanel = true
+                            }
+                        }
+                        .padding(horizontal = (14 * uiScale).dp),
+                ) {
+                    Text(
+                        if (pushing) "…" else "推送 ${sniffed.size}",
+                        fontSize = (14 * uiScale).sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        if (showPanel) {
+            SniffPanel(
+                scale = uiScale,
+                found = sniffed.values.toList(),
+                state = pushState,
+                pushing = pushing,
+                onDismiss = { showPanel = false },
+                onPushOne = { item ->
+                    val sess = context.graph.sessions.current
+                    if (sess == null) {
+                        android.widget.Toast.makeText(context, "未登录", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        scope.launch {
+                            pushState[item.url] = "推送中…"
+                            val r = LinkPusher.pushAll(
+                                credentials = Credentials(sess.server, sess.token),
+                                found = listOf(item),
+                                tgToken = appSettings.tgBotToken,
+                                tgChannel = appSettings.tgChannelId,
+                                proxyEnabled = appSettings.webProxyEnabled,
+                                proxyRaw = appSettings.webProxyUrl,
+                                proxyUser = appSettings.webProxyUser,
+                                proxyPass = appSettings.webProxyPass,
+                            )
+                            pushState[item.url] = if (r.ok) "已推送" else r.message
+                        }
+                    }
+                },
+                onPushAllShares = {
+                    val sess = context.graph.sessions.current
+                    val list = sniffed.values.filter { it.kind == LinkSniffer.Kind.Share115 }
+                    if (sess == null) {
+                        android.widget.Toast.makeText(context, "未登录", android.widget.Toast.LENGTH_SHORT).show()
+                    } else if (list.isEmpty()) {
+                        android.widget.Toast.makeText(context, "没有 115 链接", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        scope.launch {
+                            pushing = true
+                            list.forEach { pushState[it.url] = "推送中…" }
+                            val r = LinkPusher.pushAll(
+                                credentials = Credentials(sess.server, sess.token),
+                                found = list,
+                                tgToken = appSettings.tgBotToken,
+                                tgChannel = appSettings.tgChannelId,
+                                proxyEnabled = appSettings.webProxyEnabled,
+                                proxyRaw = appSettings.webProxyUrl,
+                                proxyUser = appSettings.webProxyUser,
+                                proxyPass = appSettings.webProxyPass,
+                            )
+                            list.forEach { pushState[it.url] = if (r.ok) "已推送" else "失败" }
+                            pushing = false
+                            pushSummary = r.ok to r.message
+                        }
+                    }
+                },
+                onPushAllMagnets = {
+                    val sess = context.graph.sessions.current
+                    val list = sniffed.values.filter { it.kind != LinkSniffer.Kind.Share115 }
+                    if (sess == null) {
+                        android.widget.Toast.makeText(context, "未登录", android.widget.Toast.LENGTH_SHORT).show()
+                    } else if (list.isEmpty()) {
+                        android.widget.Toast.makeText(context, "没有磁力/ED2K", android.widget.Toast.LENGTH_SHORT).show()
+                    } else if (appSettings.tgBotToken.isBlank() || appSettings.tgChannelId.isBlank()) {
+                        /**
+                         * 规范要求：未配置 Bot/频道时**不能静默失败** ——
+                         * 复制到剪贴板并明确引导去哪里填。
+                         */
+                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                            as android.content.ClipboardManager
+                        cm.setPrimaryClip(
+                            android.content.ClipData.newPlainText(
+                                "ETKN 链接",
+                                list.joinToString("\n") { it.url },
+                            ),
+                        )
+                        android.widget.Toast.makeText(
+                            context,
+                            "链接已复制。磁力/ED2K 需先到「我的 → 媒体库配置 → 频道推送」填写 Bot Token 与频道",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    } else {
+                        scope.launch {
+                            pushing = true
+                            list.forEach { pushState[it.url] = "推送中…" }
+                            val r = LinkPusher.pushAll(
+                                credentials = Credentials(sess.server, sess.token),
+                                found = list,
+                                tgToken = appSettings.tgBotToken,
+                                tgChannel = appSettings.tgChannelId,
+                                proxyEnabled = appSettings.webProxyEnabled,
+                                proxyRaw = appSettings.webProxyUrl,
+                                proxyUser = appSettings.webProxyUser,
+                                proxyPass = appSettings.webProxyPass,
+                            )
+                            list.forEach { pushState[it.url] = if (r.ok) "已推送" else "失败" }
+                            pushing = false
+                            pushSummary = r.ok to r.message
+                        }
+                    }
+                },
+                summary = pushSummary,
+            )
+        }
+
         if (blocked == null) {
             AndroidView(
                 /** 网页区占满剩余高度，并避开底部导航条与输入法。 */
@@ -299,6 +510,32 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
                              */
                             userAgentString = userAgentString.replace("; wv)", ")")
                         }
+                        /**
+                         * 2026-12-14 模块三：注入嗅探桥。
+                         *
+                         * `LinkSniffer.scannerJs()` 用 MutationObserver + 定时扫描
+                         * 抓 `a[href]` 与页面正文里的三类链接，命中后
+                         * `EtknSniff.postMessage(json)` 回调到这里。
+                         */
+                        addJavascriptInterface(
+                            object {
+                                @android.webkit.JavascriptInterface
+                                fun postMessage(json: String?) {
+                                    if (json.isNullOrBlank()) return
+                                    runCatching {
+                                        val arr = org.json.JSONArray(json)
+                                        for (i in 0 until arr.length()) {
+                                            val u = arr.optString(i)
+                                            if (u.isBlank()) continue
+                                            LinkSniffer.classify(u)?.let { kind ->
+                                                sniffed.getOrPut(u) { LinkSniffer.Found(u, kind) }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            "EtknSniff",
+                        )
                         CookieManager.getInstance().apply {
                             setAcceptCookie(true)
                             /** 第二参要 WebView 实例（this@apply 是 CookieManager）。 */
@@ -316,6 +553,13 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
                                 loading = false
                                 canGoBack = view?.canGoBack() == true
                                 runCatching { CookieManager.getInstance().flush() }
+                                /**
+                                 * 2026-12-14 两次机会：
+                                 * ① 当前 URL 本身就是一条资源链接（用户点进来就是这个）
+                                 * ② 注入扫描脚本，处理页面里的链接（含后续动态插入）
+                                 */
+                                u?.let { if (it.isNotBlank()) LinkSniffer.classify(it)?.let { k -> sniffed.getOrPut(it) { LinkSniffer.Found(it, k) } } }
+                                view?.evaluateJavascript(LinkSniffer.scannerJs(), null)
                             }
 
                             /** 站内跳转（含单页路由 pushState）也要同步后退能力。 */
@@ -331,7 +575,27 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
                                 request: WebResourceRequest?,
-                            ): Boolean = false
+                            ): Boolean {
+                                val target = request?.url?.toString().orEmpty()
+                                /**
+                                 * 2026-12-14 模块三：用户直接点 `magnet:` / `ed2k:`
+                                 * 时浏览器自己打不开，也不能扔给系统去唤起别的 App。
+                                 * 收进嗅探列表并提示，由用户决定推送。
+                                 */
+                                val kind = LinkSniffer.classify(target)
+                                if (kind != null) {
+                                    sniffed.getOrPut(target) { LinkSniffer.Found(target, kind) }
+                                    if (kind != LinkSniffer.Kind.Share115) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "已捕获${kind.label}链接，可点右下角推送",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                        return true
+                                    }
+                                }
+                                return false
+                            }
 
                             override fun onReceivedHttpAuthRequest(
                                 view: WebView?,
@@ -370,6 +634,153 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
                 val wv = webView ?: return@LaunchedEffect
                 if (!proxyReady) return@LaunchedEffect
                 wv.loadUrl(currentUrl)
+            }
+        }
+    }
+}
+
+/**
+ * 2026-12-14 模块三：**嗅探列表面板**。
+ *
+ * 每条显示「类型 + 链接前缀 + 状态」，并给「推送」单条按钮；
+ * 底部一组批量入口（全部 115 / 全部磁力与 ED2K）。
+ * 所有尺寸走 `scale`，与播放器面板同一套分档，不写死 dp。
+ */
+@Composable
+private fun SniffPanel(
+    scale: Float,
+    found: List<LinkSniffer.Found>,
+    state: Map<String, String>,
+    pushing: Boolean,
+    summary: Pair<Boolean, String>?,
+    onDismiss: () -> Unit,
+    onPushOne: (LinkSniffer.Found) -> Unit,
+    onPushAllShares: () -> Unit,
+    onPushAllMagnets: () -> Unit,
+) {
+    val shares = found.count { it.kind == LinkSniffer.Kind.Share115 }
+    val others = found.size - shares
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = (420 * scale).dp)
+            .clip(RoundedCornerShape(topStart = (16 * scale).dp, topEnd = (16 * scale).dp))
+            .background(iosCardColor())
+            .padding(bottom = (12 * scale).dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(
+                start = (16 * scale).dp,
+                end = (12 * scale).dp,
+                top = (14 * scale).dp,
+                bottom = (8 * scale).dp,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "嗅探到 ${found.size} 条",
+                fontSize = (16 * scale).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = iosTextColor(),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "关闭",
+                fontSize = (14 * scale).sp,
+                color = iosBlueColor(),
+                modifier = Modifier.clickable(onClick = onDismiss)
+                    .padding(horizontal = (8 * scale).dp, vertical = (4 * scale).dp),
+            )
+        }
+        Box(Modifier.fillMaxWidth().height((0.5).dp).background(iosSeparatorColor()))
+
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            items(found, key = { it.url }) { item ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = (16 * scale).dp, vertical = (10 * scale).dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "${item.kind.label} · ${item.short}",
+                            fontSize = (13 * scale).sp,
+                            color = iosSecondaryColor(),
+                            maxLines = 2,
+                        )
+                        state[item.url]?.let { st ->
+                            Text(
+                                st,
+                                fontSize = (12 * scale).sp,
+                                color = if (st == "已推送") Color(0xFF34C759) else iosBlueColor(),
+                                modifier = Modifier.padding(top = (2 * scale).dp),
+                            )
+                        }
+                    }
+                    Text(
+                        "推送",
+                        fontSize = (14 * scale).sp,
+                        color = if (pushing) iosSecondaryColor() else iosBlueColor(),
+                        modifier = Modifier
+                            .clickable(enabled = !pushing) { onPushOne(item) }
+                            .padding(start = (10 * scale).dp, top = (6 * scale).dp, bottom = (6 * scale).dp),
+                    )
+                }
+                Box(
+                    Modifier.fillMaxWidth().padding(start = (16 * scale).dp)
+                        .height((0.5).dp).background(iosSeparatorColor()),
+                )
+            }
+        }
+
+        summary?.let { (ok, msg) ->
+            Text(
+                msg,
+                fontSize = (12 * scale).sp,
+                color = if (ok) Color(0xFF34C759) else Color(0xFFFF3B30),
+                modifier = Modifier.fillMaxWidth()
+                    .padding(start = (16 * scale).dp, end = (16 * scale).dp, top = (6 * scale).dp),
+            )
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(
+                horizontal = (16 * scale).dp,
+                vertical = (10 * scale).dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy((10 * scale).dp),
+        ) {
+            if (shares > 0) {
+                Box(
+                    Modifier.weight(1f).height((38 * scale).dp)
+                        .clip(RoundedCornerShape((10 * scale).dp))
+                        .background(iosBlueColor())
+                        .clickable(enabled = !pushing, onClick = onPushAllShares),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "推送全部 115（$shares）",
+                        fontSize = (13 * scale).sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            if (others > 0) {
+                Box(
+                    Modifier.weight(1f).height((38 * scale).dp)
+                        .clip(RoundedCornerShape((10 * scale).dp))
+                        .background(iosFieldColor())
+                        .clickable(enabled = !pushing, onClick = onPushAllMagnets),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "推送全部磁力/ED2K（$others）",
+                        fontSize = (13 * scale).sp,
+                        color = iosTextColor(),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }

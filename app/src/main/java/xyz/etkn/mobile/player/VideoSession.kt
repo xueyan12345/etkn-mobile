@@ -99,6 +99,19 @@ data class VideoUi(
     val textEnabled: Boolean = true,
     val sources: List<MediaSource> = emptyList(),
     val sourceIndex: Int = 0,
+    /**
+     * 2026-12-14 **这份 `sources` 属于哪一集**。
+     *
+     * 修的是「切集瞬间读到上一集的尺寸，把竖屏视频拧回横屏」：
+     * `showItem()` 和 `sources = ...` 原本是两次独立 `_ui.update`，
+     * 中间存在一个 `item` 已是新集、`sources` 还是旧集的窗口。
+     * 播放器那边若在这个窗口里读 `sources[i].video.width/height`，
+     * 拿到的是上一集的 1920x1080，判定成横屏。
+     *
+     * 有了这个字段，读取方可以先校验 `sourcesItemId == item?.id`，
+     * 不相等就等播放器自己的 `onVideoSizeChanged`。
+     */
+    val sourcesItemId: String? = null,
     val next: Item? = null,
     val segments: List<SkipSegment> = emptyList(),
     val speed: Float = 1f,
@@ -1349,7 +1362,7 @@ class VideoSession(
         offline = true
         val source = entry.offlineSource()
         showItem(entry.offlineItem())
-        _ui.update { it.copy(sources = listOf(source), sourceIndex = 0, loading = true, error = null) }
+        _ui.update { it.copy(sources = listOf(source), sourceIndex = 0, sourcesItemId = item?.id, loading = true, error = null) }
         playSource(source, startMs)
     }
 
@@ -1440,14 +1453,24 @@ class VideoSession(
                 scope.launch {
                     runCatching {
                         val late = handoff?.info?.let { it.await() } ?: api.playbackInfo(itemId)
-                        if (late.sources.isNotEmpty()) {
+                        /**
+                         * 2026-12-14 后台补请求可能在**切集之后**才返回：
+                         * 若当前已经播到别的集，这份 sources 属于旧集，绝不能写回
+                         * （否则 `server-size` 会按旧集尺寸改方向）。
+                         */
+                        if (item?.id != itemId) {
+                            android.util.Log.i(
+                                "ETKN-Rotate",
+                                "late sources 丢弃：属于 $itemId，当前已切到 ${item?.id}",
+                            )
+                        } else if (late.sources.isNotEmpty()) {
                             playSession = late.playSessionId
                             danmakuAvailable = late.danmakuAvailable
                             val url = runCatching {
                                 PlaybackAddress.resolve(late.sources.first(), session.server, session.token, session.userId)
                             }.getOrNull()
                             if (url != null) PlaybackCache.rememberUrl(itemId, url)
-                            _ui.update { it.copy(sources = late.sources, sourceIndex = 0) }
+                            _ui.update { it.copy(sources = late.sources, sourceIndex = 0, sourcesItemId = itemId) }
                         }
                         runCatching { loadNext(baseItem.id) }
                     }
@@ -1471,14 +1494,24 @@ class VideoSession(
                 scope.launch {
                     runCatching {
                         val late = handoff?.info?.let { it.await() } ?: api.playbackInfo(itemId)
-                        if (late.sources.isNotEmpty()) {
+                        /**
+                         * 2026-12-14 后台补请求可能在**切集之后**才返回：
+                         * 若当前已经播到别的集，这份 sources 属于旧集，绝不能写回
+                         * （否则 `server-size` 会按旧集尺寸改方向）。
+                         */
+                        if (item?.id != itemId) {
+                            android.util.Log.i(
+                                "ETKN-Rotate",
+                                "late sources 丢弃：属于 $itemId，当前已切到 ${item?.id}",
+                            )
+                        } else if (late.sources.isNotEmpty()) {
                             playSession = late.playSessionId
                             danmakuAvailable = late.danmakuAvailable
                             val url = runCatching {
                                 PlaybackAddress.resolve(late.sources.first(), session.server, session.token, session.userId)
                             }.getOrNull()
                             if (url != null) PlaybackCache.rememberUrl(itemId, url)
-                            _ui.update { it.copy(sources = late.sources, sourceIndex = 0) }
+                            _ui.update { it.copy(sources = late.sources, sourceIndex = 0, sourcesItemId = itemId) }
                         }
                         runCatching { loadNext(baseItem.id) }
                     }
@@ -1496,7 +1529,7 @@ class VideoSession(
         closeDanmaku()
         danmakuAvailable = info.danmakuAvailable
         showItem(base)
-        _ui.update { it.copy(sources = info.sources, sourceIndex = index) }
+        _ui.update { it.copy(sources = info.sources, sourceIndex = index, sourcesItemId = itemId) }
         playSource(info.sources[index], startMs)
         applyDanmaku()
         /**
