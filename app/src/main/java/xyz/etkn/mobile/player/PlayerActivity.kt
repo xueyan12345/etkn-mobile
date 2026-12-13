@@ -1,5 +1,11 @@
 package xyz.etkn.mobile.player
 
+import androidx.core.content.ContextCompat
+import android.graphics.drawable.Icon
+import android.content.IntentFilter
+import android.content.BroadcastReceiver
+import android.app.RemoteAction
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
@@ -47,6 +53,46 @@ class PlayerActivity : ComponentActivity() {
     private var wasPlaying = false
     private var backgroundPlay = false
 
+    /**
+     * 2026-12-13 **画中画窗口底部三个按钮**。
+     *
+     * 修的 bug：PiP 里的「上一集 / 播放暂停 / 下一集」点了没反应，
+     * 中间那个还永远显示成「▶」（明明在播）。
+     *
+     * 三个根因：
+     * ```text
+     * ① pipParams() 只设了 setAspectRatio / setAutoEnterEnabled，
+     *    从没调 builder.setActions(...) —— 系统根本没收到这三个按钮的定义，
+     *    画出来的是系统兜底控件，点下去没有任何接收方。
+     * ② VideoPlaybackService 的 MediaSession 只在「后台播放」开关打开时才挂，
+     *    默认关闭 → 没有会话可转发。
+     * ③ updatePipParams() 只在 onCreate 调一次，播放状态变了不再刷新，
+     *    所以中间图标停在初始的「▶」。
+     * ```
+     *
+     * 现在用**应用内部广播**把点击送回 Activity，直接操作当前 VideoSession，
+     * 不依赖 MediaSession 是否挂载。
+     */
+    private val pipPrevAction = "xyz.etkn.mobile.pip.PREVIOUS"
+    private val pipPlayPauseAction = "xyz.etkn.mobile.pip.PLAY_PAUSE"
+    private val pipNextAction = "xyz.etkn.mobile.pip.NEXT"
+
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                pipPrevAction -> session?.playPrevious()
+                pipPlayPauseAction -> {
+                    val p = session?.player ?: return
+                    if (p.isPlaying) p.pause() else p.play()
+                    // 立即刷新一次，别等下次状态回调（用户点完马上要看到图标变）。
+                    updatePipParams()
+                }
+                pipNextAction -> session?.playNext()
+            }
+        }
+    }
+    private var pipReceiverRegistered = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -72,6 +118,58 @@ class PlayerActivity : ComponentActivity() {
                 }
         }
         val urls = graph.images(active)
+        /**
+         * 2026-12-13 PiP 三个按钮的接收器。
+         *
+         * RECEIVER_NOT_EXPORTED：只接本应用自己发的广播，
+         * 配合 PendingIntent 里的 setPackage(packageName)，
+         * 满足 Android 14+ 对隐式广播的要求（否则 registerReceiver 直接抛
+         * SecurityException）。
+         */
+        if (!pipReceiverRegistered && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val filter = IntentFilter().apply {
+                addAction(pipPrevAction)
+                addAction(pipPlayPauseAction)
+                addAction(pipNextAction)
+            }
+            ContextCompat.registerReceiver(
+                this,
+                pipReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            pipReceiverRegistered = true
+        }
+        /**
+         * 2026-12-13 **播放状态一变就刷新 PiP 参数**。
+         *
+         * 只订阅 `ui`（contains next / item）不够 —— 播放/暂停状态在 player 上，
+         * 不在 ui 里。这里把两者合起来：
+         * ```text
+         * ui.next           → 「下一集」按钮是否可点
+         * ui.item?.isEpisode → 「上一集」按钮是否可点
+         * player.isPlaying  → 中间按钮显示播放还是暂停
+         * player.videoSize  → 宽高比（原来只在 onCreate 取过一次）
+         * ```
+         */
+        lifecycleScope.launch {
+            snapshotFlow { session?.ui?.value?.next?.id to session?.ui?.value?.item?.isEpisode }
+                .distinctUntilChanged()
+                .collect { updatePipParams() }
+        }
+        lifecycleScope.launch {
+            snapshotFlow { session?.player?.isPlaying == true }
+                .distinctUntilChanged()
+                .collect { updatePipParams() }
+        }
+        lifecycleScope.launch {
+            snapshotFlow {
+                val v = session?.player?.videoSize
+                (v?.width ?: 0) to (v?.height ?: 0)
+            }
+                .distinctUntilChanged()
+                .collect { updatePipParams() }
+        }
         updatePipParams()
         setContent {
             val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = Settings())
@@ -255,7 +353,81 @@ class PlayerActivity : ComponentActivity() {
             builder.setAutoEnterEnabled(session?.player?.isPlaying == true)
             builder.setSeamlessResizeEnabled(true)
         }
+        /**
+         * 2026-12-13 **注册画中画底部的三个 RemoteAction**。
+         *
+         * 原来完全没有 setActions —— 系统画出来的是兜底控件，
+         * 点下去没有接收方，所以「上一集 / 播放暂停 / 下一集」全部无效。
+         *
+         * ```text
+         * 上一集   可点条件：当前是剧集（电影/单片没有上一集）
+         *          —— 服务端没有 PreviousEpisode 接口，客户端靠拉整季列表找前一个，
+         *             无法在点之前确定是否存在，所以这里只挡「不是剧集」的情况
+         * 播放暂停 图标按 player.isPlaying 实时切换（暂停中显示 ▶，播放中显示 ⏸）
+         * 下一集   可点条件：ui.next != null（服务端确认有下一集）
+         * ```
+         *
+         * requestCode 必须互不相同，否则 PendingIntent 会复用同一个 Intent 的缓存。
+         */
+        val item = session?.ui?.value?.item
+        val playing = session?.player?.isPlaying == true
+        val canPrev = item?.isEpisode == true
+        val canNext = session?.ui?.value?.next != null
+        builder.setActions(
+            listOf(
+                remoteAction(
+                    android.R.drawable.ic_media_previous,
+                    "上一集",
+                    pipPrevAction,
+                    requestCode = 1,
+                    enabled = canPrev,
+                ),
+                remoteAction(
+                    if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                    if (playing) "暂停" else "播放",
+                    pipPlayPauseAction,
+                    requestCode = 2,
+                    enabled = session?.player != null,
+                ),
+                remoteAction(
+                    android.R.drawable.ic_media_next,
+                    "下一集",
+                    pipNextAction,
+                    requestCode = 3,
+                    enabled = canNext,
+                ),
+            ),
+        )
         return builder.build()
+    }
+
+    /**
+     * 2026-12-13 造一个画中画 RemoteAction。
+     *
+     * `setPackage(packageName)` 不能省：Android 14 起对隐式广播收得更紧，
+     * 不带包名的 PendingIntent 发出去会被系统丢掉（点了毫无反应，
+     * 也不报错，很难查）。配合注册时的 RECEIVER_NOT_EXPORTED 一起用。
+     *
+     * FLAG_IMMUTABLE 是 Android 12+ 的强制要求，FLAG_UPDATE_CURRENT
+     * 让同一个 requestCode 重建时能带上新的 action 内容。
+     */
+    private fun remoteAction(
+        iconRes: Int,
+        title: String,
+        action: String,
+        requestCode: Int,
+        enabled: Boolean,
+    ): RemoteAction {
+        val intent = Intent(action).setPackage(packageName)
+        val pending = PendingIntent.getBroadcast(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return RemoteAction(Icon.createWithResource(this, iconRes), title, title, pending).apply {
+            setEnabled(enabled)
+        }
     }
 
     fun updatePipParams() {
@@ -274,6 +446,8 @@ class PlayerActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip = isInPictureInPictureMode
+        // 进入 PiP 的瞬间状态可能是刚变化的（比如刚暂停），这里补一次刷新。
+        if (isInPictureInPictureMode) updatePipParams()
     }
 
     override fun onStart() {
@@ -327,6 +501,10 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (pipReceiverRegistered) {
+            runCatching { unregisterReceiver(pipReceiver) }
+            pipReceiverRegistered = false
+        }
         close()
         /** 用户口径（#125）视频彻底退出，把媒体键还给音乐。 */
         xyz.etkn.mobile.music.MusicSessionHolder.resumeFromVideo()
