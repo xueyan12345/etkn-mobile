@@ -38,8 +38,10 @@ import xyz.etkn.mobile.data.net.ApiClient
 import xyz.etkn.mobile.data.net.Credentials
 import xyz.etkn.mobile.data.net.EtknException
 import xyz.etkn.mobile.data.net.bool
+import xyz.etkn.mobile.data.net.double
 import xyz.etkn.mobile.data.net.enc
 import xyz.etkn.mobile.data.net.int
+import xyz.etkn.mobile.data.net.intOrNull
 import xyz.etkn.mobile.data.net.long
 import xyz.etkn.mobile.data.net.obj
 import xyz.etkn.mobile.data.net.objects
@@ -814,7 +816,10 @@ class EtknApi(
         true
     }.getOrDefault(false)
 
+    data class AcquireOutcome(val runId: Long, val downloader: String = "")
+
     suspend fun cloudResources(provider: CloudProvider, item: DiscoverItem, season: Int?): List<CloudResource> {
+        if (provider == CloudProvider.Pt) return emptyList()
         val type = item.kind.mediaType
         val path = when (provider) {
             CloudProvider.SharedPool -> query(
@@ -828,8 +833,41 @@ class EtknApi(
                 "$D/channel-resources", "tmdb_id" to item.id, "media_type" to type, "q" to item.title, "year" to item.year,
                 "season_number" to season,
             )
+            CloudProvider.Pt -> return emptyList()
         }
         return CloudResources.parse(provider, get(path), season)
+    }
+
+    /**
+     * 用户口径（2026-12-12）**PT 资源流式搜索**。
+     *
+     * 服务端接口：`POST /api/tv/discover/pt-resources/stream`
+     * 返回 NDJSON 流（`init` → 多个 `site` → `done`），逐站点推送结果，
+     * 避免多个 PT 站点串行搜索时整体超时。
+     *
+     * 只在用户手动点「点击搜索 PT 资源」时调用 —— 默认不搜，防止站点限流。
+     */
+    suspend fun ptResourcesStream(
+        item: DiscoverItem,
+        season: Int?,
+        onEvent: (JsonObject) -> Unit,
+    ) {
+        val active = s
+        val tmdbId = if (item.id.startsWith("douban:")) "" else item.id
+        val body = buildJsonObject {
+            put("keyword", item.title)
+            put("tmdb_id", tmdbId)
+            put("media_type", item.kind.mediaType)
+            put("year", item.year.toIntOrNull() ?: 0)
+            put("strict_match", tmdbId.isNotEmpty())
+            if (season != null) put("season", season)
+        }
+        try {
+            client.streamNdjson(cred(active), "$D/pt-resources/stream", body, onEvent)
+        } catch (expired: EtknException.AuthExpired) {
+            onExpired(active)
+            throw expired
+        }
     }
 
     /**
@@ -880,7 +918,7 @@ class EtknApi(
         item: DiscoverItem,
         season: Int?,
         episode: CloudResource? = null,
-    ): Long {
+    ): AcquireOutcome {
         val watch = query("", "TmdbId" to item.id, "MediaType" to (if (item.kind == DiscoverKind.Movie) "movie" else "series"), "SeasonNumber" to season)
         val result = when (row.provider) {
             CloudProvider.SharedPool -> post("$D/shared-resources/acquire$watch", buildJsonObject {
@@ -901,8 +939,28 @@ class EtknApi(
                     if (season != null) put("season_number", season)
                 },
             )
+            CloudProvider.Pt -> post(
+                "$D/pt-resources/acquire$watch",
+                buildJsonObject {
+                    val tmdbId = if (item.id.startsWith("douban:")) "" else item.id
+                    put("site_key", row.source.str("site_key"))
+                    put("guid", row.source.str("guid"))
+                    put("title", row.source.str("title"))
+                    put("subtitle", row.source.str("subtitle"))
+                    put("download_url", row.source.str("download_url"))
+                    put("detail_url", row.source.str("detail_url"))
+                    put("size_bytes", row.source.double("size_bytes") ?: 0.0)
+                    put("tmdb_id", tmdbId)
+                    put("media_type", item.kind.mediaType)
+                    put("media_title", item.title)
+                    put("poster_path", item.posterPath)
+                    put("release_date", item.raw.str("release_date").ifEmpty { item.raw.str("first_air_date") })
+                    val sNum = season ?: row.source.intOrNull("season_number")?.takeIf { it >= 0 }
+                    if (sNum != null) put("season", sNum)
+                },
+            )
         }
-        return result.long("workflow_run_id")
+        return AcquireOutcome(result.long("workflow_run_id"), result.str("downloader"))
     }
 
     // ---------- Danmaku ----------

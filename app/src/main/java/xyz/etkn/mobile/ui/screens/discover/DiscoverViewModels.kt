@@ -10,10 +10,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import xyz.etkn.mobile.AppGraph
+import xyz.etkn.mobile.data.api.AcquireOutcome
 import xyz.etkn.mobile.data.discover.CastMember
 import xyz.etkn.mobile.data.discover.CloudProvider
 import xyz.etkn.mobile.data.discover.CloudResource
+import xyz.etkn.mobile.data.discover.CloudResources
 import xyz.etkn.mobile.data.discover.DiscoverFilter
 import xyz.etkn.mobile.data.discover.DiscoverItem
 import xyz.etkn.mobile.data.discover.DiscoverKind
@@ -24,6 +27,9 @@ import xyz.etkn.mobile.data.discover.DoubanChart
 import xyz.etkn.mobile.data.discover.DiscoverSource
 import xyz.etkn.mobile.data.discover.PersonMatch
 import xyz.etkn.mobile.data.discover.withValues
+import xyz.etkn.mobile.data.net.arr
+import xyz.etkn.mobile.data.net.int
+import xyz.etkn.mobile.data.net.obj
 import xyz.etkn.mobile.data.net.objects
 import xyz.etkn.mobile.data.net.str
 import xyz.etkn.mobile.ui.common.Load
@@ -393,23 +399,86 @@ class DiscoverPersonViewModel(private val graph: AppGraph, private val id: Strin
     }
 }
 
-/** Three providers searched in parallel; each shows its own result or failure. */
+/** Search results for one title. 共享池 always searched; PT is opt-in (manual trigger) to avoid site rate limits. */
 class CloudViewModel(private val graph: AppGraph, val item: DiscoverItem, val season: Int?) : ViewModel() {
-    private val _results = MutableStateFlow(CloudProvider.enabled.associateWith<CloudProvider, Load<List<CloudResource>>> { Load.Loading })
+    private val _results = MutableStateFlow(mapOf<CloudProvider, Load<List<CloudResource>>>(CloudProvider.SharedPool to Load.Loading))
     val results: StateFlow<Map<CloudProvider, Load<List<CloudResource>>>> = _results.asStateFlow()
+    private val _ptStarted = MutableStateFlow(false)
+    val ptStarted: StateFlow<Boolean> = _ptStarted.asStateFlow()
+    private val _ptProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    val ptProgress: StateFlow<Pair<Int, Int>?> = _ptProgress.asStateFlow()
     private val _submitted = MutableStateFlow<Set<CloudResource>>(emptySet())
     val submitted: StateFlow<Set<CloudResource>> = _submitted.asStateFlow()
+    private var ptJob: Job? = null
 
     init {
         search()
     }
 
+    /**
+     * 用户口径（2026-12-12）**默认只搜共享池，不自动请求 PT**。
+     *
+     * PT 站点对频繁搜索有流控（馒头等站点还会记分），进入详情页就并发搜全部站点
+     * 会白白触发限流。所以这里只查共享池，PT 要用户点「点击搜索 PT 资源」才发起，
+     * 见 [searchPt]。
+     */
     fun search() {
-        _results.value = CloudProvider.enabled.associateWith { Load.Loading }
-        CloudProvider.enabled.forEach { provider ->
-            viewModelScope.launch {
-                val result = runCatching { graph.api.cloudResources(provider, item, season) }
-                _results.update { it + (provider to result.fold({ rows -> Load.Ready(rows) }, { error -> Load.Failed(error.userMessage()) })) }
+        ptJob?.cancel()
+        _ptStarted.value = false
+        _ptProgress.value = null
+        _results.value = mapOf(CloudProvider.SharedPool to Load.Loading)
+        viewModelScope.launch {
+            val result = runCatching { graph.api.cloudResources(CloudProvider.SharedPool, item, season) }
+            _results.update { it + (CloudProvider.SharedPool to result.fold({ rows -> Load.Ready(rows) }, { error -> Load.Failed(error.userMessage()) })) }
+        }
+    }
+
+    /** 按需触发 PT 流式搜索（默认关闭，仅在用户手动点击后执行）。 */
+    fun searchPt() {
+        if (_ptStarted.value && _results.value[CloudProvider.Pt] is Load.Loading) return
+        ptJob?.cancel()
+        _ptStarted.value = true
+        _ptProgress.value = null
+        _results.update { it + (CloudProvider.Pt to Load.Loading) }
+        ptJob = viewModelScope.launch {
+            val accumulated = ArrayList<CloudResource>()
+            val result = runCatching {
+                graph.api.ptResourcesStream(item, season) { event ->
+                    when (event.str("type")) {
+                        "init" -> {
+                            val total = event.int("total_sites", event.obj("sites")?.keys?.size ?: 0)
+                            _ptProgress.value = 0 to total
+                        }
+                        "site" -> {
+                            val completed = event.int("completed", 0)
+                            val total = event.int("total_sites", _ptProgress.value?.second ?: 0)
+                            _ptProgress.value = completed to total
+                            val batch = CloudResources.parsePtResults(event.arr("results"))
+                            if (batch.isNotEmpty()) {
+                                synchronized(accumulated) {
+                                    accumulated.addAll(batch)
+                                    val sorted = CloudResources.sortPt(accumulated.toList())
+                                    _results.update { it + (CloudProvider.Pt to Load.Ready(sorted)) }
+                                }
+                            }
+                        }
+                        "done" -> {
+                            _ptProgress.value = null
+                            val enabled = (event["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true
+                            if (!enabled) {
+                                val reason = event.str("reason").ifEmpty { "未启用内置 PT" }
+                                _results.update { it + (CloudProvider.Pt to Load.Failed(reason)) }
+                            } else {
+                                val finalRows = CloudResources.sortPt(CloudResources.parsePtResults(event.arr("results")))
+                                _results.update { it + (CloudProvider.Pt to Load.Ready(finalRows)) }
+                            }
+                        }
+                    }
+                }
+            }
+            _ptProgress.value = null
+            result.onFailure { error ->
+                _results.update { it + (CloudProvider.Pt to Load.Failed(error.userMessage())) }
             }
         }
     }
@@ -420,9 +489,11 @@ class CloudViewModel(private val graph: AppGraph, val item: DiscoverItem, val se
      *
      * @param episode 选中的单集（null = 整个资源全转）
      */
-    suspend fun acquire(row: CloudResource, episode: CloudResource? = null): Result<Long> =
+    suspend fun acquire(row: CloudResource, episode: CloudResource? = null): Result<AcquireOutcome> =
         runCatching { graph.api.acquire(row, item, season, episode) }
-            .onSuccess { runId -> graph.sessions.current?.let { graph.ingest.track(it, runId) } }
+            .onSuccess { outcome ->
+                if (outcome.runId > 0) graph.sessions.current?.let { graph.ingest.track(it, outcome.runId) }
+            }
             .onSuccess { _submitted.update { it + row } }
 
     /**

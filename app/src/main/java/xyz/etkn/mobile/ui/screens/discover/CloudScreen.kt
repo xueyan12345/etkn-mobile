@@ -65,6 +65,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
 import xyz.etkn.mobile.data.net.int
+import xyz.etkn.mobile.data.net.str
+import kotlinx.serialization.json.booleanOrNull
 
 @Composable
 fun CloudScreen(route: CloudRoute) {
@@ -80,6 +82,8 @@ fun CloudScreen(route: CloudRoute) {
     }
     val results by vm.results.collectAsStateWithLifecycle()
     val submitted by vm.submitted.collectAsStateWithLifecycle()
+    val ptStarted by vm.ptStarted.collectAsStateWithLifecycle()
+    val ptProgress by vm.ptProgress.collectAsStateWithLifecycle()
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val haze = rememberHazeState()
@@ -119,7 +123,7 @@ fun CloudScreen(route: CloudRoute) {
                 }
             }
             CloudProvider.enabled.filter { source == null || source == it }.forEach { provider ->
-                val state = results[provider] ?: Load.Loading
+                val state = results[provider]
                 item(key = "head-${provider.wire}") {
                     Row(
                         Modifier.fillMaxWidth().padding(start = Etkn.space.screen, end = Etkn.space.screen, top = 20.dp, bottom = 4.dp),
@@ -127,14 +131,52 @@ fun CloudScreen(route: CloudRoute) {
                     ) {
                         Text(provider.label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                         Text(
-                            when (state) {
-                                Load.Loading -> "搜索中…"
-                                is Load.Failed -> state.message
-                                is Load.Ready -> if (state.value.isEmpty()) "暂无匹配资源" else "${state.value.size} 个版本"
+                            when {
+                                provider == CloudProvider.Pt && !ptStarted -> "默认关闭 · 按需搜索"
+                                state == null || state is Load.Loading -> if (provider == CloudProvider.Pt && ptProgress != null) {
+                                    "搜索中 (${ptProgress!!.first}/${ptProgress!!.second})…"
+                                } else {
+                                    "搜索中…"
+                                }
+                                state is Load.Failed -> state.message
+                                state is Load.Ready -> if (provider == CloudProvider.Pt && ptProgress != null) {
+                                    "搜索中 (${ptProgress!!.first}/${ptProgress!!.second}) · ${state.value.size} 个版本"
+                                } else if (state.value.isEmpty()) {
+                                    "暂无匹配资源"
+                                } else {
+                                    "${state.value.size} 个版本"
+                                }
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = if (state is Load.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+                if (provider == CloudProvider.Pt && !ptStarted) {
+                    item(key = "pt-trigger") {
+                        Surface(
+                            onClick = { vm.searchPt() },
+                            shape = CardShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen, vertical = 5.dp),
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("点击搜索 PT 资源", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "为避免 PT 站点限流，默认不自动搜索；共享池不满足时再手动触发",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
+                                TonePill("搜索 PT", ChipTone.Info)
+                            }
+                        }
                     }
                 }
                 if (state is Load.Ready) {
@@ -162,6 +204,10 @@ fun CloudScreen(route: CloudRoute) {
                          * 有分集就弹集号网格（可单集转存），没有就弹原来的整季确认框。
                          */
                         ResourceCard(row, submitted = row in submitted) {
+                            if (row.provider != CloudProvider.SharedPool) {
+                                confirm = row
+                                return@ResourceCard
+                            }
                             picking = row
                             pickingChildren = null
                             scope.launch {
@@ -278,17 +324,17 @@ fun CloudScreen(route: CloudRoute) {
                                 var lastRun = 0L
                                 picked.forEach { ep ->
                                     vm.acquire(row, ep).fold(
-                                        { runId -> ok++; if (runId > 0) lastRun = runId },
+                                        { outcome -> ok++; if (outcome.runId > 0) lastRun = outcome.runId },
                                         { fail++ },
                                     )
                                 }
-                                if (fail == 0) Result.success(lastRun)
-                                else if (ok > 0) Result.success(lastRun).also {
+                                if (fail == 0) Result.success(xyz.etkn.mobile.data.api.AcquireOutcome(lastRun))
+                                else if (ok > 0) Result.success(xyz.etkn.mobile.data.api.AcquireOutcome(lastRun)).also {
                                     message = "部分提交失败" to "成功 $ok 集，失败 $fail 集。"
                                 } else Result.failure(IllegalStateException("全部提交失败"))
                             }
                             message = result.fold(
-                                { runId -> "获取任务已提交" to ((if (runId > 0) "任务 #$runId 已创建，" else "获取任务已创建，") + "入库完成或失败时服务端会发送通知。") },
+                                { outcome -> "获取任务已提交" to ((if (outcome.runId > 0) "任务 #${outcome.runId} 已创建，" else "获取任务已创建，") + "入库完成或失败时服务端会发送通知。") },
                                 { "获取提交失败" to it.userMessage() },
                             )
                         }
@@ -299,20 +345,50 @@ fun CloudScreen(route: CloudRoute) {
         )
     }
     confirm?.let { row ->
+        val isPt = row.provider == CloudProvider.Pt
+        val bodyText = if (isPt) {
+            val s = row.source
+            val siteName = s.str("site_name").ifEmpty { "PT" }
+            val size = CloudResources.sizeText(s).ifEmpty { "未知" }
+            val seeders = s.int("seeders")
+            val discount = CloudResources.ptDiscountLabel(s)
+            val passed = (s["passed"] as? JsonPrimitive)?.booleanOrNull ?: true
+            val rejectReason = s.str("reject_reason")
+            buildString {
+                append("确认推送“${row.title}”？\n\n")
+                append("站点：$siteName · 大小：$size · 做种：$seeders")
+                if (discount.isNotEmpty()) append("\n促销：$discount")
+                if (s["hit_and_run"]?.let { (it as? JsonPrimitive)?.booleanOrNull } == true) {
+                    append("\n⚠️ 注意：该种子带有 H&R 考核标记，请确认保种要求。")
+                }
+                if (!passed && rejectReason.isNotEmpty()) {
+                    append("\n⚠️ 过滤提示：$rejectReason")
+                }
+            }
+        } else {
+            CloudResources.label(row) + "\n\n将按 ETKN 配置转存或获取并入库；可能消耗服务端资源积分。"
+        }
         GlassDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("确认获取此版本") },
-            text = { Text(CloudResources.label(row) + "\n\n将按 ETKN 配置转存或获取并入库；可能消耗服务端资源积分。") },
+            title = { Text(if (isPt) "确认推送 PT 种子下载" else "确认获取此版本") },
+            text = { Text(bodyText) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
                     scope.launch {
                         message = vm.acquire(row).fold(
-                            { runId -> "获取任务已提交" to ((if (runId > 0) "任务 #$runId 已创建，" else "获取任务已创建，") + "入库完成或失败时服务端会发送通知。") },
-                            { "获取提交失败" to it.userMessage() },
+                            { outcome ->
+                                if (isPt) {
+                                    val target = outcome.downloader.takeIf { it.isNotEmpty() }?.let { "下载器「$it」" } ?: "默认下载器"
+                                    "PT 种子已推送" to "PT 种子已推送至${target}，下载完成后将自动整理入库"
+                                } else {
+                                    "获取任务已提交" to ((if (outcome.runId > 0) "任务 #${outcome.runId} 已创建，" else "获取任务已创建，") + "入库完成或失败时服务端会发送通知。")
+                                }
+                            },
+                            { (if (isPt) "推送下载失败" else "获取提交失败") to it.userMessage() },
                         )
                     }
-                }) { Text("确认获取") }
+                }) { Text(if (isPt) "确认推送" else "确认获取") }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } },
         )
@@ -350,9 +426,26 @@ private fun ResourceCard(row: CloudResource, submitted: Boolean, onClick: () -> 
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) { chips.forEach { TonePill(it.text, it.tone) } }
             }
-            val remark = (row.source["remark"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.trim().orEmpty()
-            if (row.provider != CloudProvider.SharedPool && remark.isNotEmpty()) {
-                Text(remark, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            if (row.provider == CloudProvider.Pt) {
+                val subtitle = row.source.str("subtitle")
+                if (subtitle.isNotEmpty()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                }
+                val washingLevel = row.source.int("washing_level")
+                val washingLabel = row.source.str("washing_label")
+                if (washingLevel > 0 && washingLabel.isNotEmpty()) {
+                    Text("🎯 $washingLabel", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                }
+                val passed = (row.source["passed"] as? JsonPrimitive)?.booleanOrNull ?: true
+                val rejectReason = row.source.str("reject_reason")
+                if (!passed && rejectReason.isNotEmpty()) {
+                    Text("⚠ 已过滤：$rejectReason", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
+                }
+            } else {
+                val remark = (row.source["remark"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.trim().orEmpty()
+                if (row.provider != CloudProvider.SharedPool && remark.isNotEmpty()) {
+                    Text(remark, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                }
             }
         }
     }

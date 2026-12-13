@@ -15,6 +15,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -114,6 +116,75 @@ class ApiClient(
             source.readUtf8()
         }
         return decode(text, status, path).also { onSuccess(text) }
+    }
+
+    /**
+     * POST streaming NDJSON (or single-JSON fallback) for `/api/tv/discover/pt-resources/stream`.
+     * Uses a 90s read timeout on the shared connection pool so slow PT indexers do not time out.
+     */
+    suspend fun streamNdjson(
+        credentials: Credentials,
+        path: String,
+        body: JsonElement,
+        onEvent: (JsonObject) -> Unit,
+    ) {
+        val builder = Request.Builder()
+            .url(credentials.origin + path)
+            .header("Accept", "application/x-ndjson, application/json")
+            .header("User-Agent", identity.userAgent)
+            .header("X-Emby-Authorization", identity.authorization)
+        if (credentials.token.isNotEmpty()) {
+            builder.header("X-Emby-Token", credentials.token)
+            builder.header("Cookie", "etkn_session=${credentials.token}")
+        }
+        val payload = EtknJson.encodeToString(JsonElement.serializer(), body).toRequestBody(JSON_TYPE)
+        builder.post(payload)
+        val streamHttp = http.newBuilder().readTimeout(90, TimeUnit.SECONDS).build()
+        streamHttp.newCall(builder.build()).await { response ->
+            val status = response.code
+            if (status in 300..399) throw EtknException.Redirected()
+            if (status == 404 && path.startsWith("/api/tv/")) throw EtknException.Unsupported()
+            if (status == 401) throw EtknException.AuthExpired()
+            if (status >= 400) {
+                val errText = response.body.use { body ->
+                    val source = body.source()
+                    source.request(MAX_BYTES + 1)
+                    if (source.buffer.size > MAX_BYTES) throw EtknException.BadResponse(status)
+                    source.readUtf8()
+                }
+                val errJson = runCatching { EtknJson.parseToJsonElement(errText.trim()) as? JsonObject }.getOrNull()
+                val detail = errJson?.str("detail").orEmpty()
+                throw EtknException.Http(status, readable(detail).ifEmpty { "请求失败（HTTP $status）" })
+            }
+            val contentType = response.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
+            if (contentType.contains("application/json")) {
+                val text = response.body.use { body ->
+                    val source = body.source()
+                    source.request(MAX_BYTES + 1)
+                    if (source.buffer.size > MAX_BYTES) throw EtknException.BadResponse(status)
+                    source.readUtf8()
+                }
+                val json = runCatching { EtknJson.parseToJsonElement(text.trim()) as? JsonObject }.getOrNull()
+                    ?: throw EtknException.BadResponse(status)
+                val normalized = if (json.str("type").isNotEmpty()) {
+                    json
+                } else {
+                    JsonObject(json + ("type" to kotlinx.serialization.json.JsonPrimitive("done")))
+                }
+                onEvent(normalized)
+                return@await
+            }
+            response.body.use { body ->
+                val source = body.source()
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    val trimmed = line.trim()
+                    if (trimmed.isEmpty()) continue
+                    val event = runCatching { EtknJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+                    if (event != null) onEvent(event)
+                }
+            }
+        }
     }
 
     private fun decode(text: String, status: Int, path: String): JsonObject {

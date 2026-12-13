@@ -149,4 +149,27 @@ class ReleasesAndDiscoverTest {
         assertTrue("20 积分" in texts)
         assertTrue("12/24 集" in texts)
     }
+
+    @Test
+    fun ptParseSortAndChips() {
+        val arr = EtknJson.parseToJsonElement(
+            """[
+              {"passed":false,"reject_reason":"分辨率不符","item":{"site_key":"s1","site_name":"SiteA","guid":"g1","title":"Movie 720p","size_bytes":1073741824,"seeders":50,"leechers":2,"download_factor":1.0,"upload_factor":1.0},"meta":{"media_type":"movie"}},
+              {"passed":true,"washing_level":1,"washing_label":"4K 洗版","item":{"site_key":"s2","site_name":"SiteB","guid":"g2","title":"Movie 2160p","subtitle":"中字","size_bytes":2147483648,"seeders":12,"leechers":1,"download_factor":0.0,"upload_factor":2.0,"hit_and_run":true},"meta":{"season":1,"is_complete_season":true,"release_group":"CHD","badges":["4K","HDR"]}}
+            ]""",
+        ) as kotlinx.serialization.json.JsonArray
+        val sorted = CloudResources.sortPt(CloudResources.parsePtResults(arr))
+        assertEquals(2, sorted.size)
+        assertEquals("Movie 2160p", sorted[0].title)
+        val texts = CloudResources.chips(sorted[0]).map { it.text }
+        assertTrue("PT · SiteB" in texts)
+        assertTrue("2X Free" in texts)
+        assertTrue("H&R" in texts)
+        assertTrue("洗版 P1" in texts)
+        assertTrue("2.00 GB" in texts)
+        assertTrue("做种 12 / 下载 1" in texts)
+        assertTrue("S01 · 全季" in texts)
+        assertTrue("CHD" in texts)
+        assertFalse("115网盘" in texts)
+    }
 }

@@ -13,8 +13,12 @@ import xyz.etkn.mobile.data.net.obj
 import xyz.etkn.mobile.data.net.rows
 import xyz.etkn.mobile.data.net.str
 import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.put
 
 /**
  * Cloud resource providers searched in parallel for one title.
@@ -25,16 +29,21 @@ import kotlinx.serialization.json.jsonArray
  */
 enum class CloudProvider(val wire: String, val label: String) {
     SharedPool("shared_pool", "共享池"),
+    Pt("pt", "PT"),
     Re0("re0", "re0"),
     Channel("channel", "频道");
 
     companion object {
         /**
-         * 用户口径（2026-11-23）：实际要搜的渠道只有「共享池」。
+         * 用户口径（2026-12-12）：只搜「共享池」+「PT」。
+         *
+         * PT 默认不自动搜（避免站点限流），要用户手动点「点击搜索 PT 资源」才发起，
+         * 见 [xyz.etkn.mobile.ui.screens.discover.CloudViewModel.searchPt]。
+         *
          * re0 和频道监听用户没配置（会报 HDHive access_token not found / 频道监听未连接），
          * 所以界面上不查、不显示。枚举值保留是为了原有 when 分支不用改。
          */
-        val enabled: List<CloudProvider> get() = listOf(SharedPool)
+        val enabled: List<CloudProvider> get() = listOf(SharedPool, Pt)
     }
 }
 
@@ -212,6 +221,30 @@ object CloudResources {
             if (text.isNullOrEmpty() || !seen.add(text) || chips.size >= 10) return
             chips += ResourceChip(text, tone)
         }
+        if (row.provider == CloudProvider.Pt) {
+            val siteName = value.str("site_name").ifEmpty { value.str("site_key") }.ifEmpty { "PT" }
+            push("PT · $siteName", ChipTone.Info)
+            ptDiscountLabel(value).takeIf { it.isNotEmpty() }?.let { push(it, ChipTone.Success) }
+            if (value.bool("hit_and_run")) push("H&R", ChipTone.Warning)
+            val washingLevel = value.int("washing_level")
+            if (washingLevel > 0) push("洗版 P$washingLevel", ChipTone.Warning)
+            push(sizeText(value), ChipTone.Default)
+            val seeders = value.int("seeders")
+            val leechers = value.int("leechers")
+            push("做种 $seeders / 下载 $leechers", if (seeders >= 5) ChipTone.Success else ChipTone.Warning)
+            val meta = value.obj("meta")
+            val epLabel = value.str("episode_label")
+            if (epLabel.isNotEmpty()) {
+                push(epLabel, if (meta?.bool("is_complete_season") == true) ChipTone.Success else ChipTone.Info)
+            }
+            (meta?.get("badges") as? JsonArray)?.forEach { element ->
+                val badge = (element as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.trim().orEmpty()
+                if (badge.isNotEmpty()) push(badge, ChipTone.Default)
+            }
+            val releaseGroup = meta?.str("release_group")?.trim().orEmpty()
+            if (releaseGroup.isNotEmpty()) push(releaseGroup, ChipTone.Info)
+            return chips
+        }
         push(panTypeLabel(value.str("pan_type")), ChipTone.Default)
         push(sizeText(value), ChipTone.Default)
         push(firstValue(value, "video_resolution", "resolution", "resolution_display"), ChipTone.Success)
@@ -340,6 +373,137 @@ object CloudResources {
             }
         }
         return list
+    }
+
+    /** Port of `ptTorrentDisplay` (`f(meta)`) from the ETKN web client. */
+    fun ptEpisodeLabel(meta: JsonObject?, mediaType: String = ""): String {
+        val m = meta ?: JsonObject(emptyMap())
+        fun validNonNegInt(key: String): Int? {
+            val v = m.int(key, -1)
+            return if (v >= 0 && m.containsKey(key) && m[key] !is JsonNull) v else null
+        }
+        fun pad2(n: Int) = n.toString().padStart(2, '0')
+
+        val season = validNonNegInt("season")
+        val seasonEnd = validNonNegInt("season_end")
+        val epStart = validNonNegInt("episode_start")
+        val epEnd = validNonNegInt("episode_end")
+
+        val out = StringBuilder()
+        if (season != null) {
+            out.append("S").append(pad2(season))
+            if (seasonEnd != null && seasonEnd > season) {
+                out.append("-S").append(pad2(seasonEnd))
+            }
+        }
+        if (epStart != null) {
+            out.append("E").append(pad2(epStart))
+            if (epEnd != null && epEnd > epStart) {
+                out.append("-E").append(pad2(epEnd))
+            }
+        } else if (m.bool("is_complete_season")) {
+            if (out.isNotEmpty()) out.append(" · ")
+            out.append("全季")
+        } else if (m.bool("is_season_pack")) {
+            if (out.isNotEmpty()) out.append(" · ")
+            out.append("季包")
+        }
+        val result = out.toString()
+        return if (result.isNotEmpty()) result else if (mediaType == "movie") "电影" else ""
+    }
+
+    /** Port of `De(a)` from `CloudResourceModal`. */
+    fun ptDiscountLabel(source: JsonObject): String {
+        val dl = source.double("download_factor") ?: 1.0
+        val ul = source.double("upload_factor") ?: 1.0
+        return when {
+            dl == 0.0 -> if (ul >= 2.0) "2X Free" else "Free"
+            dl > 0.0 && dl < 1.0 -> "${(dl * 100.0).roundToInt()}%"
+            else -> ""
+        }
+    }
+
+    /** Port of `nt(a)` / `ya(a)` from `CloudResourceModal`. */
+    fun parsePtResults(results: JsonArray?): List<CloudResource> {
+        if (results == null || results.isEmpty()) return emptyList()
+        return results.mapNotNull { element ->
+            val raw = element as? JsonObject ?: return@mapNotNull null
+            val item = raw.obj("item") ?: raw
+            val meta = raw.obj("meta") ?: JsonObject(emptyMap())
+            val siteKey = item.str("site_key").trim()
+            val guid = item.str("guid").trim()
+            val titleRaw = item.str("title").trim()
+            val subtitle = item.str("subtitle").trim()
+            val downloadUrl = item.str("download_url").trim()
+            val title = titleRaw.ifEmpty { subtitle }.ifEmpty { "未命名种子" }
+            val siteName = item.str("site_name").trim().ifEmpty { siteKey }.ifEmpty { "PT" }
+            val passed = (raw["passed"] as? JsonPrimitive)?.booleanOrNull ?: true
+            val dlFactor = item.double("download_factor") ?: 1.0
+            val ulFactor = item.double("upload_factor") ?: 1.0
+            val episodeLabel = ptEpisodeLabel(meta, item.str("media_type"))
+            val normalized = buildJsonObject {
+                put("source_type", "pt")
+                put("_cloud_source", "pt")
+                put("unique_id", "pt:$siteKey:${guid.ifEmpty { downloadUrl }.ifEmpty { title }}")
+                put("title", title)
+                put("subtitle", subtitle)
+                put("site_key", siteKey)
+                put("site_name", siteName)
+                put("site_priority", item.int("site_priority", 0))
+                put("guid", guid)
+                put("detail_url", item.str("detail_url").trim())
+                put("download_url", downloadUrl)
+                put("size_bytes", item.double("size_bytes") ?: 0.0)
+                put("seeders", item.int("seeders", 0))
+                put("leechers", item.int("leechers", 0))
+                put("grabs", item.int("grabs", 0))
+                put("download_factor", dlFactor)
+                put("upload_factor", ulFactor)
+                put("hit_and_run", item.bool("hit_and_run"))
+                put("published_at", item.str("published_at"))
+                put("passed", passed)
+                put("reject_reason", raw.str("reject_reason").trim())
+                put("score", raw.double("score") ?: 0.0)
+                put("washing_level", raw.int("washing_level", 0))
+                put("washing_label", raw.str("washing_label").trim())
+                put("meta", meta)
+                if (meta.containsKey("season") && meta["season"] !is JsonNull) {
+                    put("season_number", meta.int("season"))
+                }
+                put("episode_label", episodeLabel)
+            }
+            CloudResource(CloudProvider.Pt, normalized)
+        }
+    }
+
+    /** Port of `ot(a, "recommended")` from `CloudResourceModal`. */
+    fun sortPt(rows: List<CloudResource>): List<CloudResource> {
+        fun washRank(level: Int) = when {
+            level == 0 -> 9999
+            level < 0 -> 99999
+            else -> level
+        }
+        fun siteRank(priority: Int) = if (priority > 0) priority else 999
+        return rows.sortedWith { a, b ->
+            val aPassed = (a.source["passed"] as? JsonPrimitive)?.booleanOrNull ?: true
+            val bPassed = (b.source["passed"] as? JsonPrimitive)?.booleanOrNull ?: true
+            if (aPassed != bPassed) return@sortedWith if (aPassed) -1 else 1
+            val wDiff = washRank(a.source.int("washing_level")) - washRank(b.source.int("washing_level"))
+            if (wDiff != 0) return@sortedWith wDiff
+            val sDiff = b.source.int("seeders") - a.source.int("seeders")
+            if (sDiff != 0) return@sortedWith sDiff
+            val pDiff = siteRank(a.source.int("site_priority")) - siteRank(b.source.int("site_priority"))
+            if (pDiff != 0) return@sortedWith pDiff
+            val aDl = a.source.double("download_factor") ?: 1.0
+            val bDl = b.source.double("download_factor") ?: 1.0
+            if (aDl != bDl) return@sortedWith aDl.compareTo(bDl)
+            val aScore = a.source.double("score") ?: 0.0
+            val bScore = b.source.double("score") ?: 0.0
+            if (aScore != bScore) return@sortedWith bScore.compareTo(aScore)
+            val aSize = a.source.double("size_bytes") ?: 0.0
+            val bSize = b.source.double("size_bytes") ?: 0.0
+            bSize.compareTo(aSize)
+        }
     }
 }
 
