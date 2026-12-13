@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
+import xyz.etkn.mobile.data.api.AcquireOutcome
 import xyz.etkn.mobile.data.net.int
 import xyz.etkn.mobile.data.net.str
 import kotlinx.serialization.json.booleanOrNull
@@ -146,6 +147,7 @@ fun CloudScreen(route: CloudRoute) {
                                 } else {
                                     "${state.value.size} 个版本"
                                 }
+                                else -> "搜索中…"
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = if (state is Load.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -328,8 +330,8 @@ fun CloudScreen(route: CloudRoute) {
                                         { fail++ },
                                     )
                                 }
-                                if (fail == 0) Result.success(xyz.etkn.mobile.data.api.AcquireOutcome(lastRun))
-                                else if (ok > 0) Result.success(xyz.etkn.mobile.data.api.AcquireOutcome(lastRun)).also {
+                                if (fail == 0) Result.success(AcquireOutcome(lastRun))
+                                else if (ok > 0) Result.success(AcquireOutcome(lastRun)).also {
                                     message = "部分提交失败" to "成功 $ok 集，失败 $fail 集。"
                                 } else Result.failure(IllegalStateException("全部提交失败"))
                             }

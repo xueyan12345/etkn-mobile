@@ -816,8 +816,6 @@ class EtknApi(
         true
     }.getOrDefault(false)
 
-    data class AcquireOutcome(val runId: Long, val downloader: String = "")
-
     suspend fun cloudResources(provider: CloudProvider, item: DiscoverItem, season: Int?): List<CloudResource> {
         if (provider == CloudProvider.Pt) return emptyList()
         val type = item.kind.mediaType
@@ -1154,3 +1152,6 @@ class EtknApi(
             values?.let { JsonArray(it.map(::JsonPrimitive)) } ?: kotlinx.serialization.json.JsonNull
     }
 }
+
+/** Result of submitting a cloud resource acquisition. [downloader] is the PT downloader name, empty for non-PT providers. */
+data class AcquireOutcome(val runId: Long, val downloader: String = "")
