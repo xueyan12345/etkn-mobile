@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import java.util.Locale
+import android.net.TrafficStats
+import android.os.Process
 
 /**
  * 用户口径（2026-11-28，#212）**原样恢复以前能用的网速实现**。
@@ -100,33 +102,37 @@ object NetTraffic {
 fun rememberNetSpeed(): String {
     var speed by remember { mutableStateOf("0 B/s") }
     LaunchedEffect(Unit) {
-        val samples = ArrayDeque<Long>()   // 每次采样期间的字节增量
+        val samples = ArrayDeque<Long>()   // 最近 6 次采样（3 秒窗口）的每秒字节数
         var lastRx = 0L
+        var lastUidRx = 0L
         var lastAt = 0L
+        val myUid = Process.myUid()
         while (true) {
-            // 2026-12-06：读真实外网累加器（不含 127.0.0.1 回环流量）
             val rx = NetTraffic.totalRxBytes()
+            val rawUid = TrafficStats.getUidRxBytes(myUid)
+            val uidRx = if (rawUid >= 0L) rawUid else TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
             val now = System.currentTimeMillis()
-            if (lastRx > 0L && lastAt > 0L && rx > lastRx) {
+            if (lastAt > 0L) {
                 val elapsed = (now - lastAt).coerceAtLeast(1L)
-                // 换算成「每秒字节数」再入窗，采样间隔不齐也能平均
-                samples.addLast((rx - lastRx) * 1000L / elapsed)
+                val netDelta = (rx - lastRx).coerceAtLeast(0L)
+                val uidDelta = (uidRx - lastUidRx).coerceAtLeast(0L)
+                // 优先取 OkHttp 外网增量（ExoPlayer / LocalProxy 路径，无回环重复计数）；
+                // 为 0 时兜底取 UID 增量（覆盖 mpv 直连拉流路径），无流量时补 0L 保证可归零。
+                val delta = if (netDelta > 0L) netDelta else uidDelta
+                samples.addLast(delta * 1000L / elapsed)
                 while (samples.size > 6) samples.removeFirst()
             }
             lastRx = rx
+            lastUidRx = uidRx
             lastAt = now
 
-            if (samples.isEmpty()) {
-                speed = "0 B/s"
-            } else {
-                val avg = samples.sum() / samples.size
-                speed = when {
-                    avg >= 1024L * 1024L ->
-                        String.format(Locale.ROOT, "%.1f MB/s", avg / 1048576f)
-                    avg >= 1024L ->
-                        String.format(Locale.ROOT, "%.0f KB/s", avg / 1024f)
-                    else -> "$avg B/s"
-                }
+            val avg = if (samples.isEmpty()) 0L else samples.sum() / samples.size
+            speed = when {
+                avg >= 1024L * 1024L ->
+                    String.format(Locale.ROOT, "%.1f MB/s", avg / 1048576f)
+                avg >= 1024L ->
+                    String.format(Locale.ROOT, "%.0f KB/s", avg / 1024f)
+                else -> "$avg B/s"
             }
             kotlinx.coroutines.delay(500L)
         }
