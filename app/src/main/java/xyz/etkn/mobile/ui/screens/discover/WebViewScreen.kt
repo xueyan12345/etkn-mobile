@@ -80,13 +80,19 @@ import java.util.concurrent.Executors
 @Composable
 fun MadreelWebScreen(title: String, url: String) {
     val context = LocalContext.current
-    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = Settings())
-    val proxy = remember(settings.webProxyEnabled, settings.webProxyUrl, settings.webProxyUser, settings.webProxyPass) {
+    /** ★ 不能叫 settings：`WebView.settings` 同名，在 apply 块里会被遮蔽成 WebSettings。 */
+    val appSettings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = Settings())
+    val proxy = remember(
+        appSettings.webProxyEnabled,
+        appSettings.webProxyUrl,
+        appSettings.webProxyUser,
+        appSettings.webProxyPass,
+    ) {
         WebProxySpec.parse(
-            raw = settings.webProxyUrl,
-            user = settings.webProxyUser,
-            pass = settings.webProxyPass,
-            enabled = settings.webProxyEnabled,
+            raw = appSettings.webProxyUrl,
+            user = appSettings.webProxyUser,
+            pass = appSettings.webProxyPass,
+            enabled = appSettings.webProxyEnabled,
         )
     }
 
@@ -135,12 +141,18 @@ fun MadreelWebScreen(title: String, url: String) {
             }
             else -> proxy.cleanUrl
         }
-        /** 只把代理加在「是代理」的位置上，不写 `addDirect()`： */
+        /**
+         * 下发代理配置。
+         *
+         * `setProxyOverride` 返回 `ListenableFuture<Unit>`，Kotlin 里直接 `.get()` 会
+         * 被推导成「对 Unit 调 get」而编译失败（CI 实测）。
+         * 这里拿 `Future` 引用后 `.get()`，并把等待放在协程里（本块就是 LaunchedEffect）。
+         */
         notice = runCatching {
             val config = ProxyConfig.Builder().addProxyRule(target).addDirect().build()
-            ProxyController.getInstance()
+            val future: java.util.concurrent.Future<Unit> = ProxyController.getInstance()
                 .setProxyOverride(config, proxyExecutor, Runnable { })
-                .get()
+            runCatching { future.get(3, java.util.concurrent.TimeUnit.SECONDS) }
             null
         }.getOrElse { "代理设置失败：${it.message ?: it.javaClass.simpleName}" }
     }
@@ -191,7 +203,8 @@ fun MadreelWebScreen(title: String, url: String) {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
-                    settings.apply {
+                    // 显式写 this@apply.settings：WebView.settings（WebSettings）会遮蔽外层同名变量。
+                    this@apply.settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
                         databaseEnabled = true
@@ -206,6 +219,8 @@ fun MadreelWebScreen(title: String, url: String) {
                      */
                     CookieManager.getInstance().apply {
                         setAcceptCookie(true)
+                        // 第三个参数要 WebView 实例，不是 CookieManager —— 传错是 CI 报
+                        // "actual type is CookieManager!, but WebView! was expected"。
                         setAcceptThirdPartyCookies(this@apply, true)
                     }
                     webViewClient = object : WebViewClient() {
@@ -219,11 +234,6 @@ fun MadreelWebScreen(title: String, url: String) {
                             loading = false
                             /** 落盘 Cookie：只在页面完成时刷一次就够。 */
                             runCatching { CookieManager.getInstance().flush() }
-                        }
-
-                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            super.onProgressChanged(view, newProgress)
-                            progress = newProgress / 100f
                         }
 
                         /** http/https 一律留在内置浏览器，不交给外部应用。 */
@@ -253,6 +263,17 @@ fun MadreelWebScreen(title: String, url: String) {
                             handler.proceed(user, pass)
                         }
                     }
+                    /**
+                     * 进度条走 WebChromeClient —— `onProgressChanged` 只在 chrome client 上，
+                     * 写在 WebViewClient 里是「overrides nothing」（CI 实测）。
+                     */
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            super.onProgressChanged(view, newProgress)
+                            progress = newProgress / 100f
+                            if (newProgress >= 100) loading = false
+                        }
+                    }
                     loadUrl(url)
                     webView = this
                 }
@@ -261,11 +282,17 @@ fun MadreelWebScreen(title: String, url: String) {
     }
 }
 
-/** 清掉代理覆写，把 WebView 恢复成直连。 */
-private suspend fun clearProxyOverride(executor: java.util.concurrent.Executor) {
+/**
+ * 清掉代理覆写，把 WebView 恢复成直连。
+ *
+ * ★ **不能写成 suspend + `.get()`**：`DisposableEffect.onDispose` 不是协程上下文，
+ *   suspend 调用直接编译不过（CI 报 "can only be called from a coroutine"）。
+ *   这里只下发异步命令，不等结果 —— 清除是幂等的，晚几毫秒没有影响。
+ */
+private fun clearProxyOverride(executor: java.util.concurrent.Executor) {
     runCatching {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            ProxyController.getInstance().clearProxyOverride(executor, Runnable { }).get()
+            ProxyController.getInstance().clearProxyOverride(executor, Runnable { })
         }
     }
 }

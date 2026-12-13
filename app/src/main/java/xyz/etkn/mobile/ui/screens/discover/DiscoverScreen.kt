@@ -360,8 +360,6 @@ fun DiscoverScreen() {
     }
 }
 
-/** Split glass bar like 首页: 电影 / 剧集 on the left, search and filters on the right, the search field below. */
-@Composable
 /**
  * 2026-12-14 探索页顶栏的 **MADREEL** 入口胶囊。
  *
@@ -393,6 +391,8 @@ private fun MadreelEntry(onClick: () -> Unit) {
     }
 }
 
+/** Split glass bar like 首页: 电影 / 剧集 on the left, search and filters on the right, the search field below. */
+@Composable
 private fun DiscoverTopBar(
     kind: DiscoverKind,
     onKind: (DiscoverKind) -> Unit,
