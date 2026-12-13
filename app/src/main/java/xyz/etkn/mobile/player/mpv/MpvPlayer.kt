@@ -243,7 +243,14 @@ class MpvPlayer(
         set("input-default-bindings", "no")
         set("save-position-on-quit", "no")
         set("user-agent", userAgent)
-        set("network-timeout", "20")
+        /**
+         * 2026-12-13 **20s → 10s**。
+         *
+         * 暂停 / 切后台后 115 CDN 会静默断开半开连接，mpv 底层 curl 报
+         * `Failure when receiving data from the peer, retrying`。
+         * 20 秒才判定超时要干等太久，缩短到 10 秒能更快触发 curl 重试。
+         */
+        set("network-timeout", "10")
         set("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=10")
         set("tls-verify", "yes")
         set("tls-ca-file", File(app.filesDir, "cacert.pem").path)

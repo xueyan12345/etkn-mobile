@@ -1735,6 +1735,32 @@ class VideoSession(
         val engineNow = engine
         val cacheMaxBytes = settings.cacheDiskGb.coerceIn(0, 200).toLong() * 1024L * 1024L * 1024L
         /**
+         * 2026-12-13 **不管这次走 mpv 还是 Exo，只要开了磁盘缓存就先登记上游工厂**。
+         *
+         * ## 问题（日志实证：exo_log_26-12-13_13-59-08.txt）
+         *
+         * `VideoCache.preloadAhead` 依赖 `preloadUpstream != null`，否则直接静默 return。
+         * 但 `rememberUpstream` 原来只在 `PlayerFactory.kt` 建 ExoPlayer 时调用一次。
+         *
+         * 于是直接选 mpv 内核播放时，`preloadUpstream` 恒为 null，
+         * `tickCache` 每秒调 `preloadAhead` 全部秒返回 ——
+         * 表现就是日志里 `aheadB=0MB`、`disk` 占用全程不变，后台磁盘缓存根本没启动。
+         *
+         * 这里在决定内核之前先无条件登记一次，两种内核都能写缓存。
+         * 外面包一层 `ResolvedRedirects`：复用已解析的 302 目标，避免每次分片重走源站跳转。
+         */
+        if (cacheMaxBytes > 0L) {
+            xyz.etkn.mobile.player.cache.VideoCache.get(context, cacheMaxBytes)
+            xyz.etkn.mobile.player.cache.VideoCache.rememberUpstream(
+                ResolvedRedirects(
+                    xyz.etkn.mobile.player.cache.httpFactory(
+                        graph.http.media,
+                        graph.identity.userAgent,
+                    ),
+                ),
+            )
+        }
+        /**
          * 2026-12-09 **mpv 只有「非 AVI 且本地已有缓存分片」时才走 LocalProxy**。
          *
          * ## 为什么
