@@ -59,7 +59,7 @@ fun etknTokens(
     scheme: ColorScheme,
     dark: Boolean,
     palette: xyz.etkn.mobile.data.settings.ThemeMode =
-        if (dark) xyz.etkn.mobile.data.settings.ThemeMode.Apple
+        if (dark) xyz.etkn.mobile.data.settings.ThemeMode.Dark
         else xyz.etkn.mobile.data.settings.ThemeMode.Light,
 ): EtknTokens = EtknTokens(
     isDark = dark,

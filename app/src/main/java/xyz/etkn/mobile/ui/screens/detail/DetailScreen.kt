@@ -1140,9 +1140,35 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                             alignment = Alignment.CenterStart,
                         )
                     } else {
-                        // 没有艺术字 → 白字剧名（原来底部那行的样式搬上来）
+                        /**
+                         * 没有艺术字时降级成文字标题（2026-12-13 第 3 版）。
+                         *
+                         * 修的 bug：长片名被截断。原来字号固定 26sp、只给 2 行，
+                         * 「Re:从零开始的异世界生活 第三季」这类标题直接断在半截。
+                         *
+                         * 现在三条改动：
+                         * ```text
+                         * ① 行数 2 → 4（仍保留末尾省略号兜底）
+                         * ② 字号按标题长度自适应：短标题维持 26sp，越长越小到 18sp
+                         * ③ 行高同步收紧（1.22 倍），4 行占的高度不会比原来 2 行多太多
+                         * ```
+                         *
+                         * 容器本身是 `align(BottomStart)` + 贴底 padding，
+                         * 所以文字变高时是**往上长**（吃掉上方海报空间），
+                         * 不会把下方的媒体信息栏顶开或遮住。
+                         */
+                        val titleText = item.seriesName
+                            ?.takeIf { item.isEpisode || item.isSeason } ?: item.name
+                        // 中文按字符数算，英文片名折算（一个词≈2字符宽度）
+                        val titleLen = titleText.count { !it.isWhitespace() }
+                        val titleSize = when {
+                            titleLen <= 12 -> 26
+                            titleLen <= 20 -> 22
+                            titleLen <= 30 -> 20
+                            else -> 18
+                        }
                         Text(
-                            item.seriesName?.takeIf { item.isEpisode || item.isSeason } ?: item.name,
+                            titleText,
                             /**
                              * #362：`Text` 没有 `shadow` 具名参数，阴影要放进 `style` 里。
                              * 之前底部那行是用 typography.copy(shadow = ...) 实现的，
@@ -1155,11 +1181,11 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                                     blurRadius = 12f,
                                 ),
                             ),
-                            fontSize = 26.sp,
-                            lineHeight = 32.sp,
+                            fontSize = titleSize.sp,
+                            lineHeight = (titleSize * 1.22f).sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            maxLines = 2,
+                            maxLines = 4,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
@@ -2783,13 +2809,27 @@ private fun PlayButton(label: String, time: String?, progress: Float, enabled: B
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.align(Alignment.Center),
         ) {
-            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = scheme.onPrimary)
+            /**
+             * 2026-12-13（第 3 版）**蓝底必须白字**。
+             *
+             * 修的 bug：深色模式下「▶ 播放」图标和文字是深黑的，压在蓝底上看不清。
+             *
+             * 根因：底色是 `scheme.primary`（蓝），文字却用 `scheme.onPrimary`。
+             * Material 的 `onPrimary` 是**跟随配色方案**的 —— 我们为了 5 套主题
+             * 覆写了 background/surface 等字段，深色方案的 onPrimary 是深色，
+             * 于是蓝底 + 深字，对比度极低。
+             *
+             * 按钮底色本来就是写死/主题蓝，用白字在任何主题下都是对的，
+             * 所以这里直接固定 Color.White，不再走 onPrimary。
+             */
+            val onPlay = Color.White
+            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), tint = onPlay)
             Spacer(Modifier.width(6.dp))
             Text(
                 label,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = scheme.onPrimary,
+                color = onPlay,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -2798,7 +2838,7 @@ private fun PlayButton(label: String, time: String?, progress: Float, enabled: B
                 Text(
                     it,
                     fontSize = 15.sp,
-                    color = scheme.onPrimary.copy(alpha = 0.85f),
+                    color = onPlay.copy(alpha = 0.85f),
                     maxLines = 1,
                     softWrap = false,
                 )

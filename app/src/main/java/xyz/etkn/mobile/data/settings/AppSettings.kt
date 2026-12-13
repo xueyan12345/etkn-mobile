@@ -18,17 +18,22 @@ import xyz.etkn.mobile.data.update.UpdateSource
 private val Context.settingsDataStore by preferencesDataStore(name = "etkn_settings")
 
 /**
- * 2026-12-13（第 2 版）用户口径：**外观主题改成 5 选 1，一个变量管全局**。
+ * 2026-12-13（第 3 版）用户口径：**外观主题只有「浅色」「深色」两项**。
  *
- * 浅色 + 四种深色，四种深色共用 `isDark = true` 的那套判据，
- * 区别只在具体色值（主背景 / 卡片弹窗 / 搜索框 / 分割线）。
+ * 演变过程：
+ * ```text
+ * 最初   System / Server / Light / Dark  + 独立「纯黑深色」开关
+ * 第 2 版 改成 5 选 1（浅色 + 炭灰/午夜蓝/苹果灰/纯黑）
+ * 现在   收敛回 2 项，「深色」直接采用当初「高级炭灰」那套配色
+ * ```
  *
- * `System`（跟随系统）和 `Server`（跟随服务器）已删除；
- * `Amoled` 由原来那个独立开关升格成正式选项，不再是第二套开关。
+ * 每个枚举自带完整色板（bg / card / field / sep），主题渲染直接读这里，
+ * 不走 seed 推导 —— seed 推出来的暗色都带同一种蓝紫味，
+ * 换主题等于没换，用户看不出区别。
  *
- * 每个枚举自带完整色板，主题渲染直接读这里，
- * 不再依赖 seed 推导 —— 否则「高级炭灰」和「午夜蓝灰」会被
- * HCT 推成几乎一样的颜色，切换看不出区别。
+ * `isDark` 由枚举自己推导，全局只有一个开关，没有第二套状态。
+ *
+ * 老值迁移见 [ThemeMode.migrate]：所有历史深色值都落到现在的「深色」。
  */
 enum class ThemeMode(
     val label: String,
@@ -42,34 +47,39 @@ enum class ThemeMode(
     val sep: Long,
 ) {
     Light("浅色", 0xFFF2F2F7, 0xFFFFFFFF, 0xFFE3E3E8, 0xFFE5E5EA),
-    Charcoal("高级炭灰", 0xFF141416, 0xFF1E1E22, 0xFF222226, 0xFF2A2A30),
-    Midnight("午夜蓝灰", 0xFF111827, 0xFF1E293B, 0xFF1E293B, 0xFF2D3B4F),
-    Apple("苹果生态灰", 0xFF1C1C1E, 0xFF2C2C2E, 0xFF2C2C2E, 0xFF3A3A3C),
-    Amoled("纯黑", 0xFF000000, 0xFF1C1C1E, 0xFF1C1C1E, 0xFF262629),
+    /**
+     * 2026-12-13（第 3 版）**只留两项**，「深色」就是原来「高级炭灰」那套色值。
+     *
+     * 上一版做成 5 选 1（浅色 + 炭灰/午夜蓝/苹果灰/纯黑），
+     * 用户要的是**只有浅色和深色**，深色用炭灰配色。
+     * 显示名统一叫「深色」，界面上不再出现「高级炭灰」。
+     */
+    Dark("深色", 0xFF141416, 0xFF1E1E22, 0xFF222226, 0xFF2A2A30),
     ;
 
-    /** 四种深色共用这一条；浅色为 false。 */
+    /** 深色为 true，浅色为 false。 */
     val isDark: Boolean get() = this != Light
 
     companion object {
         /**
-         * 老版本值的兜底映射。
+         * 老版本值的兜底映射（DataStore 里存的是**枚举名**）。
          *
-         * 旧枚举里 `System` / `Server` 已删除，`Dark` 也已改名成具体色板。
-         * DataStore 里存的是**枚举名**，直接 `enumValueOf` 会抛异常 ——
-         * 这里按名字显式映射，映射不到的一律回浅色。
+         * ★ 关键：所有历史深色值一律落到现在的「深色」，绝不回退到浅色 ——
+         *   用户本来就是深色，升级后突然变白会很突兀。
          *
-         * `Amoled` 在老版本里若单独开过「纯黑深色」开关，读设置时会把它提到
-         * 「纯黑」；没开过则是普通深色，落到「苹果生态灰」（= 旧 Dark 的观感）。
+         * 覆盖的旧值：
+         * ```text
+         * Charcoal / Midnight / Apple / Amoled  上一版 5 选 1 的四种深色
+         * Dark                                  更早的两选一（含未开纯黑开关的情况）
+         * System / Server                       更早的「跟随」，不是用户主动选深色 → 浅色
+         * ```
          */
-        fun migrate(name: String?, legacyAmoled: Boolean): ThemeMode = when (name) {
+        @Suppress("UNUSED_PARAMETER")
+        fun migrate(name: String?, legacyAmoled: Boolean = false): ThemeMode = when (name) {
             "Light" -> Light
-            "Charcoal" -> Charcoal
-            "Midnight" -> Midnight
-            "Apple" -> Apple
-            "Amoled" -> Amoled
-            "Dark" -> if (legacyAmoled) Amoled else Apple
-            // System / Server / null / 其它历史脏值
+            "Dark", "Charcoal", "Midnight", "Apple", "Amoled" -> Dark
+            "System", "Server" -> Light
+            // null（首次安装）/ 其它历史脏值
             else -> Light
         }
     }

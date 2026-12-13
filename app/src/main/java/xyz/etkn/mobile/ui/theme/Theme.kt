@@ -163,6 +163,17 @@ private fun ColorScheme.withPalette(mode: ThemeMode): ColorScheme {
         onBackground = onBg,
         surface = bg,
         onSurface = onBg,
+        /**
+         * 2026-12-13（第 3 版）**onPrimary 固定白**。
+         *
+         * 主色按钮（播放、继续播放、各种主题色实心胶囊）底色都是 `primary` 蓝。
+         * 深色 scheme 推出来的 `onPrimary` 是深色，蓝底压深字 = 看不清
+         * （用户报的「▶ 播放」图标和文字呈深黑就是这个）。
+         * 蓝底白字在 5 种主题下都成立，所以直接锁白。
+         */
+        onPrimary = Color.White,
+        onSecondary = Color.White,
+        onTertiary = Color.White,
         surfaceDim = bg,
         surfaceBright = if (mode.isDark) card else Color.White,
         surfaceContainerLowest = bg,
@@ -255,17 +266,17 @@ fun EtknTheme(
      */
     val seed = if (dark) DEFAULT_DARK_SEED else DEFAULT_LIGHT_SEED
     /**
-     * 2026-12-13 **5 选 1 色板**。
+     * 2026-12-13（第 3 版）**浅色 / 深色两套色板**。
      *
      * 先按 seed 推出强调色（primary/error 等），再用 `withPalette` 把
      * 背景、卡片、输入框、分割线替换成当前主题枚举里写死的那四层。
-     * `amoled = false` —— 纯黑已经由 Amoled 色板自己表达，不再叠加 toAmoled()。
+     * `amoled = false`：纯黑那套已经去掉，深色就是炭灰配色。
      */
     /**
-     * forceDark 的页面（播放器/音乐播放页）用户没选过深色主题时，
-     * 落到「苹果生态灰」那套 —— 与旧版深色观感一致，不会突然变纯黑。
+     * forceDark 的页面（播放器 / 音乐播放页）：用户选浅色时也用深色色板，
+     * 这些页面本来就是全屏画面 + 半透明控件，浅色会看不清。
      */
-    val mode = if (forceDark && !settings.themeMode.isDark) ThemeMode.Apple else settings.themeMode
+    val mode = if (forceDark) ThemeMode.Dark else settings.themeMode
     val scheme = remember(dark, seed, mode) {
         seedColorScheme(seed, dark, amoled = false).withPalette(mode)
     }

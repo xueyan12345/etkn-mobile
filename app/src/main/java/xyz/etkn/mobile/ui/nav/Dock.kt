@@ -186,7 +186,24 @@ internal fun Dock(
      *  ② 模糊半径要小到还能分辨色块轮廓（14dp，不是 24/40dp 糊成一团）
      *  ③ 边缘有一道高光，模拟折射
      */
-    val dockTint = if (isDarkDock) Color(0x521C1C1E) else Color(0x45FFFFFF)
+    /**
+     * 2026-12-13（第 3 版）**Dock 必须是不透底的实色**。
+     *
+     * 修的 bug：浅色模式下底部 Dock 发黑发灰，透出底下滚动的深色海报，
+     * 未选中的「音乐 / 探索 / 设置」图标和文字几乎看不见。
+     *
+     * 根因：前几轮为了追「液态玻璃」，把 tint 拉到 27% 白（0x45FFFFFF）、
+     * blur 压到 14dp —— 条高 62dp 的细条上，14dp 模糊根本糊不住深色海报，
+     * 于是海报的黑直接透上来，27% 的白盖不住。
+     *
+     * 现在按用户要求改成高不透明度实色：
+     * ```text
+     * 浅色 #FFFFFF / 92%（配合 1.2dp 浅灰描边与阴影，仍是「浮起来的一条」）
+     * 深色 #1E1E22 / 96%
+     * ```
+     * 玻璃感留在边缘那道渐变描边上，不再靠透底实现。
+     */
+    val dockTint = if (isDarkDock) Color(0xF51E1E22) else Color(0xEBFFFFFF)
     val dockBorder = if (isDarkDock) {
         Brush.verticalGradient(
             0f to Color(0x66FFFFFF),
@@ -274,6 +291,7 @@ internal fun Dock(
                 dockShape,
                 elevation = 14.dp,
                 tint = dockTint,
+                // 底色已接近不透明，模糊只在边缘过渡用，保留小半径即可。
                 blur = 14.dp,
                 border = false,
             )
@@ -333,11 +351,20 @@ internal fun Dock(
                      * #282：参考图选中项背后是一颗**浅灰胶囊底块**（不是 6% 黑，
                      * 而是更明显一点的浅灰 #E5E5EA 半透明），让选中位一眼可辨。
                      */
-                    // 2026-12-05：选中块也做成「玻璃微滴」——半透明白 + 一圈亮边
-                    .background(if (isDarkDock) Color(0x2EFFFFFF) else Color(0x55FFFFFF), pillShape)
+                    /**
+                     * 2026-12-13（第 3 版）**选中块在浅色下要有可见的浅灰底**。
+                     *
+                     * Dock 底改成 92% 白之后，原来的「33% 白」选中块
+                     * 等于压在几乎同样白的底上 —— 完全看不出来选中哪个。
+                     * 浅色改用 iOS 的 systemGray5 浅灰；深色保持极淡白。
+                     */
+                    .background(
+                        if (isDarkDock) Color(0x2EFFFFFF) else Color(0xFFE5E5EA),
+                        pillShape,
+                    )
                     .border(
                         width = 0.8.dp,
-                        color = if (isDarkDock) Color(0x3DFFFFFF) else Color(0x99FFFFFF),
+                        color = if (isDarkDock) Color(0x3DFFFFFF) else Color(0x00000000),
                         shape = pillShape,
                     ),
             )
@@ -378,7 +405,12 @@ internal fun Dock(
                      * 在四种深色下都是黑的看不清，改为按主题的次要文字色。
                      */
                     if (active) androidx.compose.ui.graphics.Color(0xFF007AFF)
-                    else iosSecondaryColor(),
+                    /**
+                     * 2026-12-13：未选中项在浅色下用更深的灰（#4B5563）。
+                     * 原来的 #8E8E93 压在白色 Dock 上偏淡，
+                     * 用户反馈「图标和文字几乎看不清」。
+                     */
+                    else if (isDarkDock) Color(0xFF9A9AA0) else Color(0xFF4B5563),
                     label = "dockTint",
                 )
                 // 用户口径（2026-11-22）：长按底栏「我的」弹快捷切号浮层（不跳页，就地切）。
