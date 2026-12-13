@@ -138,6 +138,41 @@ internal fun AboutSettings(
      */
     WifiExitSettings(settings)
 
+    /**
+     * 2026-12-14 用户口径：**内置浏览器代理**（放「网络」下方、「诊断」上方）。
+     *
+     * 只对新增的 WebView 页面生效（如 MADREEL），
+     * 主 App 的接口/播放链路完全不经过它 —— 这是硬约束。
+     *
+     * 支持 HTTP / HTTPS / SOCKS5，账号密码可写在地址里也可单填。
+     */
+    IosGroupTitle("内置浏览器代理")
+    IosGroup {
+        SwitchRow("启用代理", settings.webProxyEnabled) {
+            scope.launch { graph.settings.setWebProxyEnabled(it) }
+        }
+        IosTextInputRow(
+            label = "代理地址",
+            value = settings.webProxyUrl,
+            placeholder = "http://127.0.0.1:7890 或 socks5://...",
+            onValueChange = { scope.launch { graph.settings.setWebProxyUrl(it) } },
+        )
+        IosTextInputRow(
+            label = "账号",
+            value = settings.webProxyUser,
+            placeholder = "可选",
+            onValueChange = { scope.launch { graph.settings.setWebProxyUser(it) } },
+        )
+        IosTextInputRow(
+            label = "密码",
+            value = settings.webProxyPass,
+            placeholder = "可选",
+            password = true,
+            onValueChange = { scope.launch { graph.settings.setWebProxyPass(it) } },
+        )
+        IosHintRow("仅作用于内置浏览器（如 MADREEL），支持 HTTP / SOCKS5 及账号密码认证")
+    }
+
     IosGroupTitle("诊断")
     IosGroup {
         /**

@@ -300,6 +300,20 @@ data class Settings(
     val gestureLongPressMidSpeed: Float = 2.0f,
     val gestureLongPressBottomSpeed: Float = 1.5f,
     val gestureLongPressSlideSpeed: Boolean = true,
+
+    /**
+     * 2026-12-14 用户口径：**内置浏览器代理**（设置 → 关于 → 内置浏览器代理）。
+     *
+     * 只作用于新增的 `WebView` 页面（如 MADREEL），
+     * 不动 `ApiClient` / `HttpClients` / 播放器任何现有网络链路 ——
+     * 这是硬约束：全局改代理会影响 ETKN 直连和 115 直链。
+     */
+    val webProxyEnabled: Boolean = false,
+    /** `http://host:port` / `socks5://host:port` / 可带 `user:pass@`，也接受裸 `host:port`。 */
+    val webProxyUrl: String = "",
+    /** 账号密码可选：填了优先用这两个，没填则从 [webProxyUrl] 里的 `user:pass@` 提取。 */
+    val webProxyUser: String = "",
+    val webProxyPass: String = "",
 )
 
 /**
@@ -444,6 +458,10 @@ class AppSettings(private val context: Context) {
         val gestureLongPressMidSpeed = floatPreferencesKey("gesture_long_press_mid_speed")
         val gestureLongPressBottomSpeed = floatPreferencesKey("gesture_long_press_bottom_speed")
         val gestureLongPressSlideSpeed = booleanPreferencesKey("gesture_long_press_slide_speed")
+        val webProxyEnabled = booleanPreferencesKey("web_proxy_enabled")
+        val webProxyUrl = stringPreferencesKey("web_proxy_url")
+        val webProxyUser = stringPreferencesKey("web_proxy_user")
+        val webProxyPass = stringPreferencesKey("web_proxy_pass")
     }
 
     val flow: Flow<Settings> = context.settingsDataStore.data.map { it.toSettings() }
@@ -508,6 +526,10 @@ class AppSettings(private val context: Context) {
         gestureLongPressMidSpeed = this[Keys.gestureLongPressMidSpeed] ?: 2.0f,
         gestureLongPressBottomSpeed = this[Keys.gestureLongPressBottomSpeed] ?: 1.5f,
         gestureLongPressSlideSpeed = this[Keys.gestureLongPressSlideSpeed] ?: true,
+        webProxyEnabled = this[Keys.webProxyEnabled] ?: false,
+        webProxyUrl = this[Keys.webProxyUrl].orEmpty(),
+        webProxyUser = this[Keys.webProxyUser].orEmpty(),
+        webProxyPass = this[Keys.webProxyPass].orEmpty(),
     )
 
     suspend fun setTheme(mode: ThemeMode) = context.settingsDataStore.edit { it[Keys.theme] = mode.name }
@@ -528,6 +550,10 @@ class AppSettings(private val context: Context) {
     suspend fun setGestureLongPressMidSpeed(value: Float) = context.settingsDataStore.edit { it[Keys.gestureLongPressMidSpeed] = value }
     suspend fun setGestureLongPressBottomSpeed(value: Float) = context.settingsDataStore.edit { it[Keys.gestureLongPressBottomSpeed] = value }
     suspend fun setGestureLongPressSlideSpeed(value: Boolean) = context.settingsDataStore.edit { it[Keys.gestureLongPressSlideSpeed] = value }
+    suspend fun setWebProxyEnabled(value: Boolean) = context.settingsDataStore.edit { it[Keys.webProxyEnabled] = value }
+    suspend fun setWebProxyUrl(value: String) = context.settingsDataStore.edit { it[Keys.webProxyUrl] = value }
+    suspend fun setWebProxyUser(value: String) = context.settingsDataStore.edit { it[Keys.webProxyUser] = value }
+    suspend fun setWebProxyPass(value: String) = context.settingsDataStore.edit { it[Keys.webProxyPass] = value }
 
     suspend fun setTabs(value: Set<String>?) = context.settingsDataStore.edit { if (value == null) it.remove(Keys.tabs) else it[Keys.tabs] = value }
     suspend fun setNavPosition(value: NavPosition) = context.settingsDataStore.edit { it[Keys.navPosition] = value.name }

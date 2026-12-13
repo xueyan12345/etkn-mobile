@@ -40,6 +40,7 @@ import xyz.etkn.mobile.ui.screens.discover.CloudScreen
 import xyz.etkn.mobile.ui.screens.discover.DiscoverDetailScreen
 import xyz.etkn.mobile.ui.screens.discover.DiscoverPersonScreen
 import xyz.etkn.mobile.ui.screens.discover.DiscoverScreen
+import xyz.etkn.mobile.ui.screens.discover.MadreelWebScreen
 import xyz.etkn.mobile.ui.screens.home.HomeScreen
 import xyz.etkn.mobile.ui.screens.library.FacetScreen
 import xyz.etkn.mobile.ui.screens.library.FavoritesScreen
@@ -111,6 +112,11 @@ internal fun AppNavHost(controller: NavHostController, tabs: List<TopLevel>, pag
             page<DiscoverDetailRoute> { DiscoverDetailScreen(it.toRoute()) }
             page<DiscoverPersonRoute> { DiscoverPersonScreen(it.toRoute()) }
             page<CloudRoute> { CloudScreen(it.toRoute()) }
+            /** 2026-12-14 内置浏览器（MADREEL）。 */
+            page<WebViewRoute> {
+                val route = it.toRoute<WebViewRoute>()
+                MadreelWebScreen(route.title, route.url)
+            }
             page<SettingsRoute> { entry ->
                 val page = entry.toRoute<SettingsRoute>().page
                 SettingsScreen(SettingsPage.entries.firstOrNull { it.name == page } ?: SettingsPage.Appearance)

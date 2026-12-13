@@ -625,6 +625,87 @@ internal fun <T> ChoiceRow(
 }
 
 /**
+ * 2026-12-14 **卡片内的可编辑文本行**（内置浏览器代理用）。
+ *
+ * 沿用 iOS 设置页同一套形态：左边标签、右边一个实色底无描边的输入区，
+ * 与 Wi-Fi 手动输入框同一做法（`iosFieldColor` + 圆角 10dp + 15sp）。
+ *
+ * [password] = true 时用 `PasswordVisualTransformation` 掩码，
+ * 行尾给一个「显示 / 隐藏」切换（iOS 密码框的惯常做法）。
+ */
+@Composable
+internal fun IosTextInputRow(
+    label: String,
+    value: String,
+    placeholder: String = "",
+    password: Boolean = false,
+    onValueChange: (String) -> Unit,
+) {
+    var revealed by remember { mutableStateOf(false) }
+    var local by remember(value) { mutableStateOf(value) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            fontSize = 17.sp,
+            color = iosTextColor(),
+            modifier = Modifier.width(96.dp),
+            maxLines = 1,
+        )
+        Box(
+            Modifier.weight(1f).height(40.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .background(iosFieldColor())
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (local.isEmpty() && placeholder.isNotEmpty()) {
+                Text(placeholder, fontSize = 15.sp, color = iosSecondaryColor(), maxLines = 1)
+            }
+            androidx.compose.foundation.text.BasicTextField(
+                value = local,
+                onValueChange = {
+                    local = it
+                    onValueChange(it)
+                },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontSize = 15.sp,
+                    color = iosTextColor(),
+                ),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(iosBlueColor()),
+                visualTransformation = if (password && !revealed) {
+                    androidx.compose.ui.text.input.PasswordVisualTransformation()
+                } else {
+                    androidx.compose.ui.text.input.VisualTransformation.None
+                },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = if (password) {
+                        androidx.compose.ui.text.input.KeyboardType.Password
+                    } else {
+                        androidx.compose.ui.text.input.KeyboardType.Text
+                    },
+                    autoCorrectEnabled = false,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (password) {
+            Text(
+                if (revealed) "隐藏" else "显示",
+                fontSize = 13.sp,
+                color = iosBlueColor(),
+                modifier = Modifier
+                    .clickable { revealed = !revealed }
+                    .padding(start = 8.dp),
+            )
+        }
+    }
+}
+
+/**
  * 2026-12-13 卡片内的一行说明文字（副标题）。
  *
  * 「手势操作」页需要给「双击屏幕手势」「长按左右滑动调速」各配一句说明，

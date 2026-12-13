@@ -56,6 +56,13 @@ import androidx.compose.ui.unit.dp
 @Serializable data class DiscoverPersonRoute(val id: String, val name: String)
 /** [season] < 0 = whole title. */
 @Serializable data class CloudRoute(val id: String, val kind: String, val title: String, val season: Int = -1)
+/**
+ * 2026-12-14 用户口径：**内置浏览器页**（探索页右侧 MADREEL 入口）。
+ *
+ * 用路线参数带标题和地址，避免在页面里写死站点 ——
+ * 以后再加别的内置站点不用动导航层。
+ */
+@Serializable data class WebViewRoute(val title: String, val url: String)
 
 /**
  * 底部 Dock 的图标（2026-11-29，#286）。

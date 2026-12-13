@@ -102,6 +102,7 @@ import xyz.etkn.mobile.ui.components.images
 import xyz.etkn.mobile.ui.nav.DiscoverDetailRoute
 import xyz.etkn.mobile.ui.nav.LocalBottomInset
 import xyz.etkn.mobile.ui.nav.LocalNav
+import xyz.etkn.mobile.ui.nav.WebViewRoute
 import xyz.etkn.mobile.graph
 import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.Corner
@@ -295,6 +296,15 @@ fun DiscoverScreen() {
              */
             source = source,
             onSource = vm::setSource,
+            /** 2026-12-14 MADREEL 入口 → 内置浏览器。 */
+            onMadreel = {
+                nav.to(
+                    WebViewRoute(
+                        title = "MADREEL",
+                        url = "https://m.dian115.com/",
+                    ),
+                )
+            },
             /**
              * 2026-12-05（豆瓣榜单）榜单模式下服务端只支持 page/count，没有排序与标签，
              * 所以筛选按钮整个隐藏（传 -1 给顶栏表示「不画这个按钮」）。
@@ -352,12 +362,45 @@ fun DiscoverScreen() {
 
 /** Split glass bar like 首页: 电影 / 剧集 on the left, search and filters on the right, the search field below. */
 @Composable
+/**
+ * 2026-12-14 探索页顶栏的 **MADREEL** 入口胶囊。
+ *
+ * 与 `IosSegmentedCapsule` 同高（38dp）同圆角，但它不是「选项」——
+ * 没有选中态，点一下直接进内置浏览器。
+ *
+ * 配色用主题语义色：浅色白底 + 深字，深色卡片底 + 白字，
+ * 与右侧搜索/筛选圆按钮同排时视觉重量一致。
+ */
+@Composable
+private fun MadreelEntry(onClick: () -> Unit) {
+    val dark = MaterialTheme.colorScheme.surface.red < 0.5f
+    Box(
+        Modifier
+            .height(38.dp)
+            .clip(CircleShape)
+            .background(if (dark) Color(0xFF48484A) else Color.White)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "MADREEL",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (dark) Color.White else Color(0xFF000000),
+            maxLines = 1,
+        )
+    }
+}
+
 private fun DiscoverTopBar(
     kind: DiscoverKind,
     onKind: (DiscoverKind) -> Unit,
     /** null = 不画数据源切换条；豆瓣直连后恒为非空。 */
     source: DiscoverSource?,
     onSource: (DiscoverSource) -> Unit,
+    /** 2026-12-14 点「MADREEL」→ 打开内置浏览器。 */
+    onMadreel: () -> Unit,
     /** 负数 = 不画筛选按钮（豆瓣榜单模式，服务端没有排序/标签）。 */
     filters: Int,
     onFilter: () -> Unit,
@@ -435,16 +478,34 @@ private fun DiscoverTopBar(
              * 它是「换数据源」的主切换，下面第二行只是分类/榜单的次级筛选，
              * 两行同高会看不出主次。
              */
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            /**
+             * 2026-12-14 用户口径：**TMDb 右侧加「MADREEL」入口**。
+             *
+             * 用户原话：
+             * ```
+             * 「探索页那个TMDb右边加一个MADREEL的网站，
+             *   就是从咱们软件里直接点开m.dian115.com」
+             * ```
+             *
+             * 形态与左侧分段控件同高（38dp）、同胶囊圆角，
+             * 但它是**导航入口不是选项** —— 所以不参与 `IosSegmentedCapsule` 的选中态，
+             * 单独一个胶囊，点了直接进内置浏览器。
+             */
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 IosSegmentedCapsule(
                     items = DiscoverSource.entries,
                     selected = source,
                     label = { it.label },
                     onSelect = onSource,
-                    modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                    modifier = Modifier.weight(1f),
                     height = 38.dp,
                     fontSize = 15.sp,
                 )
+                MadreelEntry(onClick = onMadreel)
             }
         }
         /**
@@ -526,6 +587,11 @@ private fun DiscoverTopBar(
                 onSelect = onKind,
                 modifier = Modifier.weight(1f),
             )
+            /**
+             * 2026-12-14 规范要求：`source == null`（未配置 MP / 豆瓣直连）时
+             * **入口按钮仍要在顶栏右侧可见**。这里与上面的电影/剧集分段同排。
+             */
+            MadreelEntry(onClick = onMadreel)
             // 搜索图标（切换内联搜索框）
             IosCircleIconButton(onClick = onToggleSearch) {
                 Icon(
