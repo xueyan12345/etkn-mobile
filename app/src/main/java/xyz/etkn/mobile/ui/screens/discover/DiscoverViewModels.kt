@@ -17,6 +17,7 @@ import xyz.etkn.mobile.data.discover.CastMember
 import xyz.etkn.mobile.data.discover.CloudProvider
 import xyz.etkn.mobile.data.discover.CloudResource
 import xyz.etkn.mobile.data.discover.CloudResources
+import xyz.etkn.mobile.data.discover.PtSiteStatus
 import xyz.etkn.mobile.data.discover.DiscoverFilter
 import xyz.etkn.mobile.data.discover.DiscoverItem
 import xyz.etkn.mobile.data.discover.DiscoverKind
@@ -407,6 +408,14 @@ class CloudViewModel(private val graph: AppGraph, val item: DiscoverItem, val se
     val ptStarted: StateFlow<Boolean> = _ptStarted.asStateFlow()
     private val _ptProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     val ptProgress: StateFlow<Pair<Int, Int>?> = _ptProgress.asStateFlow()
+    /**
+     * 用户口径（2026-12-13）**PT 站点搜索状态**（非管理员也要能看到）。
+     *
+     * 流式接口每完成一个站点就推一条状态（命中数/耗时/失败/限流），
+     * 页面顶部做成胶囊栏，点一下按站点过滤。
+     */
+    private val _ptSiteStatuses = MutableStateFlow<List<PtSiteStatus>>(emptyList())
+    val ptSiteStatuses: StateFlow<List<PtSiteStatus>> = _ptSiteStatuses.asStateFlow()
     private val _submitted = MutableStateFlow<Set<CloudResource>>(emptySet())
     val submitted: StateFlow<Set<CloudResource>> = _submitted.asStateFlow()
     private var ptJob: Job? = null
@@ -426,11 +435,21 @@ class CloudViewModel(private val graph: AppGraph, val item: DiscoverItem, val se
         ptJob?.cancel()
         _ptStarted.value = false
         _ptProgress.value = null
+        _ptSiteStatuses.value = emptyList()
         _results.value = mapOf(CloudProvider.SharedPool to Load.Loading)
         viewModelScope.launch {
             val result = runCatching { graph.api.cloudResources(CloudProvider.SharedPool, item, season) }
             _results.update { it + (CloudProvider.SharedPool to result.fold({ rows -> Load.Ready(rows) }, { error -> Load.Failed(error.userMessage()) })) }
         }
+    }
+
+    /** 关掉 PT 开关：停搜索、清状态、把 PT 分栏从结果里摘掉。 */
+    fun resetPt() {
+        ptJob?.cancel()
+        _ptStarted.value = false
+        _ptProgress.value = null
+        _ptSiteStatuses.value = emptyList()
+        _results.update { it - CloudProvider.Pt }
     }
 
     /** 按需触发 PT 流式搜索（默认关闭，仅在用户手动点击后执行）。 */
@@ -439,20 +458,38 @@ class CloudViewModel(private val graph: AppGraph, val item: DiscoverItem, val se
         ptJob?.cancel()
         _ptStarted.value = true
         _ptProgress.value = null
+        _ptSiteStatuses.value = emptyList()
         _results.update { it + (CloudProvider.Pt to Load.Loading) }
         ptJob = viewModelScope.launch {
             val accumulated = ArrayList<CloudResource>()
+            val siteMap = LinkedHashMap<String, PtSiteStatus>()
             val result = runCatching {
                 graph.api.ptResourcesStream(item, season) { event ->
                     when (event.str("type")) {
                         "init" -> {
-                            val total = event.int("total_sites", event.obj("sites")?.keys?.size ?: 0)
+                            val sites = event.arr("sites")
+                            val total = event.int("total_sites", sites?.size ?: 0)
                             _ptProgress.value = 0 to total
+                            synchronized(siteMap) {
+                                sites?.forEach { el ->
+                                    val obj = el as? JsonObject ?: return@forEach
+                                    CloudResources.ptSiteStatusFromJson(obj, pending = true)?.let { siteMap[it.siteKey] = it }
+                                }
+                                _ptSiteStatuses.value = siteMap.values.toList()
+                            }
                         }
                         "site" -> {
                             val completed = event.int("completed", 0)
                             val total = event.int("total_sites", _ptProgress.value?.second ?: 0)
                             _ptProgress.value = completed to total
+                            event.obj("status")?.let { statusObj ->
+                                CloudResources.ptSiteStatusFromJson(statusObj, pending = false)?.let { st ->
+                                    synchronized(siteMap) {
+                                        siteMap[st.siteKey] = st
+                                        _ptSiteStatuses.value = siteMap.values.toList()
+                                    }
+                                }
+                            }
                             val batch = CloudResources.parsePtResults(event.arr("results"))
                             if (batch.isNotEmpty()) {
                                 synchronized(accumulated) {
@@ -467,8 +504,13 @@ class CloudViewModel(private val graph: AppGraph, val item: DiscoverItem, val se
                             val enabled = (event["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true
                             if (!enabled) {
                                 val reason = event.str("reason").ifEmpty { "未启用内置 PT" }
+                                _ptSiteStatuses.value = emptyList()
                                 _results.update { it + (CloudProvider.Pt to Load.Failed(reason)) }
                             } else {
+                                event.arr("site_statuses")?.let { arr ->
+                                    val finalSites = arr.mapNotNull { (it as? JsonObject)?.let { o -> CloudResources.ptSiteStatusFromJson(o) } }
+                                    if (finalSites.isNotEmpty()) _ptSiteStatuses.value = finalSites
+                                }
                                 val finalRows = CloudResources.sortPt(CloudResources.parsePtResults(event.arr("results")))
                                 _results.update { it + (CloudProvider.Pt to Load.Ready(finalRows)) }
                             }

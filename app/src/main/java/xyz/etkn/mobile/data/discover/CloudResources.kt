@@ -6,9 +6,11 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import xyz.etkn.mobile.data.net.EtknJson
+import xyz.etkn.mobile.data.net.arr
 import xyz.etkn.mobile.data.net.bool
 import xyz.etkn.mobile.data.net.double
 import xyz.etkn.mobile.data.net.int
+import xyz.etkn.mobile.data.net.long
 import xyz.etkn.mobile.data.net.obj
 import xyz.etkn.mobile.data.net.rows
 import xyz.etkn.mobile.data.net.str
@@ -58,6 +60,33 @@ enum class ChipTone { Default, Success, Warning, Info }
 
 @Immutable
 data class ResourceChip(val text: String, val tone: ChipTone)
+
+/**
+ * 用户口径（2026-12-13）**PT 站点搜索状态**（非管理员也可读）。
+ *
+ * 流式接口每搜完一个站点就推一条 `site` 事件，里面带 `status`：
+ * 站点名、命中数、耗时、失败原因、是否限流。
+ * 页面上做成可点的胶囊，点一下按该站点过滤结果。
+ */
+@Immutable
+data class PtSiteStatus(
+    val siteKey: String,
+    val siteName: String,
+    val count: Int = 0,
+    val elapsedMs: Long = 0L,
+    val error: String = "",
+    val rateLimited: Boolean = false,
+    val pending: Boolean = false,
+)
+
+/** PT 结果排序方式（对应网页端 `ot(a, sortBy)`）。 */
+enum class PtSort(val label: String) {
+    Recommended("默认"),
+    Seeders("做种最多"),
+    SizeDesc("体积从大到小"),
+    SizeAsc("体积从小到大"),
+    FreeFirst("Free 优先"),
+}
 
 /**
  * Port of ETKN TV's `CloudResources`: shared-pool parents are display shells whose `versions`
@@ -423,6 +452,29 @@ object CloudResources {
         }
     }
 
+    fun ptDiscountFilterLabel(source: JsonObject): String =
+        ptDiscountLabel(source).ifEmpty { "普通" }
+
+    fun ptIsComplete(source: JsonObject): Boolean {
+        val meta = source.obj("meta") ?: return false
+        return meta.bool("is_complete_season") || meta.bool("is_season_pack")
+    }
+
+    fun ptSiteStatusFromJson(obj: JsonObject, pending: Boolean = false): PtSiteStatus? {
+        val key = obj.str("site_key").trim()
+        if (key.isEmpty()) return null
+        val name = obj.str("site_name").trim().ifEmpty { key }
+        return PtSiteStatus(
+            siteKey = key,
+            siteName = name,
+            count = obj.int("count", 0),
+            elapsedMs = obj.long("elapsed_ms", 0L),
+            error = obj.str("error").trim(),
+            rateLimited = obj.bool("rate_limited"),
+            pending = pending || obj.bool("pending"),
+        )
+    }
+
     /** Port of `nt(a)` / `ya(a)` from `CloudResourceModal`. */
     fun parsePtResults(results: JsonArray?): List<CloudResource> {
         if (results == null || results.isEmpty()) return emptyList()
@@ -476,8 +528,40 @@ object CloudResources {
         }
     }
 
-    /** Port of `ot(a, "recommended")` from `CloudResourceModal`. */
-    fun sortPt(rows: List<CloudResource>): List<CloudResource> {
+    /** Multi-dimension filter for PT results (sites, season/episode labels, discount, badges, release group). */
+    fun filterPt(
+        rows: List<CloudResource>,
+        siteKeys: Set<String> = emptySet(),
+        episodes: Set<String> = emptySet(),
+        discounts: Set<String> = emptySet(),
+        badges: Set<String> = emptySet(),
+        releaseGroups: Set<String> = emptySet(),
+        freeOnly: Boolean = false,
+        completeOnly: Boolean = false,
+        showRejected: Boolean = false,
+    ): List<CloudResource> = rows.filter { row ->
+        val s = row.source
+        val passed = (s["passed"] as? JsonPrimitive)?.booleanOrNull ?: true
+        if (!showRejected && !passed) return@filter false
+        if (siteKeys.isNotEmpty() && s.str("site_key") !in siteKeys) return@filter false
+        if (freeOnly && (s.double("download_factor") ?: 1.0) != 0.0) return@filter false
+        if (completeOnly && !ptIsComplete(s)) return@filter false
+        if (episodes.isNotEmpty() && s.str("episode_label") !in episodes) return@filter false
+        if (discounts.isNotEmpty() && ptDiscountFilterLabel(s) !in discounts) return@filter false
+        val meta = s.obj("meta")
+        if (badges.isNotEmpty()) {
+            val rowBadges = meta?.arr("badges")?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }?.toSet().orEmpty()
+            if (badges.none { it in rowBadges }) return@filter false
+        }
+        if (releaseGroups.isNotEmpty()) {
+            val rg = meta?.str("release_group")?.trim().orEmpty()
+            if (rg !in releaseGroups) return@filter false
+        }
+        true
+    }
+
+    /** Port of `ot(a, sortBy)` from `CloudResourceModal`. */
+    fun sortPt(rows: List<CloudResource>, sort: PtSort = PtSort.Recommended): List<CloudResource> {
         fun washRank(level: Int) = when {
             level == 0 -> 9999
             level < 0 -> 99999
@@ -488,6 +572,26 @@ object CloudResources {
             val aPassed = (a.source["passed"] as? JsonPrimitive)?.booleanOrNull ?: true
             val bPassed = (b.source["passed"] as? JsonPrimitive)?.booleanOrNull ?: true
             if (aPassed != bPassed) return@sortedWith if (aPassed) -1 else 1
+            when (sort) {
+                PtSort.Seeders -> {
+                    val diff = b.source.int("seeders") - a.source.int("seeders")
+                    if (diff != 0) return@sortedWith diff
+                }
+                PtSort.SizeAsc -> {
+                    val diff = (a.source.double("size_bytes") ?: 0.0).compareTo(b.source.double("size_bytes") ?: 0.0)
+                    if (diff != 0) return@sortedWith diff
+                }
+                PtSort.SizeDesc -> {
+                    val diff = (b.source.double("size_bytes") ?: 0.0).compareTo(a.source.double("size_bytes") ?: 0.0)
+                    if (diff != 0) return@sortedWith diff
+                }
+                PtSort.FreeFirst -> {
+                    val af = if ((a.source.double("download_factor") ?: 1.0) == 0.0) 0 else 1
+                    val bf = if ((b.source.double("download_factor") ?: 1.0) == 0.0) 0 else 1
+                    if (af != bf) return@sortedWith af - bf
+                }
+                PtSort.Recommended -> Unit
+            }
             val wDiff = washRank(a.source.int("washing_level")) - washRank(b.source.int("washing_level"))
             if (wDiff != 0) return@sortedWith wDiff
             val sDiff = b.source.int("seeders") - a.source.int("seeders")

@@ -158,9 +158,12 @@ class ReleasesAndDiscoverTest {
               {"passed":true,"washing_level":1,"washing_label":"4K 洗版","item":{"site_key":"s2","site_name":"SiteB","guid":"g2","title":"Movie 2160p","subtitle":"中字","size_bytes":2147483648,"seeders":12,"leechers":1,"download_factor":0.0,"upload_factor":2.0,"hit_and_run":true},"meta":{"season":1,"is_complete_season":true,"release_group":"CHD","badges":["4K","HDR"]}}
             ]""",
         ) as kotlinx.serialization.json.JsonArray
-        val sorted = CloudResources.sortPt(CloudResources.parsePtResults(arr))
+        val parsed = CloudResources.parsePtResults(arr)
+        val sorted = CloudResources.sortPt(parsed)
         assertEquals(2, sorted.size)
         assertEquals("Movie 2160p", sorted[0].title)
+        val filtered = CloudResources.filterPt(parsed, episodes = setOf("S01 · 全季"), freeOnly = true)
+        assertEquals(1, filtered.size)
         val texts = CloudResources.chips(sorted[0]).map { it.text }
         assertTrue("PT · SiteB" in texts)
         assertTrue("2X Free" in texts)
