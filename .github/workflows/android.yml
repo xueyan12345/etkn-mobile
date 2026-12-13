@@ -2,8 +2,14 @@ name: Android
 
 on:
   push:
+    # 用户口径（2026-12-13）：**tag 上不再跑 Android 工作流**。
+    # 发版的 Release 统一由 fake-package.yml 创建（它带 `gh release view` 幂等判断）。
+    # 两个工作流都响应 v* tag 时会抢着创建同一个 Release：
+    #   Fake-Package 先建成功 → Android 的「Create release」撞「已存在」报 failure，
+    #   导致每发一版都收到一封 GitHub 失败通知（v1.86.58 / .59 / .60 都中招）。
+    # 现在 tag 只触发 fake-package.yml；Android 只在 main / PR / 手动时跑，
+    # 负责单测 + lint + 未签名构建 + 包内容校验。
     branches: [main]
-    tags: ["v*"]
     paths-ignore: ["**.md", "docs/**"]
   pull_request:
   workflow_dispatch:
