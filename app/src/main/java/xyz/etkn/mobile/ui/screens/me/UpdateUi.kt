@@ -57,7 +57,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -139,90 +138,93 @@ internal fun AboutSettings(
     WifiExitSettings(settings)
 
     /**
-     * 2026-12-14 用户口径：**内置浏览器代理**（放「网络」下方、「诊断」上方）。
+     * 2026-12-14（第 2 版）用户口径：**内置浏览器代理只占两行**。
      *
-     * 只对新增的 WebView 页面生效（如 MADREEL），
-     * 主 App 的接口/播放链路完全不经过它 —— 这是硬约束。
+     * 用户原话：「这个代理设置太长了，就两行，上面开关，下面地址加测试」。
      *
-     * 支持 HTTP / HTTPS / SOCKS5，账号密码可写在地址里也可单填。
+     * ```text
+     * 行 1  启用代理                      [开关]
+     * 行 2  代理地址 http://user:pass@ip:port   [测试]
+     * ```
+     *
+     * 账号密码不再单独一栏 —— 直接写在地址里
+     * （`http://账号:密码@主机:端口` / `socks5://账号:密码@主机:端口`），
+     * 老版本存在 `webProxyUser/webProxyPass` 里的凭据仍然生效（见 WebProxySpec.parse）。
+     * 测试结果改用 Toast，不占第三行。
      */
     IosGroupTitle("内置浏览器代理")
     IosGroup {
         SwitchRow("启用代理", settings.webProxyEnabled) {
             scope.launch { graph.settings.setWebProxyEnabled(it) }
         }
-        IosTextInputRow(
-            label = "代理地址",
-            value = settings.webProxyUrl,
-            placeholder = "http://127.0.0.1:7890 或 socks5://...",
-            onValueChange = { scope.launch { graph.settings.setWebProxyUrl(it) } },
-        )
-        IosTextInputRow(
-            label = "账号",
-            value = settings.webProxyUser,
-            placeholder = "可选",
-            onValueChange = { scope.launch { graph.settings.setWebProxyUser(it) } },
-        )
-        IosTextInputRow(
-            label = "密码",
-            value = settings.webProxyPass,
-            placeholder = "可选",
-            password = true,
-            onValueChange = { scope.launch { graph.settings.setWebProxyPass(it) } },
-        )
-        /**
-         * 2026-12-14 用户口径：**「测试代理」**。
-         *
-         * 用与内置浏览器完全相同的代理配置真跑两条请求
-         * （出口 IP + 目标站状态码），把结论直接摊在行右侧/下方 ——
-         * 免得「页面打不开」时分不清是代理没通、认证失败还是被 Cloudflare 拦。
-         */
-        var testing by remember { mutableStateOf(false) }
-        var result by remember { mutableStateOf<xyz.etkn.mobile.webview.WebProxyTester.Result?>(null) }
         Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(enabled = !testing) {
-                    if (testing) return@clickable
-                    testing = true
-                    result = null
-                    scope.launch {
-                        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            xyz.etkn.mobile.webview.WebProxyTester.test(
-                                raw = settings.webProxyUrl,
-                                user = settings.webProxyUser,
-                                pass = settings.webProxyPass,
-                            )
-                        }
-                        result = r
-                        testing = false
-                    }
-                }
-                .padding(horizontal = ROW_INSET, vertical = 14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("测试代理", fontSize = 17.sp, color = iosTextColor(), modifier = Modifier.weight(1f))
-            Text(
-                if (testing) "测试中…" else "点击测试",
-                fontSize = 15.sp,
-                color = iosSecondaryColor(),
-                maxLines = 1,
-            )
-        }
-        result?.let { r ->
-            val color = when (r.level) {
-                xyz.etkn.mobile.webview.WebProxyTester.Result.Level.Ok -> Color(0xFF34C759)
-                xyz.etkn.mobile.webview.WebProxyTester.Result.Level.Warn -> Color(0xFFFF9500)
-                xyz.etkn.mobile.webview.WebProxyTester.Result.Level.Error -> Color(0xFFFF3B30)
+            Text("代理地址", fontSize = 15.sp, color = iosTextColor(), maxLines = 1)
+            /** 地址输入区：实色底无描边，与其它 iOS 输入行同款。 */
+            Box(
+                Modifier.weight(1f).padding(start = 8.dp).height(38.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                    .background(iosFieldColor())
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                var local by remember(settings.webProxyUrl) { mutableStateOf(settings.webProxyUrl) }
+                if (local.isEmpty()) {
+                    Text(
+                        "http://ip:端口 或 socks5://ip:端口",
+                        fontSize = 13.sp,
+                        color = iosSecondaryColor(),
+                        maxLines = 1,
+                    )
+                }
+                androidx.compose.foundation.text.BasicTextField(
+                    value = local,
+                    onValueChange = {
+                        local = it
+                        scope.launch { graph.settings.setWebProxyUrl(it) }
+                    },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, color = iosTextColor()),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(iosBlueColor()),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                        autoCorrectEnabled = false,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
+            /**
+             * 同一个「测试」按钮：测试中显示「…」，结果用 Toast 轻提示。
+             * 不再单独占第三行。
+             */
+            var testing by remember { mutableStateOf(false) }
+            val ctx = LocalContext.current
             Text(
-                r.message,
-                fontSize = 13.sp,
-                color = color,
-                modifier = Modifier.fillMaxWidth().padding(start = ROW_INSET, end = ROW_INSET, bottom = 12.dp),
+                if (testing) "…" else "测试",
+                fontSize = 15.sp,
+                color = iosBlueColor(),
+                modifier = Modifier
+                    .clickable(enabled = !testing) {
+                        testing = true
+                        scope.launch {
+                            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                xyz.etkn.mobile.webview.WebProxyTester.test(
+                                    raw = settings.webProxyUrl,
+                                    user = settings.webProxyUser,
+                                    pass = settings.webProxyPass,
+                                )
+                            }
+                            testing = false
+                            android.widget.Toast
+                                .makeText(ctx, r.message, android.widget.Toast.LENGTH_LONG)
+                                .show()
+                        }
+                    }
+                    .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             )
         }
-        IosHintRow("仅作用于内置浏览器（如 MADREEL），支持 HTTP / SOCKS5 及账号密码认证")
     }
 
     IosGroupTitle("诊断")

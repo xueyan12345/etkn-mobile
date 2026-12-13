@@ -87,7 +87,6 @@ import androidx.compose.foundation.layout.width
 import xyz.etkn.mobile.ui.components.PosterCard
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.font.FontWeight
-import xyz.etkn.mobile.ui.screens.discover.DiscoverCard
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells

@@ -57,7 +57,6 @@ import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.webview.LocalForwardProxy
 import xyz.etkn.mobile.webview.WebProxySpec
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -116,8 +115,24 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
     var notice by remember { mutableStateOf<String?>(null) }
     /** 认证次数上限 2：密码错时不再无限弹认证。 */
     var authAttempts by remember { mutableIntStateOf(0) }
-    /** ProxyController 的异步回调线程（必须给一个 Executor，不能传主线程的）。 */
-    val proxyExecutor = remember { Executors.newFixedThreadPool(2) }
+    /**
+     * 2026-12-14 **必须是永不关闭的 Executor**。
+     *
+     * ## 修的崩溃
+     *
+     * 原来这里 `Executors.newFixedThreadPool(2)`，在 `onDispose` 里 `shutdownNow()`。
+     * 但 `AwProxyController.proxyOverrideChanged(...)` 是异步的，
+     * 页面退出后它仍在往那个已 Terminated 的池投任务：
+     * ```text
+     * java.util.concurrent.RejectedExecutionException:
+     *   Task rejected from ThreadPoolExecutor[..., Terminated]
+     *   at org.chromium.android_webview.AwProxyController.proxyOverrideChanged
+     * ```
+     * → 主线程崩，表现为「退出内置浏览器闪退」。
+     *
+     * 现在用主执行器：它跟随进程生命周期，页面销毁不会让它终止。
+     */
+    val proxyExecutor = androidx.core.content.ContextCompat.getMainExecutor(context)
     var localProxyPort by remember { mutableStateOf(-1) }
     var webView by remember { mutableStateOf<WebView?>(null) }
 
@@ -165,7 +180,7 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
         val target = when {
             proxy.needsLocalForwarder -> {
                 if (localProxyPort <= 0) {
-                    blocked = "本地代理转发未就绪（SOCKS5 认证代理需要它）"
+                    blocked = "本地代理转发未就绪（带账号密码的代理需要它）"
                     proxyReady = false
                     return@LaunchedEffect
                 }
@@ -205,9 +220,9 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
 
     DisposableEffect(Unit) {
         onDispose {
-            runCatching { CookieManager.getInstance().flush() }
+            /** 2026-12-14 只清代理 + 落盘 Cookie；**绝不能关闭 executor**（见上面说明）。 */
             runCatching { clearProxyOverride(proxyExecutor) }
-            proxyExecutor.shutdownNow()
+            runCatching { CookieManager.getInstance().flush() }
         }
     }
 

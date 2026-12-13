@@ -38,7 +38,28 @@ data class WebProxySpec(
      * 带认证的请求会直接被上游拒掉，表现为「页面一直转圈/403」。
      * 所以这种场景改走本机 HTTP 转发，由转发器完成认证。
      */
-    val needsLocalForwarder: Boolean get() = isSocks && (user.isNotEmpty() || pass.isNotEmpty())
+    /**
+     * 2026-12-14（第 2 版）**带认证的代理一律走本地转发**。
+     *
+     * ## 为什么 HTTP 带密码也必须转发
+     *
+     * 实测（v2.0.10）：「测试代理」用 OkHttp 跑通了
+     * （`代理可用 · 出口 IP: 207.32.218.91 · 目标站正常(200)`），
+     * 但同一个代理给 WebView 用就报 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`。
+     *
+     * 根因：Chromium 在 HTTPS `CONNECT` 隧道阶段走 `onReceivedHttpAuthRequest`
+     * 这条路不可靠 —— 隧道建立前的 407 常常直接判失败，回调根本不上来。
+     * 所以别再指望 WebView 自己带密码，统一由本地转发代理替它做认证。
+     *
+     * ```text
+     * socks5 + 认证  → 转发（RFC 1928/1929 握手）
+     * http/https + 认证 → 转发（CONNECT 里带 Proxy-Authorization）
+     * 无认证          → 直接用，不转发（性能最好）
+     * ```
+     */
+    val hasAuth: Boolean get() = user.isNotEmpty() || pass.isNotEmpty()
+
+    val needsLocalForwarder: Boolean get() = hasAuth
 
     /** 交给 WebView 的干净地址：**必须去掉 `user:pass@`**，否则 Chromium 会拒绝整个代理配置。 */
     val cleanUrl: String
@@ -163,7 +184,13 @@ class LocalForwardProxy private constructor(
         }
         val upPort = port ?: 443
 
-        val up = runCatching { connectSocks(upHost, upPort) }.getOrNull() ?: run {
+        /**
+         * 2026-12-14 上游可能是 SOCKS5 或 HTTP(S) 代理：
+         * SOCKS5 自己做握手认证；HTTP 代理则在 CONNECT 里带 Proxy-Authorization。
+         */
+        val up = runCatching {
+            if (upstream.isSocks) connectSocks(upHost, upPort) else connectHttpProxy(upHost, upPort)
+        }.getOrNull() ?: run {
             writeSimple(output, 502, "Proxy Connect Failed")
             return
         }
@@ -202,6 +229,55 @@ class LocalForwardProxy private constructor(
         runCatching { output.flush() }
         runCatching { t1.interrupt() }
         runCatching { up.close() }
+    }
+
+    /**
+     * 2026-12-14 **连上游 HTTP(S) 代理并完成 Basic 认证**。
+     *
+     * 对每个目标都先发 `CONNECT host:port`（HTTPS 必需；HTTP 也照做，
+     * 上层拿到的是裸 TCP，后面直接透传请求字节）。
+     *
+     * ```text
+     * CONNECT m.dian115.com:443 HTTP/1.1
+     * Host: m.dian115.com:443
+     * Proxy-Authorization: Basic base64(user:pass)
+     * ```
+     * 期望 `HTTP/1.1 200`（部分代理回 200 Connection established）。
+     * 收到 407 就说明账号密码错 —— 直接抛异常，让上层回 502。
+     */
+    private fun connectHttpProxy(host: String, port: Int): java.net.Socket {
+        val socket = java.net.Socket()
+        socket.connect(InetSocketAddress(upstream.host, upstream.port), 15_000)
+        socket.soTimeout = 30_000
+        val out = socket.getOutputStream()
+        val ins = socket.getInputStream()
+        val auth = if (upstream.hasAuth) {
+            val raw = "${upstream.user}:${upstream.pass}"
+            val b64 = android.util.Base64.encodeToString(
+                raw.toByteArray(Charsets.UTF_8),
+                android.util.Base64.NO_WRAP,
+            )
+            "Proxy-Authorization: Basic $b64\r\n"
+        } else ""
+        val req = buildString {
+            append("CONNECT $host:$port HTTP/1.1\r\n")
+            append("Host: $host:$port\r\n")
+            append(auth)
+            append("Proxy-Connection: Keep-Alive\r\n")
+            append("\r\n")
+        }
+        out.write(req.toByteArray())
+        out.flush()
+        /** 只读状态行 + 头，读到空行为止（不消费后续隧道数据）。 */
+        val statusLine = readLine(ins) ?: throw IllegalStateException("proxy eof")
+        while (true) {
+            val line = readLine(ins) ?: break
+            if (line.isEmpty()) break
+        }
+        val code = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: -1
+        if (code == 407) throw IllegalStateException("proxy auth failed (407)")
+        if (code !in 200..299) throw IllegalStateException("proxy connect failed ($statusLine)")
+        return socket
     }
 
     /**
@@ -320,7 +396,8 @@ class LocalForwardProxy private constructor(
     companion object {
         /** 起一个只监听 `127.0.0.1` 的转发器；端口交给系统分配。 */
         fun start(upstream: WebProxySpec): LocalForwardProxy {
-            require(upstream.isSocks) { "local forwarder is for socks5 only" }
+            // 2026-12-14：现在 HTTP 带认证也要转发，不再限定 socks5。
+            require(upstream.hasAuth) { "local forwarder is for authenticated proxies" }
             val server = java.net.ServerSocket()
             server.reuseAddress = true
             server.bind(InetSocketAddress("127.0.0.1", 0))
