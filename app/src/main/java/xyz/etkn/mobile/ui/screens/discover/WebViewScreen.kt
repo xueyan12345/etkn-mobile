@@ -65,9 +65,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Surface
-import xyz.etkn.mobile.data.net.Credentials
 import xyz.etkn.mobile.webview.LinkPusher
 import xyz.etkn.mobile.webview.LinkSniffer
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import xyz.etkn.mobile.webview.TgChannelPusher
 import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import androidx.compose.ui.graphics.Color
@@ -278,11 +280,61 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
         webView?.goBack()
     }
 
+    /**
+     * 2026-12-14（第 2 版）**统一推送入口**：三类链接全部发 TG 频道。
+     *
+     * · 未配置 Bot/频道 → 复制到剪贴板 + 明确指路（绝不静默失败）
+     * · 已配置 → 合并成一条或多条消息发给监听频道，由服务端识别入库
+     */
+    val pushToChannel: (List<LinkSniffer.Found>) -> Unit = { list ->
+        if (list.isEmpty()) {
+            android.widget.Toast.makeText(context, "没有可推送的链接", android.widget.Toast.LENGTH_SHORT).show()
+        } else if (appSettings.tgBotToken.isBlank() || appSettings.tgChannelId.isBlank()) {
+            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                as android.content.ClipboardManager
+            cm.setPrimaryClip(
+                android.content.ClipData.newPlainText("ETKN 链接", list.joinToString("\n") { it.url }),
+            )
+            android.widget.Toast.makeText(
+                context,
+                "链接已复制。请先到「我的 → 媒体库配置 → 频道推送」填写 Bot Token 与频道",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        } else {
+            pushing = true
+            pushSummary = null
+            list.forEach { pushState[it.url] = "推送中…" }
+            scope.launch {
+                val r = LinkPusher.pushAll(
+                    found = list,
+                    tgToken = appSettings.tgBotToken,
+                    tgChannel = appSettings.tgChannelId,
+                    proxyEnabled = appSettings.webProxyEnabled,
+                    proxyRaw = appSettings.webProxyUrl,
+                    proxyUser = appSettings.webProxyUser,
+                    proxyPass = appSettings.webProxyPass,
+                )
+                list.forEach { pushState[it.url] = if (r.ok) "已推送" else "失败" }
+                pushSummary = r.ok to r.message
+                pushing = false
+                android.widget.Toast.makeText(context, r.message, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(iosBgColor())) {
         WebTopBar(
             title = title,
             loading = loading,
             progress = progress,
+            scale = uiScale,
+            /** 2026-12-14（第 2 版）嗅探数量交给顶栏渲染推送按钮；0 时不占位。 */
+            sniffCount = sniffed.size,
+            sniffPushing = pushing,
+            onSniffClick = {
+                if (sniffed.size == 1) pushToChannel(listOf(sniffed.values.first()))
+                else if (sniffed.isNotEmpty()) showPanel = true
+            },
             onBack = {
                 val wv = webView
                 if (canGoBack && wv != null) wv.goBack() else onClose()
@@ -308,72 +360,6 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
                 onClose = onClose,
             )
         }
-        /**
-         * 2026-12-14 模块三：**嗅探悬浮按钮**。
-         *
-         * 只在确实嗅到链接时出现，压在网页右下角（避开导航栏）。
-         * 所有尺寸都乘 `uiScale`，平板不显小、手机不臃肿。
-         */
-        if (sniffed.isNotEmpty()) {
-            Box(
-                Modifier.fillMaxWidth().padding(end = (16 * uiScale).dp, bottom = (18 * uiScale).dp),
-                contentAlignment = Alignment.BottomEnd,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((4 * uiScale).dp),
-                    modifier = Modifier
-                        .height((40 * uiScale).dp)
-                        .clip(RoundedCornerShape((20 * uiScale).dp))
-                        .background(iosBlueColor())
-                        .clickable(enabled = !pushing) {
-                            /**
-                             * 只有 1 条 → 直接推（规范允许的「一键直接推送」）；
-                             * 多条 → 先开列表面板，让用户选单条或全部。
-                             */
-                            if (sniffed.size == 1) {
-                                val only = sniffed.values.first()
-                                val sess = context.graph.sessions.current
-                                if (sess == null) {
-                                    android.widget.Toast.makeText(context, "未登录", android.widget.Toast.LENGTH_SHORT).show()
-                                } else {
-                                    pushing = true
-                                    pushSummary = null
-                                    scope.launch {
-                                        val r = LinkPusher.pushAll(
-                                            credentials = Credentials(sess.server, sess.token),
-                                            found = listOf(only),
-                                            tgToken = appSettings.tgBotToken,
-                                            tgChannel = appSettings.tgChannelId,
-                                            proxyEnabled = appSettings.webProxyEnabled,
-                                            proxyRaw = appSettings.webProxyUrl,
-                                            proxyUser = appSettings.webProxyUser,
-                                            proxyPass = appSettings.webProxyPass,
-                                        )
-                                        pushState[only.url] = if (r.ok) "已推送" else r.message
-                                        pushSummary = r.ok to r.message
-                                        pushing = false
-                                        android.widget.Toast
-                                            .makeText(context, r.message, android.widget.Toast.LENGTH_LONG)
-                                            .show()
-                                    }
-                                }
-                            } else {
-                                showPanel = true
-                            }
-                        }
-                        .padding(horizontal = (14 * uiScale).dp),
-                ) {
-                    Text(
-                        if (pushing) "…" else "推送 ${sniffed.size}",
-                        fontSize = (14 * uiScale).sp,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
-
         if (showPanel) {
             SniffPanel(
                 scale = uiScale,
@@ -381,102 +367,12 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
                 state = pushState,
                 pushing = pushing,
                 onDismiss = { showPanel = false },
-                onPushOne = { item ->
-                    val sess = context.graph.sessions.current
-                    if (sess == null) {
-                        android.widget.Toast.makeText(context, "未登录", android.widget.Toast.LENGTH_SHORT).show()
-                    } else {
-                        scope.launch {
-                            pushState[item.url] = "推送中…"
-                            val r = LinkPusher.pushAll(
-                                credentials = Credentials(sess.server, sess.token),
-                                found = listOf(item),
-                                tgToken = appSettings.tgBotToken,
-                                tgChannel = appSettings.tgChannelId,
-                                proxyEnabled = appSettings.webProxyEnabled,
-                                proxyRaw = appSettings.webProxyUrl,
-                                proxyUser = appSettings.webProxyUser,
-                                proxyPass = appSettings.webProxyPass,
-                            )
-                            pushState[item.url] = if (r.ok) "已推送" else r.message
-                        }
-                    }
-                },
-                onPushAllShares = {
-                    val sess = context.graph.sessions.current
-                    val list = sniffed.values.filter { it.kind == LinkSniffer.Kind.Share115 }
-                    if (sess == null) {
-                        android.widget.Toast.makeText(context, "未登录", android.widget.Toast.LENGTH_SHORT).show()
-                    } else if (list.isEmpty()) {
-                        android.widget.Toast.makeText(context, "没有 115 链接", android.widget.Toast.LENGTH_SHORT).show()
-                    } else {
-                        scope.launch {
-                            pushing = true
-                            list.forEach { pushState[it.url] = "推送中…" }
-                            val r = LinkPusher.pushAll(
-                                credentials = Credentials(sess.server, sess.token),
-                                found = list,
-                                tgToken = appSettings.tgBotToken,
-                                tgChannel = appSettings.tgChannelId,
-                                proxyEnabled = appSettings.webProxyEnabled,
-                                proxyRaw = appSettings.webProxyUrl,
-                                proxyUser = appSettings.webProxyUser,
-                                proxyPass = appSettings.webProxyPass,
-                            )
-                            list.forEach { pushState[it.url] = if (r.ok) "已推送" else "失败" }
-                            pushing = false
-                            pushSummary = r.ok to r.message
-                        }
-                    }
-                },
-                onPushAllMagnets = {
-                    val sess = context.graph.sessions.current
-                    val list = sniffed.values.filter { it.kind != LinkSniffer.Kind.Share115 }
-                    if (sess == null) {
-                        android.widget.Toast.makeText(context, "未登录", android.widget.Toast.LENGTH_SHORT).show()
-                    } else if (list.isEmpty()) {
-                        android.widget.Toast.makeText(context, "没有磁力/ED2K", android.widget.Toast.LENGTH_SHORT).show()
-                    } else if (appSettings.tgBotToken.isBlank() || appSettings.tgChannelId.isBlank()) {
-                        /**
-                         * 规范要求：未配置 Bot/频道时**不能静默失败** ——
-                         * 复制到剪贴板并明确引导去哪里填。
-                         */
-                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                            as android.content.ClipboardManager
-                        cm.setPrimaryClip(
-                            android.content.ClipData.newPlainText(
-                                "ETKN 链接",
-                                list.joinToString("\n") { it.url },
-                            ),
-                        )
-                        android.widget.Toast.makeText(
-                            context,
-                            "链接已复制。磁力/ED2K 需先到「我的 → 媒体库配置 → 频道推送」填写 Bot Token 与频道",
-                            android.widget.Toast.LENGTH_LONG,
-                        ).show()
-                    } else {
-                        scope.launch {
-                            pushing = true
-                            list.forEach { pushState[it.url] = "推送中…" }
-                            val r = LinkPusher.pushAll(
-                                credentials = Credentials(sess.server, sess.token),
-                                found = list,
-                                tgToken = appSettings.tgBotToken,
-                                tgChannel = appSettings.tgChannelId,
-                                proxyEnabled = appSettings.webProxyEnabled,
-                                proxyRaw = appSettings.webProxyUrl,
-                                proxyUser = appSettings.webProxyUser,
-                                proxyPass = appSettings.webProxyPass,
-                            )
-                            list.forEach { pushState[it.url] = if (r.ok) "已推送" else "失败" }
-                            pushing = false
-                            pushSummary = r.ok to r.message
-                        }
-                    }
-                },
+                onPushOne = { item -> pushToChannel(listOf(item)) },
+                onPushAll = { pushToChannel(sniffed.values.toList()) },
                 summary = pushSummary,
             )
         }
+
 
         if (blocked == null) {
             AndroidView(
@@ -640,11 +536,58 @@ fun MadreelWebScreen(title: String, url: String, onClose: () -> Unit) {
 }
 
 /**
- * 2026-12-14 模块三：**嗅探列表面板**。
+ * 2026-12-14（第 2 版）**顶栏内的轻量推送按钮**。
  *
- * 每条显示「类型 + 链接前缀 + 状态」，并给「推送」单条按钮；
- * 底部一组批量入口（全部 115 / 全部磁力与 ED2K）。
- * 所有尺寸走 `scale`，与播放器面板同一套分档，不写死 dp。
+ * 用户口径：原来网页右上角那块悬浮纯蓝大胶囊「过于突兀且遮挡网页自身顶栏」。
+ * 现在做成与旁边 `刷新` / `关闭` 同一行的克制样式：
+ *
+ * ```text
+ * 极淡蓝底 0x14007AFF + #007AFF 纸飞机 + 「推送 N」
+ * 高度与刷新/关闭对齐，胶囊圆角，绝不使用高饱和实心色块
+ * ```
+ *
+ * 所有尺寸乘 `scale`（规范要求，禁止写死 dp/sp）。
+ */
+@Composable
+private fun TopBarPushButton(
+    scale: Float,
+    count: Int,
+    pushing: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .padding(horizontal = (2 * scale).dp)
+            .height((28 * scale).dp)
+            .clip(RoundedCornerShape((999 * scale).dp))
+            .background(Color(0x14007AFF))
+            .clickable(enabled = !pushing, onClick = onClick)
+            .padding(horizontal = (10 * scale).dp, vertical = (5 * scale).dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((4 * scale).dp),
+    ) {
+        /** 纸飞机（发送）图标：用现有 Material 图标里最接近的 Send。 */
+        Icon(
+            Icons.AutoMirrored.Rounded.Send,
+            contentDescription = "推送",
+            tint = Color(0xFF007AFF),
+            modifier = Modifier.size((14 * scale).dp),
+        )
+        Text(
+            if (pushing) "…" else "推送 $count",
+            fontSize = (13f * scale).sp,
+            color = Color(0xFF007AFF),
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 2026-12-14（第 2 版）**嗅探列表面板**。
+ *
+ * 三类链接现在走同一条通道（TG 监听频道），所以不再按类型分组按钮，
+ * 只保留「全部推送」一个入口 + 每条的独立推送与状态。
  */
 @Composable
 private fun SniffPanel(
@@ -655,8 +598,7 @@ private fun SniffPanel(
     summary: Pair<Boolean, String>?,
     onDismiss: () -> Unit,
     onPushOne: (LinkSniffer.Found) -> Unit,
-    onPushAllShares: () -> Unit,
-    onPushAllMagnets: () -> Unit,
+    onPushAll: () -> Unit,
 ) {
     val shares = found.count { it.kind == LinkSniffer.Kind.Share115 }
     val others = found.size - shares
@@ -692,6 +634,12 @@ private fun SniffPanel(
                     .padding(horizontal = (8 * scale).dp, vertical = (4 * scale).dp),
             )
         }
+        Text(
+            "115 $shares · 磁力/ED2K $others",
+            fontSize = (12 * scale).sp,
+            color = iosSecondaryColor(),
+            modifier = Modifier.padding(start = (16 * scale).dp, bottom = (8 * scale).dp),
+        )
         Box(Modifier.fillMaxWidth().height((0.5).dp).background(iosSeparatorColor()))
 
         LazyColumn(Modifier.weight(1f, fill = false)) {
@@ -743,45 +691,21 @@ private fun SniffPanel(
             )
         }
 
-        Row(
-            Modifier.fillMaxWidth().padding(
-                horizontal = (16 * scale).dp,
-                vertical = (10 * scale).dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy((10 * scale).dp),
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = (16 * scale).dp, vertical = (10 * scale).dp)
+                .height((38 * scale).dp)
+                .clip(RoundedCornerShape((10 * scale).dp))
+                .background(Color(0x14007AFF))
+                .clickable(enabled = !pushing, onClick = onPushAll),
+            contentAlignment = Alignment.Center,
         ) {
-            if (shares > 0) {
-                Box(
-                    Modifier.weight(1f).height((38 * scale).dp)
-                        .clip(RoundedCornerShape((10 * scale).dp))
-                        .background(iosBlueColor())
-                        .clickable(enabled = !pushing, onClick = onPushAllShares),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "推送全部 115（$shares）",
-                        fontSize = (13 * scale).sp,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-            if (others > 0) {
-                Box(
-                    Modifier.weight(1f).height((38 * scale).dp)
-                        .clip(RoundedCornerShape((10 * scale).dp))
-                        .background(iosFieldColor())
-                        .clickable(enabled = !pushing, onClick = onPushAllMagnets),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "推送全部磁力/ED2K（$others）",
-                        fontSize = (13 * scale).sp,
-                        color = iosTextColor(),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+            Text(
+                "全部推送至 TG 频道（${found.size}）",
+                fontSize = (13 * scale).sp,
+                color = Color(0xFF007AFF),
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
@@ -850,6 +774,12 @@ private fun WebTopBar(
     title: String,
     loading: Boolean,
     progress: Float,
+    /** 屏幕自适应缩放因子，顶栏内所有新增尺寸都乘它。 */
+    scale: Float,
+    /** 2026-12-14（第 2 版）嗅探到的链接数；0 时按钮完全不出现（不占位）。 */
+    sniffCount: Int,
+    sniffPushing: Boolean,
+    onSniffClick: () -> Unit,
     onBack: () -> Unit,
     onClose: () -> Unit,
     onReload: () -> Unit,
@@ -878,6 +808,14 @@ private fun WebTopBar(
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
             )
+            if (sniffCount > 0) {
+                TopBarPushButton(
+                    scale = scale,
+                    count = sniffCount,
+                    pushing = sniffPushing,
+                    onClick = onSniffClick,
+                )
+            }
             Box(
                 Modifier.size(48.dp).clickable(onClick = onReload),
                 contentAlignment = Alignment.Center,

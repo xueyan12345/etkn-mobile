@@ -334,7 +334,7 @@ fun SettingsScreen(page: SettingsPage) {
                          * 服务端收不到裸磁力/ED2K —— 只能靠 TG 频道监听接住，
                          * 所以这里存一组 Bot 凭据，内置浏览器嗅探到链接后往频道里发。
                          */
-                        IosGroupTitle("频道推送（磁力 / ED2K）")
+                        IosGroupTitle("频道推送（115 / 磁力 / ED2K）")
                         IosGroup {
                             IosTextInputRow(
                                 label = "Bot Token",
@@ -396,7 +396,7 @@ fun SettingsScreen(page: SettingsPage) {
                                         .padding(start = ROW_INSET, end = ROW_INSET, bottom = 10.dp),
                                 )
                             }
-                            IosHintRow("磁力与 ED2K 不能直连入库，需发进 ETKN 正在监听的 Telegram 频道；115 分享链接走服务端接口，无需此项")
+                            IosHintRow("嗅探到的 115 分享、磁力与 ED2K 链接将统一发送至 ETKN 正在监听的 Telegram 频道，由服务端自动识别入库。")
                         }
                         IosGroupTitle("通知")
                         IosGroup {
