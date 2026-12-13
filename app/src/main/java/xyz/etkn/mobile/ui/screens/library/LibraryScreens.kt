@@ -1,5 +1,10 @@
 package xyz.etkn.mobile.ui.screens.library
 
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
+import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
+import xyz.etkn.mobile.ui.screens.me.iosDark
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -267,13 +272,13 @@ fun LibraryScreen(route: LibraryRoute) {
                         Icons.Rounded.Tune,
                         null,
                         Modifier.size(14.dp),
-                        tint = if (filtering) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                        tint = if (filtering) iosBlueColor() else iosSecondaryColor(),
                     )
                     Text(
                         "筛选",
                         fontSize = 13.sp,
                         fontWeight = if (filtering) FontWeight.Medium else FontWeight.Normal,
-                        color = if (filtering) Color(0xFF007AFF) else Color(0xFF8E8E93),
+                        color = if (filtering) iosBlueColor() else iosSecondaryColor(),
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -285,12 +290,12 @@ fun LibraryScreen(route: LibraryRoute) {
                             .padding(horizontal = 3.dp)
                             .width(1.dp)
                             .height(11.dp)
-                            .background(Color(0xFFC6C6C8)),
+                            .background(iosSeparatorColor()),
                     )
                     Text(
                         "${paged.total} 项",
                         fontSize = 12.sp,
-                        color = Color(0xFF8E8E93),
+                        color = iosSecondaryColor(),
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.padding(start = 2.dp),
@@ -472,7 +477,7 @@ private fun FilterSheet(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .background(Color.White)
+                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White)
                     /** 底部避让系统导航条（手势条/三键导航都会挡住最后一行）。 */
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -485,7 +490,7 @@ private fun FilterSheet(
                         Text(
                             "‹ 返回",
                             fontSize = 16.sp,
-                            color = Color(0xFF007AFF),
+                            color = iosBlueColor(),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { page = FilterPage.Main }
@@ -497,14 +502,14 @@ private fun FilterSheet(
                         page.title,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1C1C1E),
+                        color = iosTextColor(),
                         modifier = Modifier.weight(1f),
                     )
                     if (page == FilterPage.Main) {
                         Text(
                             "重置",
                             fontSize = 15.sp,
-                            color = if (hasAny(query)) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+                            color = if (hasAny(query)) iosBlueColor() else iosSecondaryColor(),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable(enabled = hasAny(query)) { onReset() }
@@ -516,7 +521,7 @@ private fun FilterSheet(
                         "完成",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF007AFF),
+                        color = iosBlueColor(),
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { onDismiss() }
@@ -650,7 +655,7 @@ private fun FilterOptionList(
                     opt,
                     fontSize = 16.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) Color(0xFF007AFF) else Color(0xFF1C1C1E),
+                    color = if (isSelected) iosBlueColor() else iosTextColor(),
                     modifier = Modifier.weight(1f),
                 )
                 if (isSelected) {
@@ -703,7 +708,7 @@ private fun FilterMultiOptionList(
                     "任何",
                     fontSize = 16.sp,
                     fontWeight = if (selected.isEmpty()) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected.isEmpty()) Color(0xFF007AFF) else Color(0xFF1C1C1E),
+                    color = if (selected.isEmpty()) iosBlueColor() else iosTextColor(),
                     modifier = Modifier.weight(1f),
                 )
                 if (selected.isEmpty()) {
@@ -727,7 +732,7 @@ private fun FilterMultiOptionList(
                     opt,
                     fontSize = 16.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) Color(0xFF007AFF) else Color(0xFF1C1C1E),
+                    color = if (isSelected) iosBlueColor() else iosTextColor(),
                     modifier = Modifier.weight(1f),
                 )
                 Box(
@@ -748,7 +753,7 @@ private fun FilterMultiOptionList(
                             Modifier
                                 .size(20.dp)
                                 .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(Color(0xFFE5E5EA)),
+                                .background(if (iosDark()) Color(0xFF48484A) else Color(0xFFE5E5EA)),
                         )
                     }
                 }
@@ -793,14 +798,14 @@ private fun FilterRow(
             .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 16.sp, color = Color(0xFF1C1C1E), modifier = Modifier.weight(1f))
+        Text(label, fontSize = 16.sp, color = iosTextColor(), modifier = Modifier.weight(1f))
         Text(
             value,
             fontSize = 16.sp,
-            color = if (active) Color(0xFF007AFF) else Color(0xFF8E8E93),
+            color = if (active) iosBlueColor() else iosSecondaryColor(),
         )
         Spacer(Modifier.width(4.dp))
-        Text("›", fontSize = 18.sp, color = Color(0xFFC7C7CC))
+        Text("›", fontSize = 18.sp, color = iosSecondaryColor())
     }
     if (showDivider) HorizontalDividerLine()
 }
@@ -816,12 +821,12 @@ private fun FilterCheckRow(label: String, checked: Boolean, onToggle: (Boolean) 
             .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, fontSize = 16.sp, color = Color(0xFF1C1C1E), modifier = Modifier.weight(1f))
+        Text(label, fontSize = 16.sp, color = iosTextColor(), modifier = Modifier.weight(1f))
         Box(
             Modifier
                 .size(22.dp)
                 .clip(RoundedCornerShape(5.dp))
-                .background(if (checked) Color(0xFF007AFF) else Color(0xFFE5E5EA)),
+                .background(if (checked) iosBlueColor() else if (iosDark()) Color(0xFF48484A) else Color(0xFFE5E5EA)),
             contentAlignment = Alignment.Center,
         ) {
             if (checked) {
@@ -839,7 +844,7 @@ private fun HorizontalDividerLine() {
         Modifier
             .fillMaxWidth()
             .height(0.5.dp)
-            .background(Color(0xFFE5E5EA)),
+            .background(iosSeparatorColor()),
     )
 }
 
@@ -891,12 +896,12 @@ private fun SortMenu(
             Icon(
                 Icons.AutoMirrored.Rounded.Sort, null,
                 Modifier.size(if (compact) 14.dp else 16.dp),
-                tint = Color(0xFF8E8E93),
+                tint = iosSecondaryColor(),
             )
             Text(
                 sort.label,
                 fontSize = if (compact) 13.sp else 15.sp,
-                color = Color(0xFF007AFF),
+                color = iosBlueColor(),
                 maxLines = 1,
                 softWrap = false,
             )
@@ -1089,10 +1094,10 @@ fun PosterGrid(
                         "加载失败，点击重试",
                         fontSize = 15.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                        color = Color(0xFF007AFF),
+                        color = iosBlueColor(),
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFE3E3E8))
+                            .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
                             .clickable(onClick = onRetry)
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     )

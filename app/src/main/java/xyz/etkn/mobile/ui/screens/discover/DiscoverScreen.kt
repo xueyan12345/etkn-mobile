@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.discover
 
+import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
+import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.ui.screens.me.iosBgColor
@@ -564,15 +566,16 @@ private fun DiscoverTopBar(
             Row(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFE3E3E8))
+                    // 2026-12-13 深色漏适配：写死浅灰 #E3E3E8，深色下整条输入框发白。
+                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color(0xFFE3E3E8))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Search, "搜索", tint = Color(0xFF8A8A8E), modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Search, "搜索", tint = iosSecondaryColor(), modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(7.dp))
                 Box(Modifier.weight(1f)) {
                     if (text.text.isEmpty()) {
-                        Text("搜索 TMDb 片名", fontSize = 17.sp, color = Color(0xFF8A8A8E))
+                        Text("搜索 TMDb 片名", fontSize = 17.sp, color = iosSecondaryColor())
                     }
                     BasicTextField(
                         state = text,
@@ -713,7 +716,7 @@ Text(
                         color = iosBlueColor(),
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFE3E3E8))
+                            .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
                             .clickable(onClick = onRetry)
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     )
@@ -800,7 +803,7 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
             Text(
                 meta,
                 fontSize = 13.sp,
-                color = Color(0xFF8E8E93),
+                color = iosSecondaryColor(),
                 maxLines = 1,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 1.dp, bottom = 6.dp),

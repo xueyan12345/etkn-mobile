@@ -7,8 +7,18 @@ plugins {
 }
 
 // CI overrides: -PetknVersionCode=<monotonic> -PetknVersionName=<x.y.z>
-val baseVersionCode = 113
-val baseVersionName = "1.18.0"
+/**
+ * 2026-12-13 **版本号基线重置到 2.0.1**（用户定）。
+ *
+ * 之前连续跑到 1.86.64，已经违反「每 10 进位」的规则
+ * （1.86.10 的下一个应该是 1.87.0，不是 1.86.11）。
+ * 从这版起重新起算，后续严格按 AGENTS.md 第 6 条进位。
+ *
+ * 注意：这只是**离线默认值**。CI 发版时由 `-PetknVersionName=<tag>` 覆盖，
+ * versionCode 走 (1000 + run_number) × 10 + ABI 位，单调递增不会倒挂。
+ */
+val baseVersionCode = 2001
+val baseVersionName = "2.0.1"
 val versionCodeOverride = providers.gradleProperty("etknVersionCode").orNull?.toIntOrNull()
 val versionNameOverride = providers.gradleProperty("etknVersionName").orNull
 

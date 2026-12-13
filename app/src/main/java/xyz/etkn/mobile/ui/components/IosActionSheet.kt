@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
+import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,7 +80,7 @@ fun IosActionSheet(
                 Modifier
                     .width(270.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White)
                     /** 阻断点击穿透到外层遮罩 */
                     .clickable(enabled = false) {},
             ) {
@@ -103,19 +105,19 @@ fun IosActionSheet(
                             Text(
                                 it,
                                 fontSize = 13.sp,
-                                color = Color(0xFF8E8E93),
+                                color = iosSecondaryColor(),
                                 textAlign = TextAlign.Center,
                                 maxLines = 3,
                             )
                         }
                     }
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFFE3E3E8)))
+                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8)))
                 }
 
                 // 动作列表
                 actions.forEachIndexed { i, action ->
                     if (i > 0) {
-                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFFE3E3E8)))
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8)))
                     }
                     Row(
                         Modifier

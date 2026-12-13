@@ -1150,7 +1150,7 @@ internal fun WifiExitSettings(settings: Settings) {
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                         )
                     }
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFFE5E5EA)))
+                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(iosSeparatorColor()))
 
                     when {
                         !granted -> Column(

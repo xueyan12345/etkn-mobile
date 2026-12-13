@@ -23,7 +23,7 @@
 6. **发布自动化（2026-12-04 用户定，不需要再问）**：ETKN Android 客户端代码推到 `main`
    且 CI 的签名任务（`Sign with the fixed release key`）通过后，直接执行下面这套，不必先问版本号：
    ```text
-   ① 取最新 v* tag，末位 patch +1（满 10 进下一位：1.84.10 → 1.85.0）
+   ① 取最新 v* tag，末位 patch +1
    ② 写 release_notes_v<新版本>.md（简体中文、用户可见）
    ③ commit → push main
    ④ git tag -a v<新版本> → push 该 tag
@@ -31,6 +31,19 @@
       由它发布 GitHub Release；签名固定用 FAKE_KEYSTORE_* 四件套
    ```
    只有 CI 失败、或工作区有未提交改动且来源不明时才停下来问。
+
+6.1 **版本号进位规则（2026-12-13 用户定，硬性、不许再跑偏）**：
+
+   ```text
+   patch 满 10 后的下一个版本：minor + 1，patch 归 0
+   2.0.10 → 2.1.0      2.1.10 → 2.2.0      2.9.10 → 2.10.0
+   ```
+
+   - **绝对不允许出现 `.11`、`.64` 这种数字**：patch 只能是 `0..10`。
+   - 每次发版前先念一遍：当前 patch 是不是 10？是 → 进 minor 并归 0。
+   - 版本号基线自 2026-12-13 起重置为 **2.0.1**（此前跑偏到 1.86.64）。
+   - `app/build.gradle.kts` 里的 `baseVersionName` / `baseVersionCode` 只是离线默认值，
+     CI 发版以 tag 为准；但两者必须保持同步，避免本地构建出误导性版本号。
 
 - 原生 Android 手机/平板客户端（Kotlin + Jetpack Compose + Material 3 Expressive），最低 Android 8 / API 26，目标 API 36。包名 `xyz.etkn.mobile`，GitHub 仓库 `Alumos/etkn-mobile`。
 - 服务端接口一律走 ETKN 专用 `/api/tv` 路由（接口来源见 ETKN TV 客户端源码与其 `docs/etkn-mobile-api.md`）；不回退到通用 Emby/Jellyfin 路由，不从 ID 拼接播放地址。客户端标识 `ETKN Mobile`。

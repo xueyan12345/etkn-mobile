@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.music
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
+import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import android.Manifest
@@ -488,7 +490,7 @@ private fun Playlists(parentId: String) {
                         Modifier.fillMaxWidth()
                             .padding(start = Etkn.space.screen + 60.dp)
                             .height(0.5.dp)
-                            .background(Color(0xFFE5E5EA)),
+                            .background(iosSeparatorColor()),
                     )
                 }
             }
@@ -504,7 +506,7 @@ private fun Playlists(parentId: String) {
                 Box(
                     Modifier.fillMaxWidth().height(44.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFE3E3E8))
+                        .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -960,7 +962,7 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                             color = iosBlueColor(),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFE3E3E8))
+                                .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
                                 .clickable(onClick = vm::retry)
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
                         )

@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.actions
 
+import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
@@ -512,7 +513,13 @@ private fun PopupCard(popup: GlassPopup, menu: ItemMenu, haze: HazeState?) {
     Column(
         Modifier.widthIn(min = 148.dp, max = 240.dp).width(IntrinsicSize.Max)
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White)
+            /**
+             * 2026-12-13 深色漏适配：这里是**全 App 长按菜单 + 媒体库排序下拉**共用的 PopupCard。
+             * 原来写死 Color.White，而选项文字已经改成 iosTextColor()（深色下是白色）——
+             * 于是深色模式下除蓝色的选中项外，其余选项全是白底白字，完全看不见。
+             * 背景改为随主题（深色 #1C1C1E）。
+             */
+            .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White)
             .verticalScroll(scroll).padding(vertical = 6.dp),
     ) {
         popup.choices.forEach { choice ->

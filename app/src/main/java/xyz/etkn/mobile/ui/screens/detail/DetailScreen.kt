@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.detail
 
+import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
+import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.animation.AnimatedContent
@@ -1986,7 +1988,8 @@ private fun MediaStreamCard(st: MediaStream, fixedHeight: Dp) {
             .clip(Corner.card)
             // #364：下半部分底色统一到 iOS 页面灰（原来是 Material 的 surfaceContainerHigh，
             // 会跟主题色/壁纸取色走，和设置页那套 #F2F2F7 白卡不是一套）
-            .background(Color(0xFFF2F2F7))
+            // 2026-12-13 深色漏适配：写死 #F2F2F7 白卡 + 内部文字已随主题变白 = 白底白字看不清。
+            .background(if (iosDark()) Color(0xFF1C1C1E) else Color(0xFFF2F2F7))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -2217,7 +2220,7 @@ private fun ActionRow(
                     Row(
                         Modifier.height(SmallAction)
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                            .background(Color(0xFFE3E3E8))
+                            .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
                             .clickable { play(resume = false) }
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2501,7 +2504,7 @@ private fun SeasonChip(label: String, active: Boolean, onClick: () -> Unit) {
         maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (active) iosBlueColor() else Color(0xFFF2F2F7))
+            .background(if (active) iosBlueColor() else if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFF2F2F7))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     )
@@ -4081,7 +4084,7 @@ private fun DetailSubtitleSearchDialog(item: Item, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
             )
             error?.let {
-                Text(it, fontSize = 13.sp, color = Color(0xFF8E8E93), modifier = Modifier.padding(vertical = 4.dp))
+                Text(it, fontSize = 13.sp, color = iosSecondaryColor(), modifier = Modifier.padding(vertical = 4.dp))
             }
             if (results.isNotEmpty()) {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
@@ -4115,7 +4118,7 @@ private fun DetailSubtitleSearchDialog(item: Item, onDismiss: () -> Unit) {
                                 Text(
                                     "${sub.source} · ${sub.format} · ${sub.language}",
                                     fontSize = 11.sp,
-                                    color = Color(0xFF8E8E93),
+                                    color = iosSecondaryColor(),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -4123,7 +4126,7 @@ private fun DetailSubtitleSearchDialog(item: Item, onDismiss: () -> Unit) {
                             if (working == sub.id) {
                                 xyz.etkn.mobile.ui.components.EtknLoading(size = 5.dp)
                             } else {
-                                Text(label, fontSize = 11.5.sp, color = Color(0xFF8E8E93), maxLines = 1)
+                                Text(label, fontSize = 11.5.sp, color = iosSecondaryColor(), maxLines = 1)
                             }
                         }
                     }

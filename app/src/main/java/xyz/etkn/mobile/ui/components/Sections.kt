@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -110,7 +111,7 @@ fun SectionHeader(
             Icon(
                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "查看全部",
-                tint = Color(0xFF8E8E93),
+                tint = iosSecondaryColor(),
                 modifier = Modifier.size(20.dp).padding(start = 2.dp, top = 1.dp),
             )
         }

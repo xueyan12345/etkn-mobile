@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
 import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
@@ -396,7 +397,7 @@ fun GlassBackBar(
                     Text(
                         badge,
                         fontSize = 13.sp,
-                        color = Color(0xFF8E8E93),
+                        color = iosSecondaryColor(),
                         maxLines = 1,
                     )
                 }

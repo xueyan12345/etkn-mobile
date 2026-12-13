@@ -1636,6 +1636,17 @@ class VideoSession(
         nextUrl = null
         PlaybackCache.clearReady()
         /**
+         * 2026-12-13 **气泡状态按 itemId 隔离**。
+         *
+         * clearReady() 只清三个全局标志，但不记录「这些标志属于哪一集」。
+         * 同页切集时 Exo 的 IO 线程仍可能把上一集算出的 nextComplete=true 写回来，
+         * 新集缓冲条还在开头、气泡却已亮。
+         *
+         * bindItem 记下当前集身份并清空标志，isNextReadyFor() 会校验归属，
+         * 残留值一律不算数。
+         */
+        PlaybackCache.bindItem(current.id)
+        /**
          * 用户口径（2026-11-26）：换集时清掉上一集的窗口记录。
          * 窗口是「滑动区间」，换集后必须重算，否则缓冲条会沿用上一集的区间。
          */
@@ -2537,7 +2548,17 @@ class VideoSession(
             _ui.update {
                 it.copy(
                     cachedPosition = cachedMs,
-                    nextPreloaded = PlaybackCache.isNextReady(),
+                    /**
+                     * 2026-12-13 气泡改为**按 itemId 校验**，不再直接读全局标志。
+                     *
+                     * 三个条件全部满足才为 true：归属是当前集、
+                     * 当前集已缓冲到片尾、下一集确实已铺好且就是当前集的下一集。
+                     * 切集瞬间任何残留状态都会被这里挡掉。
+                     */
+                    nextPreloaded = PlaybackCache.isNextReadyFor(
+                        itemId = item?.id,
+                        nextItemId = nextUrl?.first,
+                    ),
                 )
             }
         }

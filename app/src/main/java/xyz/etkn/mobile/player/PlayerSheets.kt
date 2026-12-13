@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.player
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.scrollBy
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -638,11 +641,40 @@ private fun EpisodeSheet(ui: VideoUi, session: VideoSession, onDismiss: () -> Un
         (currentIndex - 3).coerceAtLeast(0),
     )
     /**
-     * 展开后再校正一次：数据异步到达时上面的初值可能还算不出来，
-     * 这里等 list 变化后主动滚一次，保证一定落在当前集附近。
+     * 2026-12-13 **当前播放集必须居中，且每次打开面板都要重新定位**。
+     *
+     * 修的问题（用户原话）：
+     *  「当前正在播放 S1E23 时，点击右下角『选集』，列表停留在 20、21、22，
+     *    正在播放的第 23 集掉在可视区域下方未显示」
+     *
+     * 两个根因：
+     * ```text
+     * ① rememberLazyListState 的初值只在**首次组合**时生效。
+     *    同页切集（PlayerActivity 不重建）后面板再打开，状态早已 remember 住，
+     *    初值被忽略 → 停在切集前那次的位置。
+     * ② 原来的定位是 (currentIndex - 3)，即「当前集上方露 3 条」，
+     *    是贴顶留白，不是居中。
+     * ```
+     *
+     * 现在：面板每次打开（`open=true`）或当前集变化时，都重新计算一次，
+     * 滚动到「当前集位于列表容器垂直正中」的偏移量。
+     * 行高按最坏情况取「缩略图 96dp×9/16 + 上下 padding 16dp + 标题两行」≈ 96dp，
+     * 用它算居中项数；实际行高不一时误差由 scrollBy 二次校正吃掉。
      */
-    LaunchedEffect(list.size, current.id) {
-        if (currentIndex >= 0) listState.scrollToItem((currentIndex - 3).coerceAtLeast(0))
+    val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.toPx() }
+    LaunchedEffect(current.id, list.size) {
+        val index = list.indexOfFirst { it.id == current.id }
+        if (index < 0) return@LaunchedEffect
+        /**
+         * 视口高度要等第一帧布局才有值。这里用 snapshotFlow 等它变正数，
+         * 直接读一次拿到 0 就 return 的话，面板刚打开那次永远不居中。
+         */
+        val viewport = androidx.compose.runtime.snapshotFlow { listState.layoutInfo.viewportSize.height }
+            .first { it > 0 }
+        listState.scrollToItem(index)
+        // 让目标条目的中心落在容器中心：滚到它之后回退「半个视口减半行高」。
+        val centerOffset = (viewport / 2f - rowHeightPx / 2f).toInt()
+        if (centerOffset > 0) listState.scrollBy(-centerOffset.toFloat())
     }
     /**
      * 用户口径（2026-11-26）：`Modifier.weight(1f)` 让列表在面板高度上限内

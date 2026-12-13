@@ -260,7 +260,7 @@ fun UpdatePrompt() {
             Column(
                 Modifier.fillMaxWidth(0.88f)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White),
+                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White),
             ) {
                 Text(
                     "发现新版本 v${release.version}",
@@ -279,7 +279,7 @@ fun UpdatePrompt() {
                 )
                 UpdatePanel(state)
                 // 底部「以后再说」纯文字按钮
-                Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFFE5E5EA)))
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(iosSeparatorColor()))
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 44.dp)
                         .clickable { graph.updates.dismissPrompt() },
@@ -375,7 +375,7 @@ private fun UpdatePanel(state: UpdateState) {
                     Box(
                         Modifier.fillMaxWidth().height(4.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(Color(0xFFE5E5EA)),
+                            .background(iosSeparatorColor()),
                     ) {
                         if (download.total > 0) {
                             Box(

@@ -110,7 +110,7 @@ fun PlayerLogsScreen(
             Column(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .background(Color.White)
+                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White)
                     .padding(bottom = 8.dp),
             ) {
                 // 拖拽条
@@ -152,7 +152,7 @@ fun PlayerLogsScreen(
                         modifier = Modifier.clickable(onClick = onDismiss),
                     )
                 }
-                Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFFE5E5EA)))
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(iosSeparatorColor()))
 
                 if (files.isEmpty()) {
                     Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
@@ -164,7 +164,7 @@ fun PlayerLogsScreen(
                             LogFileRow(file) { exporting = file; save.launch(file.name) }
                             Box(
                                 Modifier.fillMaxWidth().padding(start = 16.dp)
-                                    .height(0.5.dp).background(Color(0xFFE5E5EA)),
+                                    .height(0.5.dp).background(iosSeparatorColor()),
                             )
                         }
                     }

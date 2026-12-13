@@ -84,7 +84,7 @@ fun CacheManagerScreen() {
                     Text(
                         formatBytes(sizes[kind] ?: 0L),
                         fontSize = 15.sp,
-                        color = Color(0xFF8E8E93),
+                        color = iosSecondaryColor(),
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(

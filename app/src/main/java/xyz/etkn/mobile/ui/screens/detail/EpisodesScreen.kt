@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.detail
 
+import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.background
@@ -223,7 +224,7 @@ private fun EpisodesContent(route: EpisodesRoute) {
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                         Row(
                             Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                                .background(Color(0xFFE3E3E8))
+                                .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
                                 .clickable { vm.episodes.retry() }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,

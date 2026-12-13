@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
+import xyz.etkn.mobile.ui.screens.me.iosDark
+import androidx.compose.ui.graphics.luminance
 import android.os.Build
 import android.view.View
 import android.view.Window
@@ -113,7 +116,16 @@ fun GlassSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        containerColor = if (solid) Color.White else glassContainer(MaterialTheme.colorScheme.surfaceContainerLow),
+        /**
+         * 2026-12-13 深色漏适配：`solid = true` 原来写死 Color.White，
+         * 筛选面板在深色模式下就成了整块白底 + 已改深色主题的文字 = 白底白字。
+         * 改为随主题取卡片色（深色 #1C1C1E）。
+         */
+        containerColor = if (solid) {
+            if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF1C1C1E) else Color.White
+        } else {
+            glassContainer(MaterialTheme.colorScheme.surfaceContainerLow)
+        },
     ) {
         if (!solid) BlurBehindWindow()
         content()
@@ -182,7 +194,7 @@ fun GlassDialog(
                 modifier
                     .width(270.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White),
+                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White),
             ) {
                 // 标题 + 正文
                 if (title != null || text != null) {
@@ -194,13 +206,13 @@ fun GlassDialog(
                         title?.invoke()
                         text?.invoke()
                     }
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFFE5E5EA)))
+                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(iosSeparatorColor()))
                 }
                 // 按钮行
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                     if (dismissButton != null) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { dismissButton() }
-                        Box(Modifier.width(0.5.dp).heightIn(min = 44.dp).background(Color(0xFFE5E5EA)))
+                        Box(Modifier.width(0.5.dp).heightIn(min = 44.dp).background(iosSeparatorColor()))
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         confirmButton()

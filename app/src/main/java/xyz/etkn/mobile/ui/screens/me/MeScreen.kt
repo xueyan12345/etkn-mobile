@@ -624,7 +624,7 @@ private fun AccountRow(
             Text(
                 account.serverName + if (account.sealedToken == null && !active) " · 需要密码" else "",
                 fontSize = 13.sp,
-                color = Color(0xFF8E8E93),
+                color = iosSecondaryColor(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -661,21 +661,22 @@ private fun SearchEntry(modifier: Modifier = Modifier, onClick: () -> Unit) {
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFFE3E3E8))
+            // 2026-12-13 深色漏适配：原来是写死浅灰 #E3E3E8，深色下成一块灰白条。
+            .background(if (iosDark()) Color(0xFF1C1C1E) else Color(0xFFE3E3E8))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             Icons.Rounded.Search, "搜索",
-            tint = Color(0xFF8A8A8E),
+            tint = iosSecondaryColor(),
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(8.dp))
         Text(
             "搜索电影、剧集、音乐",
             fontSize = 17.sp,
-            color = Color(0xFF8A8A8E),
+            color = iosSecondaryColor(),
         )
     }
 }

@@ -96,6 +96,30 @@ object PlaybackCache {
     @Volatile private var nextEpisodeId: String? = null
 
     /**
+     * 2026-12-13 **气泡状态按 itemId 隔离**。
+     *
+     * `currentComplete` / `nextComplete` 是全局单例字段，不区分集。
+     * 同页切集瞬间 Exo 的 IO 线程仍可能把上一次的 `nextComplete = true` 写进来
+     * （尤其是切集前那一集刚好铺完了下一集）——
+     * 新集的缓冲条还在开头，气泡却已经亮着，用户看到的就是
+     * 「新一集还没缓冲就显示『下一集已预加载』」。
+     *
+     * 这里记下「这次 ready 是针对哪一集算的」。
+     * `isNextReadyFor(itemId)` 只有 itemId 与当前集一致时才返回 true，
+     * 换集后旧值立刻失效，不必依赖调用方记得清。
+     */
+    @Volatile private var readyForItemId: String? = null
+
+    /** 标记当前这一集的身份（切集 / 起播时由 VideoSession 写入）。 */
+    fun bindItem(itemId: String?) {
+        if (readyForItemId == itemId) return
+        readyForItemId = itemId
+        currentComplete = false
+        nextComplete = false
+        nextEpisodeId = null
+    }
+
+    /**
      * 气泡（下一集就绪）：
      * ① 当前集缓存完成 ② 下一集缓存完成 ③ 两者是同一部剧的相邻集
      * 三个条件同时满足才为 true。
@@ -148,6 +172,26 @@ object PlaybackCache {
             "isNextReady=$ready currentComplete=$currentComplete nextComplete=$nextComplete next=$nextEpisodeId",
         )
         return ready
+    }
+
+    /**
+     * 2026-12-13 **按 itemId 判定的气泡状态**（播放器 UI 只许用这个）。
+     *
+     * 第二个参数是「这一集的下一集 id」，由 VideoSession 从 nextEpisode 接口拿到。
+     * 三个条件全部满足才亮：
+     *  ① 记录的 ready 归属就是当前这一集（`readyForItemId == itemId`）
+     *  ② `currentComplete && nextComplete`
+     *  ③ 已经铺好的那一集确实是当前集的下一集（`nextEpisodeId == nextItemId`）
+     *
+     * 第 ③ 条专治「切集后仍沿用上一集的 nextEpisodeId」——
+     * 上一集的下一集是这一集自己，不匹配就说明状态是残留的。
+     */
+    fun isNextReadyFor(itemId: String?, nextItemId: String?): Boolean {
+        if (itemId.isNullOrEmpty()) return false
+        if (readyForItemId != itemId) return false
+        if (!currentComplete || !nextComplete) return false
+        if (nextItemId.isNullOrEmpty()) return false
+        return nextEpisodeId == nextItemId
     }
 
     /** 用户口径（2026-11-24）：由 tickCache 按真实缓冲位置直接写「当前集是否已到片尾」。 */
