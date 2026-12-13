@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -47,7 +50,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
-import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -208,7 +210,7 @@ fun GlassBackBar(
      */
     Column(
         Modifier.fillMaxWidth()
-            .background(IosSettingsBackground)
+            .background(iosBgColor())
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         /**
@@ -273,7 +275,7 @@ fun GlassBackBar(
                             lineTo(w * 0.12f, h * 0.5f)
                             lineTo(w * 0.88f, h * 0.92f)
                         },
-                        color = Color(0xFF007AFF),
+                        color = iosBlueColor(),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(
                             width = stroke,
                             cap = androidx.compose.ui.graphics.StrokeCap.Round,
@@ -383,7 +385,7 @@ fun GlassBackBar(
                     title,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF000000),
+                    color = iosTextColor(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -483,7 +485,7 @@ fun ArtworkIconButton(
         )
         onGlass -> IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = Color.Transparent,
-            contentColor = Color(0xFF000000),
+            contentColor = iosTextColor(),
         )
         else -> IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = Color.Black.copy(alpha = 0.45f),

@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -100,7 +101,7 @@ fun SectionHeader(
                 letterSpacing = (-0.2).sp,
             ),
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF000000),
+            color = iosTextColor(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = if (arrow) Modifier else Modifier.weight(1f),

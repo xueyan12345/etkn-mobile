@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.music
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -234,7 +236,7 @@ fun MusicHomeScreen() {
                     ) {
                         Icon(
                             Icons.Rounded.Search, "搜索音乐",
-                            tint = Color(0xFF007AFF),
+                            tint = iosBlueColor(),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -282,7 +284,7 @@ private fun Recommended(parentId: String) {
             val tracks = s.value
             val recDark = MaterialTheme.colorScheme.surface.red < 0.5f
             val ghostBg = if (recDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-            val iosBlue = Color(0xFF007AFF)
+            val iosBlue = iosBlueColor()
             /**
              * 2026-12-06（推荐页贴边）**补上左右屏幕边距**。
              *
@@ -380,14 +382,14 @@ private fun Playlists(parentId: String) {
                     Modifier.fillMaxWidth()
                         .padding(horizontal = Etkn.space.screen, vertical = 10.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF007AFF).copy(alpha = 0.10f))
+                        .background(iosBlueColor().copy(alpha = 0.10f))
                         .clickable { creating = true }
                         .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         Icons.Rounded.Add, null,
-                        tint = Color(0xFF007AFF),
+                        tint = iosBlueColor(),
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -395,7 +397,7 @@ private fun Playlists(parentId: String) {
                         "新建歌单",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Color(0xFF007AFF),
+                        color = iosBlueColor(),
                     )
                 }
             }
@@ -458,7 +460,7 @@ private fun Playlists(parentId: String) {
                                 list.name,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF000000),
+                                color = iosTextColor(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -514,9 +516,9 @@ private fun Playlists(parentId: String) {
                         onValueChange = { name = it.take(80) },
                         singleLine = true,
                         textStyle = androidx.compose.ui.text.TextStyle(
-                            fontSize = 16.sp, color = Color(0xFF000000),
+                            fontSize = 16.sp, color = iosTextColor(),
                         ),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF007AFF)),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(iosBlueColor()),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -693,7 +695,7 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                     val musicDark = MaterialTheme.colorScheme.surface.red < 0.5f
                     val ghostBg = if (musicDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
                     val circleBg = if (musicDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-                    val iosBlue = Color(0xFF007AFF)
+                    val iosBlue = iosBlueColor()
                     // 2026-12-06：上接分段条 8dp、下接第一首 2dp（歌曲行自身还有 8dp）
                     Column(Modifier.padding(top = 8.dp, bottom = 2.dp).fillMaxWidth()) {
                         Row(
@@ -839,7 +841,7 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                         Modifier.fillMaxWidth().padding(vertical = 6.dp)
                             .height(38.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF007AFF))
+                            .background(iosBlueColor())
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -955,7 +957,7 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                             "加载失败，点击重试",
                             fontSize = 15.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                            color = Color(0xFF007AFF),
+                            color = iosBlueColor(),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xFFE3E3E8))
@@ -1024,7 +1026,7 @@ internal fun ArtistRow(artist: Item, onClick: () -> Unit) {
                     artist.name,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (isDark) Color.White else Color(0xFF000000),
+                    color = if (isDark) Color.White else iosTextColor(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1157,9 +1159,9 @@ fun TrackRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = when {
-                        playing -> Color(0xFF007AFF)
+                        playing -> iosBlueColor()
                         rowDark -> Color.White
-                        else -> Color(0xFF000000)
+                        else -> iosTextColor()
                     },
                 )
                 Text(
@@ -1178,7 +1180,7 @@ fun TrackRow(
             if (playing && music.isPlaying) {
                 Icon(
                     Icons.Rounded.Equalizer, "正在播放",
-                    tint = Color(0xFF007AFF),
+                    tint = iosBlueColor(),
                     modifier = Modifier.size(18.dp),
                 )
             }

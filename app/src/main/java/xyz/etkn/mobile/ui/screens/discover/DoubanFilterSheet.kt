@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.discover
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +63,7 @@ internal fun DoubanFilterSheet(
                 "豆瓣筛选",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF000000),
+                color = iosTextColor(),
                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
             )
             FilterGroup("排序") {
@@ -88,12 +90,12 @@ internal fun DoubanFilterSheet(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("重置", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color(0xFF000000))
+                    Text("重置", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = iosTextColor())
                 }
                 Box(
                     Modifier.weight(1f).height(46.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF007AFF))
+                        .background(iosBlueColor())
                         .clickable { onApply(draftSort, draftTags) },
                     contentAlignment = Alignment.Center,
                 ) {

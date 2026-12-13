@@ -14,8 +14,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -179,12 +182,7 @@ val EtknTypography = Typography(
 )
 
 @Composable
-fun isAppDark(settings: Settings): Boolean = when (settings.themeMode) {
-    ThemeMode.System -> isSystemInDarkTheme()
-    ThemeMode.Server -> settings.serverDarkMode ?: isSystemInDarkTheme()
-    ThemeMode.Light -> false
-    ThemeMode.Dark -> true
-}
+fun isAppDark(settings: Settings): Boolean = settings.themeMode == ThemeMode.Dark
 
 /** The app settings the theme was built from, for screens that only read a preference. */
 val LocalSettings = compositionLocalOf { Settings() }
@@ -216,10 +214,33 @@ fun EtknTheme(
      * 将来想恢复只要把下面这几行还原。
      */
     val seed = if (dark) DEFAULT_DARK_SEED else DEFAULT_LIGHT_SEED
-    val scheme = remember(dark, seed, settings.amoled) {
-        seedColorScheme(seed, dark, settings.amoled)
+    /**
+     * 2026-12-13 **深色统一走 iOS 纯黑底**（`amoled = dark`），
+     * 设置里的「纯黑深色」开关已删除，深色不再分两级。
+     */
+    val scheme = remember(dark, seed) {
+        seedColorScheme(seed, dark, amoled = dark)
     }
     val tokens = remember(scheme, dark) { etknTokens(scheme, dark) }
+    /**
+     * 2026-12-13 **系统状态栏 / 导航栏图标随主题反色**。
+     *
+     * 之前全 App 没有任何一处设置 `isAppearanceLightStatusBars`，
+     * 于是深色模式下状态栏时间/电量/信号仍是黑色图标，压在纯黑背景上看不清。
+     *
+     * 浅色 → 深色图标（`isAppearanceLight = true`）；深色 → 浅色图标。
+     * 放在 `EtknTheme` 里统一处理，页面与弹窗不用各自操心。
+     */
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     CompositionLocalProvider(
         LocalEtknTokens provides tokens,
         LocalSettings provides settings,

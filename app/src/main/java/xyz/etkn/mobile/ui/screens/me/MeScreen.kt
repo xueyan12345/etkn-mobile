@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.material.icons.rounded.Star
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -110,7 +113,7 @@ fun MeScreen() {
     // Tablets: a readable centred column instead of edge-to-edge rows.
     Box(
         // #232：一级「我的」页背景统一成 iOS 分组灰，和二级设置页同一个底
-        Modifier.fillMaxSize().background(IosSettingsBackground),
+        Modifier.fillMaxSize().background(iosBgColor()),
         contentAlignment = Alignment.TopCenter,
     ) {
     /**
@@ -390,7 +393,7 @@ fun AccountsScreen() {
     /** 长按/点更多时要弹出操作菜单的那个账号。 */
     var menuFor by remember { mutableStateOf<String?>(null) }
 
-    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+    Box(Modifier.fillMaxSize().background(iosBgColor())) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -471,7 +474,7 @@ fun AccountsScreen() {
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("添加账号或服务器", fontSize = 17.sp, color = Color(0xFF007AFF))
+                    Text("添加账号或服务器", fontSize = 17.sp, color = iosBlueColor())
                 }
             }
 
@@ -496,7 +499,7 @@ fun AccountsScreen() {
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("退出登录", fontSize = 17.sp, color = Color(0xFF000000))
+                    Text("退出登录", fontSize = 17.sp, color = iosTextColor())
                 }
             }
 
@@ -603,7 +606,7 @@ private fun AccountRow(
         } else {
             // 没有头像 → 蓝底白人的方块（iOS 设置页里「账号」那一项的样子）
             Box(
-                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF007AFF)),
+                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(iosBlueColor()),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.Person, null, Modifier.size(20.dp), tint = Color.White)
@@ -614,7 +617,7 @@ private fun AccountRow(
             Text(
                 account.userName,
                 fontSize = 17.sp,
-                color = Color(0xFF000000),
+                color = iosTextColor(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -635,7 +638,7 @@ private fun AccountRow(
             Text(
                 marks.joinToString(" · "),
                 fontSize = 13.sp,
-                color = Color(0xFF007AFF),
+                color = iosBlueColor(),
             )
             Spacer(Modifier.width(4.dp))
         }

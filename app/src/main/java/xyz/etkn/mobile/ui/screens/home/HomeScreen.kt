@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.home
 
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,7 +66,6 @@ import xyz.etkn.mobile.ui.nav.LocalStartInset
 import xyz.etkn.mobile.ui.nav.TopLevel
 import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.LocalSettings
-import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.asPaddingValues
 
@@ -142,7 +143,7 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
      * 现在：外层 Box 里先铺一层状态栏高度的实色，
      * 内容层被这个 padding 裁在下面，滚不上来。
      */
-    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+    Box(Modifier.fillMaxSize().background(iosBgColor())) {
         /**
          * 2026-11-29（#294）**修：这个遮罩之前高度是 0，什么都没挡住**。
          *
@@ -304,7 +305,7 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "搜索",
-                            tint = Color(0xFF000000),
+                            tint = iosTextColor(),
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -386,7 +387,7 @@ private fun HomeContent(data: HomeData, vm: HomeViewModel) {
         // #336：白条按 statusAlpha 渐显；有轮播图且在最顶部时 alpha=0 → 轮播图透出
         Box(
             Modifier.fillMaxWidth().height(statusH)
-                .background(IosSettingsBackground.copy(alpha = statusAlpha)),
+                .background(iosBgColor().copy(alpha = statusAlpha)),
         )
     }
 }

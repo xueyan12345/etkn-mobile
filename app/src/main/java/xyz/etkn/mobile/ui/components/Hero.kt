@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -347,7 +348,7 @@ private fun HeroPage(
         )
         Box(Modifier.fillMaxWidth().height(160.dp).background(tokens.heroTopScrim))
         if (wide) Box(Modifier.fillMaxSize().background(tokens.heroSideScrim))
-        val bottomFade = xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
+        val bottomFade = iosBgColor()
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f).background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(

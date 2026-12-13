@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -140,13 +142,13 @@ fun PlayerLogsScreen(
                         "播放器日志",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF000000),
+                        color = iosTextColor(),
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
                         "完成",
                         fontSize = 15.sp,
-                        color = Color(0xFF007AFF),
+                        color = iosBlueColor(),
                         modifier = Modifier.clickable(onClick = onDismiss),
                     )
                 }
@@ -184,7 +186,7 @@ private fun LogFileRow(file: File, onExport: () -> Unit) {
             Text(
                 file.name,
                 fontSize = 15.sp,
-                color = Color(0xFF000000),
+                color = iosTextColor(),
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -197,7 +199,7 @@ private fun LogFileRow(file: File, onExport: () -> Unit) {
         }
         Icon(
             Icons.Rounded.Download, "导出",
-            tint = Color(0xFF007AFF),
+            tint = iosBlueColor(),
             modifier = Modifier.size(22.dp),
         )
     }

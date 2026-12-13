@@ -17,7 +17,16 @@ import xyz.etkn.mobile.data.update.UpdateSource
 
 private val Context.settingsDataStore by preferencesDataStore(name = "etkn_settings")
 
-enum class ThemeMode(val label: String) { System("跟随系统"), Server("跟随服务器"), Light("浅色"), Dark("深色") }
+enum class ThemeMode(val label: String) { Light("浅色"), Dark("深色") }
+
+/**
+ * 2026-12-13 用户口径：**主题只保留「浅色」「深色」两项**。
+ *
+ * 原来的 `System`（跟随系统）/ `Server`（跟随服务器）已删除，
+ * 老用户 DataStore 里存的 `System` / `Server` 会在 `enumOr` 反查时失败，
+ * 自动回退到 `ThemeMode.Light` —— 不会崩，也不会停在深色。
+ * `amoled`（纯黑深色）开关同步删除，深色统一走 iOS 纯黑底。
+ */
 
 enum class ColorSource(val label: String) { Server("服务器主题色"), Wallpaper("系统壁纸取色") }
 
@@ -113,9 +122,8 @@ data class DanmakuStyle(
 
 @Immutable
 data class Settings(
-    val themeMode: ThemeMode = ThemeMode.System,
+    val themeMode: ThemeMode = ThemeMode.Light,
     val colorSource: ColorSource = ColorSource.Server,
-    val amoled: Boolean = false,
     val decoder: DecoderPreference = DecoderPreference.Auto,
     val engine: PlayerEngine = PlayerEngine.Auto,
     val skipMode: SkipMode = SkipMode.Button,
@@ -310,7 +318,6 @@ class AppSettings(private val context: Context) {
     private object Keys {
         val theme = stringPreferencesKey("theme_mode")
         val color = stringPreferencesKey("color_source")
-        val amoled = booleanPreferencesKey("amoled")
         val decoder = stringPreferencesKey("decoder")
         val engine = stringPreferencesKey("engine")
         val skip = stringPreferencesKey("skip_mode")
@@ -350,9 +357,8 @@ class AppSettings(private val context: Context) {
     val flow: Flow<Settings> = context.settingsDataStore.data.map { it.toSettings() }
 
     private fun Preferences.toSettings() = Settings(
-        themeMode = enumOr(this[Keys.theme], ThemeMode.System),
+        themeMode = enumOr(this[Keys.theme], ThemeMode.Light),
         colorSource = enumOr(this[Keys.color], ColorSource.Server),
-        amoled = this[Keys.amoled] ?: false,
         decoder = enumOr(this[Keys.decoder], DecoderPreference.Auto),
         engine = enumOr(this[Keys.engine], PlayerEngine.Auto),
         skipMode = enumOr(this[Keys.skip], SkipMode.Button),
@@ -399,7 +405,6 @@ class AppSettings(private val context: Context) {
 
     suspend fun setTheme(mode: ThemeMode) = context.settingsDataStore.edit { it[Keys.theme] = mode.name }
     suspend fun setColorSource(source: ColorSource) = context.settingsDataStore.edit { it[Keys.color] = source.name }
-    suspend fun setAmoled(value: Boolean) = context.settingsDataStore.edit { it[Keys.amoled] = value }
     suspend fun setDecoder(value: DecoderPreference) = context.settingsDataStore.edit { it[Keys.decoder] = value.name }
     suspend fun setEngine(value: PlayerEngine) = context.settingsDataStore.edit { it[Keys.engine] = value.name }
     suspend fun setSkipMode(value: SkipMode) = context.settingsDataStore.edit { it[Keys.skip] = value.name }

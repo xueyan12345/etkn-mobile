@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
+import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -102,13 +105,13 @@ fun InlineChoiceRow(
             Text(
                 label,
                 fontSize = 17.sp,
-                color = Color(0xFF000000),
+                color = iosTextColor(),
                 modifier = Modifier.weight(1f),
             )
             Text(
                 value,
                 fontSize = 17.sp,
-                color = Color(0xFF8E8E93),
+                color = iosSecondaryColor(),
                 maxLines = 1,
             )
             Spacer(Modifier.width(6.dp))
@@ -195,7 +198,7 @@ fun InlineChoiceRow(
                 x = with(density) { (rowWidthPx - menuWidth.toPx()).coerceAtLeast(0f).toDp() },
                 y = 0.dp,
             ),
-            containerColor = Color.White,
+            containerColor = iosCardColor(),
             shape = RoundedCornerShape(12.dp),
         ) {
             /**
@@ -237,14 +240,14 @@ fun InlineChoiceRow(
                                     "✓",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF000000),
+                                    color = iosTextColor(),
                                 )
                             }
                         }
                         Text(
                             option,
                             fontSize = 17.sp,
-                            color = Color(0xFF000000),
+                            color = iosTextColor(),
                             maxLines = 1,
                         )
                     }

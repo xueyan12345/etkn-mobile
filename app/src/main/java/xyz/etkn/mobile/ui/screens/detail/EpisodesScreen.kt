@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.detail
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -176,7 +178,7 @@ private fun EpisodesContent(route: EpisodesRoute) {
                             .height(46.dp)
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
                             .background(
-                                if (first != null) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+                                if (first != null) iosBlueColor() else Color(0xFFC7C7CC),
                             )
                             .clickable(enabled = first != null) {
                                 first?.let { nav.play(it, resume = true) }
@@ -226,7 +228,7 @@ private fun EpisodesContent(route: EpisodesRoute) {
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("剧集加载失败，重试", fontSize = 15.sp, color = Color(0xFF000000))
+                            Text("剧集加载失败，重试", fontSize = 15.sp, color = iosTextColor())
                         }
                     }
                 }

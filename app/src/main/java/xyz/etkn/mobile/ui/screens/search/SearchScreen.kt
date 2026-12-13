@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.screens.search
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -99,7 +102,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.clip
-import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.ui.graphics.Color
 import xyz.etkn.mobile.ui.components.IosSegmentedCapsule
 import androidx.compose.foundation.layout.FlowRow
@@ -201,13 +203,13 @@ fun SearchScreen() {
      * 这里补上实色，同时也把 haze 留着（顶栏还要用它做模糊）。
      */
     /**
-     * 2026-12-06：底色随主题。原来写死 IosSettingsBackground(#F2F2F7)，
+     * 2026-12-06：底色随主题。原来写死 iosBgColor()(#F2F2F7)，
      * 深色主题下整页发白、输入文字与底色的对比也崩。
      */
     val searchDarkBg = MaterialTheme.colorScheme.surface.red < 0.5f
-    val pageBg = if (searchDarkBg) MaterialTheme.colorScheme.background else IosSettingsBackground
+    val pageBg = if (searchDarkBg) MaterialTheme.colorScheme.background else iosBgColor()
     val fieldBg = if (searchDarkBg) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-    val fieldInk = if (searchDarkBg) Color.White else Color(0xFF000000)
+    val fieldInk = if (searchDarkBg) Color.White else iosTextColor()
 
     Box(Modifier.fillMaxSize().background(pageBg)) {
         Box(Modifier.fillMaxSize().glassSource(haze)) {
@@ -256,13 +258,13 @@ fun SearchScreen() {
                                     "最近搜索",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (searchDarkBg) Color.White else Color(0xFF000000),
+                                    color = if (searchDarkBg) Color.White else iosTextColor(),
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
                                     "清空",
                                     fontSize = 16.sp,
-                                    color = Color(0xFF007AFF),
+                                    color = iosBlueColor(),
                                     modifier = Modifier
                                         .clickable(
                                             interactionSource = androidx.compose.runtime.remember {
@@ -525,7 +527,7 @@ fun SearchScreen() {
                         fontSize = 15.sp,
                         color = fieldInk,
                     ),
-                    cursorBrush = SolidColor(Color(0xFF007AFF)),
+                    cursorBrush = SolidColor(iosBlueColor()),
                 )
             }
             if (text.text.isNotEmpty()) {
@@ -549,7 +551,7 @@ fun SearchScreen() {
         Text(
             "取消",
             fontSize = 16.sp,
-            color = Color(0xFF007AFF),
+            color = iosBlueColor(),
             modifier = Modifier
                 .clickable(
                     interactionSource = androidx.compose.runtime.remember {

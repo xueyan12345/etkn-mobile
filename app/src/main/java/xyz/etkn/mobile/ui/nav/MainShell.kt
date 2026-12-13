@@ -148,7 +148,8 @@ fun MainShell(session: ActiveSession) {
         val discover = context.graph.discover
         discover.clear()
         launch { discover.allowed.value = runCatching { context.graph.api.canDiscover() }.getOrDefault(false) }
-        context.graph.syncServerAppearance()
+        // 2026-12-13 用户口径：主题只保留浅色/深色，不再跟随服务器。
+        // 这里不再拉取服务端主题模式（syncServerAppearance），避免旧值把界面拉成「跟随服务器」。
     }
 
     val dockVisible = onTabs && !side

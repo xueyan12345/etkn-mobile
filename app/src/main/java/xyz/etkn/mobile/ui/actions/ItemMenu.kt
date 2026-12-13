@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.actions
 
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -513,8 +516,8 @@ private fun PopupCard(popup: GlassPopup, menu: ItemMenu, haze: HazeState?) {
             .verticalScroll(scroll).padding(vertical = 6.dp),
     ) {
         popup.choices.forEach { choice ->
-            val tint = if (choice.selected) Color(0xFF007AFF) else Color(0xFF000000)
-            val iconTint = if (choice.selected) Color(0xFF007AFF) else Color(0xFF8A8A8E)
+            val tint = if (choice.selected) iosBlueColor() else iosTextColor()
+            val iconTint = if (choice.selected) iosBlueColor() else iosSecondaryColor()
             Row(
                 Modifier.fillMaxWidth()
                     .then(if (choice.selected) Modifier.onPlaced { selectedTop = it.positionInParent().y.toInt() } else Modifier)

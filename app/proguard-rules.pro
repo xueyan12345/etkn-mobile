@@ -26,3 +26,22 @@
 # libmpv (mpv-android): native code calls back into MPVLib and its observers by name.
 -keep class is.xyz.mpv.** { *; }
 -keep class * implements is.xyz.mpv.MPVLib$EventObserver { *; }
+
+# ---------------------------------------------------------------------------
+# 2026-12-13 持久化枚举必须保留名字
+#
+# 根因：isMinifyEnabled = true，但之前没有任何 enum keep 规则。
+# R8 会把枚举常量名混淆成 a/b/c，而 AppSettings.kt 的 enumOr<T>() 是用
+# DataStore 里存的**枚举名字符串**去 enumValueOf<T>() 反查的。
+#
+# 名字一变，反查必然失败并静默回退默认值 ——
+# 用户看到的就是「覆盖安装后跳过片头又变回『显示按钮』」。
+#
+# 同理 UpdateSource 存在 Release 缓存里，名字被混淆会导致更新源识别错乱。
+# ---------------------------------------------------------------------------
+-keepclassmembers class * extends java.lang.Enum {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keep enum xyz.etkn.mobile.data.settings.* { <fields>; }
+-keep enum xyz.etkn.mobile.data.update.UpdateSource { <fields>; }

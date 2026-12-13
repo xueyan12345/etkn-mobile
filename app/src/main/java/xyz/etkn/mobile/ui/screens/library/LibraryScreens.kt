@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.library
 
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -978,7 +979,7 @@ fun PosterGridScaffold(
      * 2026-11-29（#272）：网格页铺 iOS 页面底色。
      * 用户截图「我的收藏」空态是一整张白纸，和设置页浅灰不是一套。
      */
-    Box(modifier.fillMaxSize().background(xyz.etkn.mobile.ui.screens.me.IosSettingsBackground)) {
+    Box(modifier.fillMaxSize().background(iosBgColor())) {
         Box(Modifier.fillMaxSize().glassSource(haze)) {
             when {
                 paged.items.isEmpty() && paged.loading -> LoadingState()
@@ -997,7 +998,7 @@ fun PosterGridScaffold(
                  * 2026-11-29（#272）：顶栏底色从 Material surface 改成 iOS 页面底色。
                  * 用户截图里「我的收藏」整页偏白、和设置页的浅灰不是一套。
                  */
-                .background(xyz.etkn.mobile.ui.screens.me.IosSettingsBackground)
+                .background(iosBgColor())
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = Etkn.space.screen, vertical = 6.dp)
                 .onSizeChanged { barHeight = with(density) { it.height.toDp() } },

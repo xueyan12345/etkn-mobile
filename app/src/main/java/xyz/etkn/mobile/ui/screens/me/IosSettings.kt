@@ -56,10 +56,17 @@ import androidx.compose.ui.draw.clip
  * 下面几个 `@Composable` 函数按当前深浅返回对应色；渲染入口
  * （IosGroup / IosNavRow 等）改成调用它们即可，其它页面不用动。
  */
+/**
+ * 2026-12-13 **改用 tokens.isDark 判定**。
+ *
+ * 原来读 `LocalSettings.current.themeMode`，但播放器等页面是用
+ * `EtknTheme(forceDark = true)` 直接压深色的 —— 那里 Settings 本身可能还是浅色，
+ * 于是这些页面上的 iOS 组件仍然出浅色，形成「黑底白卡」。
+ *
+ * `Etkn.tokens.isDark` 是主题实际渲染出来的深浅，forceDark 也包含在内，是唯一可靠来源。
+ */
 @Composable
-internal fun iosDark(): Boolean = xyz.etkn.mobile.ui.theme.isAppDark(
-    xyz.etkn.mobile.ui.theme.LocalSettings.current,
-)
+internal fun iosDark(): Boolean = xyz.etkn.mobile.ui.theme.Etkn.tokens.isDark
 
 @Composable
 internal fun iosBgColor(): Color = if (iosDark()) Color(0xFF000000) else Color(0xFFF2F2F7)
@@ -76,6 +83,14 @@ internal fun iosSecondaryColor(): Color = if (iosDark()) Color(0xFF98989F) else 
 @Composable
 internal fun iosSeparatorColor(): Color = if (iosDark()) Color(0xFF38383A) else Color(0xFFE5E5EA)
 
+/** 强调色：深色用 iOS 深色蓝 #0A84FF，浅色用 #007AFF。 */
+@Composable
+internal fun iosBlueColor(): Color = if (iosDark()) Color(0xFF0A84FF) else Color(0xFF007AFF)
+
+/** 弹窗/卡片拖拽条。 */
+@Composable
+internal fun iosGrabberColor(): Color = if (iosDark()) Color(0xFF48484A) else Color(0xFFD1D1D6)
+
 // ── iOS 系统色 ──
 /** 次要文字色（设置行右侧的值）。其它文件也在用，保留常量名。 */
 internal val IOSValue = Color(0xFF8A8A8E)
@@ -83,7 +98,8 @@ private val IOSGroupBg = Color(0xFFF2F2F7)
 private val IOSCard = Color(0xFFFFFFFF)
 @Composable internal fun iosText(): Color = iosTextColor()
 private val IOSGreen = Color(0xFF34C759)
-private val IOSSwitchOff = Color(0xFFE9E9EB)
+/** 开关关闭态轨道色：深色 #39393D / 浅色 #E9E9EB。 */
+@Composable private fun iosSwitchOff(): Color = if (iosDark()) Color(0xFF39393D) else Color(0xFFE9E9EB)
 
 /**
  * 分组标题（卡片外，左缩进比卡片多 16dp）。
@@ -304,7 +320,7 @@ internal fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
         Modifier
             .size(trackW, trackH)
             .background(
-                if (checked) IOSGreen else IOSSwitchOff,
+                if (checked) IOSGreen else iosSwitchOff(),
                 RoundedCornerShape(trackH / 2),
             )
             .clickable(role = Role.Switch) { onChange(!checked) },
@@ -366,6 +382,12 @@ internal fun <T> IosChoiceSheet(
 /**
  * 全 App 通用背景（首页/探索/连接页都在用，**不能改名**）。
  * 深色主题下由 [IOSGroupBgLight] 换成更暗的值。
+ */
+/**
+ * 2026-12-13 写死浅色常量**仅供非 @Composable 场景兜底**。
+ *
+ * 页面背景一律改用 `iosBgColor()`（读得到主题深浅）。
+ * 这里保留名字是为了不让其它引用一下子全断，但新代码不要再用它。
  */
 internal val IosSettingsBackground = Color(0xFFF2F2F7)
 

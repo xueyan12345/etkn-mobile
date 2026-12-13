@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.discover
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -145,7 +147,7 @@ internal fun FilterSheet(
                                     label,
                                     fontSize = 13.sp,
                                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
+                                    color = if (sel) iosTextColor() else Color(0xFF3C3C43),
                                 )
                             }
                         }
@@ -210,7 +212,7 @@ internal fun FilterSheet(
                 Modifier.fillMaxWidth().clickable { draft = draft.copy(hideInLibrary = !draft.hideInLibrary) }.padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("隐藏已入库", fontSize = 17.sp, color = Color(0xFF000000), modifier = Modifier.weight(1f))
+                Text("隐藏已入库", fontSize = 17.sp, color = iosTextColor(), modifier = Modifier.weight(1f))
                 xyz.etkn.mobile.ui.screens.me.IosSwitch(
                     checked = draft.hideInLibrary,
                     onChange = { draft = draft.copy(hideInLibrary = it) },
@@ -231,12 +233,12 @@ internal fun FilterSheet(
                         .clickable { draft = DiscoverFilter(query = initial.query) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("重置", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Color(0xFF000000))
+                    Text("重置", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = iosTextColor())
                 }
                 Box(
                     Modifier.weight(1f).height(46.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF007AFF))
+                        .background(iosBlueColor())
                         .clickable { onApply(draft) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -288,11 +290,11 @@ private fun PickerRow(title: String, chosen: List<String>, onClick: () -> Unit) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // #300：Material 排版 → iOS 值行（左标题 17sp 黑、右值 17sp 灰/蓝、尾部灰箭头）
-        Text(title, fontSize = 17.sp, color = Color(0xFF000000), modifier = Modifier.width(80.dp))
+        Text(title, fontSize = 17.sp, color = iosTextColor(), modifier = Modifier.width(80.dp))
         Text(
             chosen.joinToString("、").ifEmpty { "不限" },
             fontSize = 17.sp,
-            color = if (chosen.isEmpty()) Color(0xFF8A8A8E) else Color(0xFF007AFF),
+            color = if (chosen.isEmpty()) Color(0xFF8A8A8E) else iosBlueColor(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -532,7 +534,7 @@ internal fun IosFilterChip(
             .background(
                 when {
                     !enabled -> Color(0xFFEDEDF0)
-                    checked -> Color(0xFF007AFF)
+                    checked -> iosBlueColor()
                     else -> Color(0xFFE3E3E8)
                 },
             )
@@ -581,7 +583,7 @@ internal fun IosSegmented(
                     label,
                     fontSize = 13.sp,
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (sel) Color(0xFF000000) else Color(0xFF3C3C43),
+                    color = if (sel) iosTextColor() else Color(0xFF3C3C43),
                     maxLines = 1,
                 )
             }

@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.screens.music
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,7 +86,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
-import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.text.font.FontWeight
 
@@ -183,13 +185,13 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
      * ```
      */
     /**
-     * 2026-12-05：底色随主题走。原来写死 IosSettingsBackground(#F2F2F7)，
+     * 2026-12-05：底色随主题走。原来写死 iosBgColor()(#F2F2F7)，
      * 深色主题下整页发白、输入框与文字对比度也崩。
      */
     val searchDark = MaterialTheme.colorScheme.surface.red < 0.5f
-    val pageBg = if (searchDark) MaterialTheme.colorScheme.background else IosSettingsBackground
+    val pageBg = if (searchDark) MaterialTheme.colorScheme.background else iosBgColor()
     val fieldBg = if (searchDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-    val fieldInk = if (searchDark) Color.White else Color(0xFF000000)
+    val fieldInk = if (searchDark) Color.White else iosTextColor()
 
     Box(Modifier.fillMaxSize().background(pageBg)) {
         Column(Modifier.fillMaxSize()) {
@@ -233,7 +235,7 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                             fontSize = 15.sp,
                             color = fieldInk,
                         ),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF007AFF)),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(iosBlueColor()),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -260,7 +262,7 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
             Text(
                 "取消",
                 fontSize = 16.sp,
-                color = Color(0xFF007AFF),
+                color = iosBlueColor(),
                 modifier = Modifier
                     .clickable(
                         interactionSource = androidx.compose.runtime.remember {
@@ -305,13 +307,13 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                                         "最近搜索",
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (searchDark) Color.White else Color(0xFF000000),
+                                        color = if (searchDark) Color.White else iosTextColor(),
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
                                         "清空",
                                         fontSize = 16.sp,
-                                        color = Color(0xFF007AFF),
+                                        color = iosBlueColor(),
                                         modifier = Modifier
                                             .clickable(
                                                 interactionSource = androidx.compose.runtime.remember {
@@ -582,11 +584,11 @@ private fun SectionHeader(title: String, showMore: Boolean, onMore: () -> Unit) 
                 ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("全部", fontSize = 14.sp, color = Color(0xFF007AFF))
+                Text("全部", fontSize = 14.sp, color = iosBlueColor())
                 Icon(
                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     null,
-                    tint = Color(0xFF007AFF),
+                    tint = iosBlueColor(),
                     modifier = Modifier.size(16.dp),
                 )
             }

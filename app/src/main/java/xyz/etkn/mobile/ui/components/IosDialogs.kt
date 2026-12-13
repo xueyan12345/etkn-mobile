@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.theme.Etkn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,12 +75,22 @@ import androidx.compose.foundation.layout.Spacer
 
 /** iOS 里遮罩层的颜色：30% 黑。 */
 private val IosScrim = Color(0x4D000000)
-private val IosBlue = Color(0xFF007AFF)
-private val IosRed = Color(0xFFFF3B30)
-private val IosSeparator = Color(0xFFE5E5EA)
-private val IosCardWhite = Color(0xFFFFFFFF)
-private val IosTitleText = Color(0xFF000000)
-private val IosBodyText = Color(0xFF8A8A8E)
+/**
+ * 2026-12-13 **弹窗配色改为随主题动态取值**。
+ *
+ * 原来是六个写死浅色的 private val（白卡 + 黑字 + 浅灰分隔线），
+ * 深色模式下就成了「黑底上浮一块白卡、黑底黑字」——
+ * 用户报的「白底弹框」就是这个。
+ *
+ * 改成 @Composable 函数后按 `Etkn.tokens.isDark` 各取一套：
+ * 浅色 #FFFFFF / 深色 #1C1C1E，依此类推。
+ */
+@Composable private fun iosCardWhite(): Color = if (Etkn.tokens.isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+@Composable private fun iosTitleText(): Color = if (Etkn.tokens.isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
+@Composable private fun iosBodyText(): Color = if (Etkn.tokens.isDark) Color(0xFF98989F) else Color(0xFF8A8A8E)
+@Composable private fun iosSeparator(): Color = if (Etkn.tokens.isDark) Color(0xFF38383A) else Color(0xFFE5E5EA)
+@Composable private fun iosActionBlue(): Color = if (Etkn.tokens.isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+@Composable private fun iosActionRed(): Color = if (Etkn.tokens.isDark) Color(0xFFFF453A) else Color(0xFFFF3B30)
 
 /**
  * iOS 确认弹窗（一个或两个按钮）。
@@ -122,7 +133,7 @@ fun IosAlertDialog(
             Modifier
                 .width(270.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(IosCardWhite),
+                .background(iosCardWhite()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // ── 标题 + 正文 ──
@@ -135,14 +146,14 @@ fun IosAlertDialog(
                     title,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = IosTitleText,
+                    color = iosTitleText(),
                     textAlign = TextAlign.Center,
                 )
                 if (!message.isNullOrBlank()) {
                     Text(
                         message,
                         fontSize = 13.sp,
-                        color = IosBodyText,
+                        color = iosBodyText(),
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -155,21 +166,21 @@ fun IosAlertDialog(
                 Spacer(Modifier.height(8.dp))
             }
             // ── 按钮区 ──
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(IosSeparator))
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(iosSeparator()))
             Row(Modifier.fillMaxWidth().height(44.dp)) {
                 if (dismissText != null) {
                     IosDialogButton(
                         text = dismissText,
-                        color = IosBlue,
+                        color = iosActionBlue(),
                         weight = 1f,
                         onClick = onDismiss,
                     )
-                    Box(Modifier.width(0.5.dp).height(44.dp).background(IosSeparator))
+                    Box(Modifier.width(0.5.dp).height(44.dp).background(iosSeparator()))
                 }
                 IosDialogButton(
                     text = confirmText,
                     color = if (!confirmEnabled) Color(0xFFC7C7CC)
-                            else if (destructive) IosRed else IosBlue,
+                            else if (destructive) iosActionRed() else iosActionBlue(),
                     weight = 1f,
                     bold = !destructive && dismissText == null,
                     enabled = confirmEnabled,
@@ -226,17 +237,17 @@ fun IosChoiceDialog(
             Modifier
                 .width(270.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(IosCardWhite),
+                .background(iosCardWhite()),
         ) {
             // 标题
             Text(
                 title,
                 fontSize = 13.sp,
-                color = IosBodyText,
+                color = iosBodyText(),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             )
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(IosSeparator))
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(iosSeparator()))
             options.forEachIndexed { index, option ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 44.dp)
@@ -247,29 +258,29 @@ fun IosChoiceDialog(
                     Text(
                         option,
                         fontSize = 17.sp,
-                        color = IosTitleText,
+                        color = iosTitleText(),
                         modifier = Modifier.weight(1f),
                     )
                     if (index == selectedIndex) {
                         Text(
                             "✓",
                             fontSize = 19.sp,
-                            color = IosBlue,
+                            color = iosActionBlue(),
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
                 if (index < options.lastIndex) {
-                    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(IosSeparator))
+                    Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(iosSeparator()))
                 }
             }
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(IosSeparator))
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(iosSeparator()))
             // 取消
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("取消", fontSize = 17.sp, color = IosBlue, fontWeight = FontWeight.SemiBold)
+                Text("取消", fontSize = 17.sp, color = iosActionBlue(), fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -296,7 +307,7 @@ fun IosSheetCard(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-            .background(IosCardWhite),
+            .background(iosCardWhite()),
     ) {
         // 拖拽条
         Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
@@ -307,7 +318,7 @@ fun IosSheetCard(
             title,
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
-            color = IosTitleText,
+            color = iosTitleText(),
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
         )

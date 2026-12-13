@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.clickable
@@ -154,7 +157,7 @@ fun SettingsScreen(page: SettingsPage) {
     Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
         Column(
             Modifier.fillMaxSize()
-                .background(IosSettingsBackground)          // #228：iOS 分组灰底
+                .background(iosBgColor())          // #228：iOS 分组灰底
                 .glassSource(haze)
                 .verticalScroll(rememberScrollState())
                 .padding(top = glassBarClearance()),
@@ -228,7 +231,7 @@ fun SettingsScreen(page: SettingsPage) {
                         // if (sources.size > 1) {
                         //     ChoiceRow("界面配色", sources, settings.colorSource, { it.label }) { scope.launch { graph.settings.setColorSource(it) } }
                         // }
-                        SwitchRow("纯黑深色", settings.amoled) { scope.launch { graph.settings.setAmoled(it) } }
+                        // 2026-12-13 用户口径：「纯黑深色」开关删除，深色统一走 iOS 纯黑底。
                         val context = LocalContext.current
                         // 用户口径（2026-11-22）：写死的四档换成连续倍率滑块（0.8x~1.3x）。
                         // 拖动时只更新文案，松手才写入并重建 Activity —— 拖动过程中反复 recreate 会闪屏。
@@ -582,7 +585,7 @@ private fun SliderRow(
     Column(Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // #233：和 IosValueRow 同一套字号/颜色，不再用 Material typography
-            Text(label, fontSize = 17.sp, color = Color.Black, modifier = Modifier.weight(1f))
+            Text(label, fontSize = 17.sp, color = iosTextColor(), modifier = Modifier.weight(1f))
             Text(format(local), fontSize = 17.sp, color = Color(0xFF8A8A8E))
         }
         /**
@@ -769,7 +772,7 @@ private fun CacheSettings(settings: xyz.etkn.mobile.data.settings.Settings, part
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("允许后台运行（需在系统设置里开启）", fontSize = 17.sp, color = Color.Black)
+            Text("允许后台运行（需在系统设置里开启）", fontSize = 17.sp, color = iosTextColor())
         }
         androidx.compose.foundation.layout.Box(
             Modifier.clickable {
@@ -1114,13 +1117,13 @@ internal fun WifiExitSettings(settings: Settings) {
                 Column(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                        .background(Color.White),
+                        .background(iosCardColor()),
                 ) {
                     // 拖拽条
                     Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                         Box(
                             Modifier.width(36.dp).height(5.dp)
-                                .clip(RoundedCornerShape(3.dp)).background(Color(0xFFD1D1D6)),
+                                .clip(RoundedCornerShape(3.dp)).background(iosGrabberColor()),
                         )
                     }
                     // 标题 + 关闭
@@ -1133,14 +1136,14 @@ internal fun WifiExitSettings(settings: Settings) {
                             "选择 WiFi",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF000000),
+                            color = iosTextColor(),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             "关闭",
                             fontSize = 15.sp,
-                            color = Color(0xFF007AFF),
+                            color = iosBlueColor(),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { pickerOpen = false }
@@ -1164,7 +1167,7 @@ internal fun WifiExitSettings(settings: Settings) {
                             Box(
                                 Modifier.fillMaxWidth().height(44.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF007AFF))
+                                    .background(iosBlueColor())
                                     .clickable {
                                         permissionLauncher.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
                                         pickerOpen = false
@@ -1175,7 +1178,7 @@ internal fun WifiExitSettings(settings: Settings) {
                             }
                         }
                         ssids.isEmpty() -> Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                            Text("没有读到 WiFi 列表", fontSize = 15.sp, color = Color(0xFF000000))
+                            Text("没有读到 WiFi 列表", fontSize = 15.sp, color = iosTextColor())
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 "可能需要：① 打开手机「定位开关」 ② 允许本应用获取位置 ③ 先连接一次该 WiFi。\n扫不到的也可以直接手打。",
@@ -1196,7 +1199,7 @@ internal fun WifiExitSettings(settings: Settings) {
                                 Box(
                                     Modifier.weight(1f).height(40.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFFE3E3E8))
+                                        .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
                                         .padding(horizontal = 10.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
@@ -1209,9 +1212,9 @@ internal fun WifiExitSettings(settings: Settings) {
                                         singleLine = true,
                                         textStyle = androidx.compose.ui.text.TextStyle(
                                             fontSize = 15.sp,
-                                            color = Color(0xFF000000),
+                                            color = iosTextColor(),
                                         ),
-                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF007AFF)),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(iosBlueColor()),
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
@@ -1219,7 +1222,7 @@ internal fun WifiExitSettings(settings: Settings) {
                                 Text(
                                     "确定",
                                     fontSize = 15.sp,
-                                    color = if (manual.isNotBlank()) Color(0xFF007AFF) else Color(0xFFB0B0B5),
+                                    color = if (manual.isNotBlank()) iosBlueColor() else Color(0xFFB0B0B5),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable(enabled = manual.isNotBlank()) {
@@ -1309,7 +1312,7 @@ private fun IosWifiRow(ssid: String, selected: Boolean, onPick: () -> Unit) {
         Text(
             ssid,
             fontSize = 17.sp,
-            color = Color(0xFF000000),
+            color = iosTextColor(),
             maxLines = 1,
             modifier = Modifier.weight(1f),
         )
@@ -1317,7 +1320,7 @@ private fun IosWifiRow(ssid: String, selected: Boolean, onPick: () -> Unit) {
             Text(
                 "✓",
                 fontSize = 19.sp,
-                color = Color(0xFF007AFF),
+                color = iosBlueColor(),
                 fontWeight = FontWeight.SemiBold,
             )
         }

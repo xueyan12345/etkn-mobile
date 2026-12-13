@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.detail
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
@@ -2220,9 +2222,9 @@ private fun ActionRow(
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.Replay, null, Modifier.size(17.dp), tint = Color(0xFF000000))
+                        Icon(Icons.Rounded.Replay, null, Modifier.size(17.dp), tint = iosTextColor())
                         Spacer(Modifier.width(5.dp))
-                        Text("从头播放", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF000000))
+                        Text("从头播放", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = iosTextColor())
                     }
                 }
             }
@@ -2495,11 +2497,11 @@ private fun SeasonChip(label: String, active: Boolean, onClick: () -> Unit) {
     Text(
         label,
         fontSize = 14.sp,
-        color = if (active) Color.White else Color(0xFF000000),
+        color = if (active) Color.White else iosTextColor(),
         maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (active) Color(0xFF007AFF) else Color(0xFFF2F2F7))
+            .background(if (active) iosBlueColor() else Color(0xFFF2F2F7))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     )
@@ -2619,7 +2621,7 @@ private fun DownloadPicker(series: Item, onDismiss: () -> Unit) {
                 Text(
                     if (selected.size == visible.size && visible.isNotEmpty()) "取消全选" else "全选",
                     fontSize = 15.sp,
-                    color = Color(0xFF007AFF),
+                    color = iosBlueColor(),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable {
@@ -2642,7 +2644,7 @@ private fun DownloadPicker(series: Item, onDismiss: () -> Unit) {
                         Box(
                             Modifier.size(22.dp)
                                 .clip(CircleShape)
-                                .background(if (on) Color(0xFF007AFF) else Color.Transparent)
+                                .background(if (on) iosBlueColor() else Color.Transparent)
                                 .border(
                                     width = if (on) 0.dp else 1.5.dp,
                                     color = if (on) Color.Transparent else Color(0xFFC7C7CC),
@@ -2656,7 +2658,7 @@ private fun DownloadPicker(series: Item, onDismiss: () -> Unit) {
                         Text(
                             ep.episodeLabel ?: ep.name,
                             fontSize = 16.sp,
-                            color = Color(0xFF000000),
+                            color = iosTextColor(),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -2823,7 +2825,7 @@ private fun VersionRow(sources: List<MediaSource>, selected: Int, onSelect: (Int
             Box(
                 Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (sel) Color(0xFF007AFF) else Color(0xFFE3E3E8))
+                    .background(if (sel) iosBlueColor() else Color(0xFFE3E3E8))
                     .clickable { onSelect(index) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
@@ -2832,7 +2834,7 @@ private fun VersionRow(sources: List<MediaSource>, selected: Int, onSelect: (Int
                     sources[index].slotLabel.ifEmpty { "版本 ${index + 1}" },
                     fontSize = 14.sp,
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (sel) Color.White else Color(0xFF000000),
+                    color = if (sel) Color.White else iosTextColor(),
                     maxLines = 1,
                 )
             }

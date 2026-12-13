@@ -1291,6 +1291,21 @@ class VideoSession(
                 applyDanmaku()
             }
         }
+        /**
+         * 2026-12-13 **跳过片头模式（SkipMode）实时跟随设置**。
+         *
+         * `_ui` 里的 skipMode 原来只在 `init` 里用一次快照写入，
+         * 之后改设置（按钮 → 自动跳过）对正在播的这一集不生效，
+         * 得退出播放器重进才认。
+         *
+         * 现在订阅 settings 流，值变了就同步进 `_ui`；
+         * 相同则原样返回，避免无谓的状态发射触发重组。
+         */
+        scope.launch {
+            graph.settings.flow.map { it.skipMode }.distinctUntilChanged().collect { mode ->
+                _ui.update { if (it.skipMode == mode) it else it.copy(skipMode = mode) }
+            }
+        }
     }
 
     // ---------- Loading ----------

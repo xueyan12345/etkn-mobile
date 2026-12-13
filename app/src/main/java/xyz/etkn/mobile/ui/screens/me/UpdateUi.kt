@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -264,7 +266,7 @@ fun UpdatePrompt() {
                     "发现新版本 v${release.version}",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF000000),
+                    color = iosTextColor(),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 2.dp),
                 )
@@ -283,7 +285,7 @@ fun UpdatePrompt() {
                         .clickable { graph.updates.dismissPrompt() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("以后再说", fontSize = 17.sp, color = Color(0xFF007AFF))
+                    Text("以后再说", fontSize = 17.sp, color = iosBlueColor())
                 }
             }
         }
@@ -380,7 +382,7 @@ private fun UpdatePanel(state: UpdateState) {
                                 Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f))
                                     .height(4.dp)
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(Color(0xFF007AFF)),
+                                    .background(iosBlueColor()),
                             )
                         }
                     }
@@ -390,7 +392,7 @@ private fun UpdatePanel(state: UpdateState) {
                                 formatBytes(download.done) +
                                     if (download.total > 0) " / ${formatBytes(download.total)}" else "",
                                 fontSize = 15.sp,
-                                color = Color(0xFF000000),
+                                color = iosTextColor(),
                             )
                             Text(
                                 "${formatBytes(download.bytesPerSecond)}/s · ${download.source.label}",
@@ -402,7 +404,7 @@ private fun UpdatePanel(state: UpdateState) {
                         Text(
                             "取消",
                             fontSize = 15.sp,
-                            color = Color(0xFF007AFF),
+                            color = iosBlueColor(),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { graph.updates.cancel() }
@@ -423,7 +425,7 @@ private fun UpdatePanel(state: UpdateState) {
                     Text(
                         "已保存到 下载/${download.name}",
                         fontSize = 15.sp,
-                        color = Color(0xFF000000),
+                        color = iosTextColor(),
                         modifier = Modifier.padding(bottom = 10.dp),
                     )
                     IosPrimaryButton("安装") { graph.updates.install(context) }
@@ -461,7 +463,7 @@ private fun IosPrimaryButton(text: String, onClick: () -> Unit) {
         Modifier.fillMaxWidth()
             .height(44.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF007AFF))
+            .background(iosBlueColor())
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

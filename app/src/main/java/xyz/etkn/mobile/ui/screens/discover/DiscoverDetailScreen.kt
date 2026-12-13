@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.discover
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -157,7 +159,7 @@ fun DiscoverDetailScreen(route: DiscoverDetailRoute) {
                 item(key = "overview") {
                     Column(Modifier.padding(horizontal = Etkn.space.screen, vertical = 4.dp)) {
                         if (item.tagline.isNotEmpty()) {
-                            Text(item.tagline, fontSize = 15.sp, color = Color(0xFF007AFF))
+                            Text(item.tagline, fontSize = 15.sp, color = iosBlueColor())
                             Spacer(Modifier.height(6.dp))
                         }
                         if (item.overview.isNotEmpty()) ExpandableText(item.overview)
@@ -252,7 +254,7 @@ private fun DiscoverHeader(item: DiscoverItem) {
         )
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
             item.status?.let { StatusPill(it, Modifier.padding(bottom = 6.dp)) }
-            Text(item.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFF000000), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(item.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = iosTextColor(), maxLines = 3, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(
                 item.year.ifEmpty { null },
                 item.kind.label,
@@ -291,7 +293,7 @@ private fun SeasonRow(season: DiscoverSeason, busy: Boolean, onSubscribe: () -> 
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 if (season.number == 0) "特别篇" else "第 ${season.number} 季" + if (season.name.isNotEmpty()) " · ${season.name}" else "",
-                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color(0xFF000000), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = iosTextColor(), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 "${season.episodes} 集 · ${season.airDate.ifEmpty { "日期待定" }}",
@@ -362,10 +364,10 @@ private fun IosActionButton(
 ) {
     val bg = when {
         !enabled -> Color(0xFFC7C7CC)
-        primary -> Color(0xFF007AFF)
+        primary -> iosBlueColor()
         else -> Color(0xFFE3E3E8)
     }
-    val fg = if (primary && enabled) Color.White else Color(0xFF000000)
+    val fg = if (primary && enabled) Color.White else iosTextColor()
     Row(
         Modifier.height(40.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))

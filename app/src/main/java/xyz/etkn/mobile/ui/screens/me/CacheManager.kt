@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -68,7 +71,7 @@ fun CacheManagerScreen() {
      */
     val total = sizedRoundedForTotal(sizes)
 
-    Column(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+    Column(Modifier.fillMaxSize().background(iosBgColor())) {
         Spacer(Modifier.height(8.dp))
         IosGroupTitle("缓存管理", first = true)
         IosGroup {
@@ -77,7 +80,7 @@ fun CacheManagerScreen() {
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(kind.label, fontSize = 16.sp, color = Color(0xFF000000), modifier = Modifier.weight(1f))
+                    Text(kind.label, fontSize = 16.sp, color = iosTextColor(), modifier = Modifier.weight(1f))
                     Text(
                         formatBytes(sizes[kind] ?: 0L),
                         fontSize = 15.sp,
@@ -87,7 +90,7 @@ fun CacheManagerScreen() {
                     Text(
                         "清理",
                         fontSize = 15.sp,
-                        color = if ((sizes[kind] ?: 0L) > 0L) Color(0xFF007AFF) else Color(0xFFC7C7CC),
+                        color = if ((sizes[kind] ?: 0L) > 0L) iosBlueColor() else Color(0xFFC7C7CC),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(enabled = (sizes[kind] ?: 0L) > 0L && !busy) {
@@ -109,9 +112,9 @@ fun CacheManagerScreen() {
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("共占用", fontSize = 16.sp, color = Color(0xFF000000))
+                Text("共占用", fontSize = 16.sp, color = iosTextColor())
                 Spacer(Modifier.weight(1f))
-                Text(formatBytes(total), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF007AFF))
+                Text(formatBytes(total), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = iosBlueColor())
             }
             Row(
                 Modifier.fillMaxWidth()

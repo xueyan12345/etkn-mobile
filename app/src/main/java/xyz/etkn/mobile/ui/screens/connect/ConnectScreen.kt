@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.screens.connect
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -70,13 +73,12 @@ import xyz.etkn.mobile.graph
 import xyz.etkn.mobile.ui.components.EtknLoading
 import xyz.etkn.mobile.ui.screens.me.IosGroup
 import xyz.etkn.mobile.ui.screens.me.IosGroupTitle
-import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 
 /**
  * 2026-12-01（#APP-ICON）**登录页从 Material 迁到 iOS 分组样式**。
  *
  * 背景：App 全站（我的 / 设置 / 发现）早已统一成 iOS `insetGrouped` 语言
- * （[IosGroup] + [IosSettingsBackground]），只有这个登录页还是老样子——
+ * （[IosGroup] + [iosBgColor()]），只有这个登录页还是老样子——
  * Material 的 `OutlinedTextField`（大描边框）+ 实心 `Button` + 顶部一层
  * 主题色发光渐变。用户截图指出「这个登录的界面还是原的老界面」。
  *
@@ -91,8 +93,8 @@ import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
  */
 
 // ── iOS 系统色 ──
-private val IosBlue = Color(0xFF007AFF)
-private val IosText = Color(0xFF000000)
+private val IosBlue = iosBlueColor()
+private val IosText = iosTextColor()
 private val IosLabel = Color(0xFF8A8A8E)
 private val IosPlaceholder = Color(0xFFC7C7CC)
 private val IosSeparator = Color(0xFFE5E5EA)
@@ -113,7 +115,7 @@ fun ConnectScreen(onDone: (() -> Unit)? = null, onCancel: (() -> Unit)? = null) 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    Box(Modifier.fillMaxSize().background(IosSettingsBackground)) {
+    Box(Modifier.fillMaxSize().background(iosBgColor())) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().imePadding()
                 .verticalScroll(rememberScrollState())

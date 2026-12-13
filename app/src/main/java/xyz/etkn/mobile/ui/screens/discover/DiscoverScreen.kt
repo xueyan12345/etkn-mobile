@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.screens.discover
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
+import xyz.etkn.mobile.ui.screens.me.iosBgColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -100,7 +103,6 @@ import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.Corner
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
-import xyz.etkn.mobile.ui.screens.me.IosSettingsBackground
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -236,14 +238,14 @@ fun DiscoverScreen() {
      */
     /**
      * 2026-12-05：页面底色随主题走。
-     * `IosSettingsBackground` 是写死的浅色 #F2F2F7，深色/纯黑主题下整页会发白，
+     * `iosBgColor()` 是写死的浅色 #F2F2F7，深色/纯黑主题下整页会发白，
      * 顶栏与内容还会出现断层。这里单独算一份主题感知的底色，
      * 不改正那个共享常量（别处 25 处引用会受影响）。
      */
     val pageBg = if (MaterialTheme.colorScheme.surface.red < 0.5f) {
         MaterialTheme.colorScheme.background
     } else {
-        IosSettingsBackground
+        iosBgColor()
     }
     Box(Modifier.fillMaxSize().background(pageBg)) {
         Box(Modifier.fillMaxSize().glassSource(haze)) {
@@ -404,7 +406,7 @@ private fun DiscoverTopBar(
     val topBarBg = if (MaterialTheme.colorScheme.surface.red < 0.5f) {
         MaterialTheme.colorScheme.background
     } else {
-        IosSettingsBackground
+        iosBgColor()
     }
     Column(
         modifier.fillMaxWidth()
@@ -491,7 +493,7 @@ private fun DiscoverTopBar(
                                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                                     color = when {
                                         sel && chartDark -> Color.White
-                                        sel -> Color(0xFF000000)
+                                        sel -> iosTextColor()
                                         chartDark -> Color(0xFFAEAEB2)
                                         else -> Color(0xFF3C3C43)
                                     },
@@ -506,7 +508,7 @@ private fun DiscoverTopBar(
                     Icon(
                         if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
                         if (searching) "关闭搜索" else "搜索",
-                        tint = Color(0xFF007AFF),
+                        tint = iosBlueColor(),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -525,7 +527,7 @@ private fun DiscoverTopBar(
                 Icon(
                     if (searching) Icons.Rounded.Close else Icons.Rounded.Search,
                     if (searching) "关闭搜索" else "搜索",
-                    tint = Color(0xFF007AFF),
+                    tint = iosBlueColor(),
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -537,7 +539,7 @@ private fun DiscoverTopBar(
                     }) {
                         Icon(
                             Icons.Rounded.Tune, "筛选",
-                            tint = Color(0xFF007AFF),
+                            tint = iosBlueColor(),
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -575,8 +577,8 @@ private fun DiscoverTopBar(
                     BasicTextField(
                         state = text,
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = Color(0xFF000000)),
-                        cursorBrush = SolidColor(Color(0xFF007AFF)),
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp, color = iosTextColor()),
+                        cursorBrush = SolidColor(iosBlueColor()),
                         lineLimits = TextFieldLineLimits.SingleLine,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         onKeyboardAction = {
@@ -588,7 +590,7 @@ private fun DiscoverTopBar(
                 Text(
                     "取消",
                     fontSize = 15.sp,
-                    color = Color(0xFF007AFF),
+                    color = iosBlueColor(),
                     modifier = Modifier.clickable { keyboard?.hide(); onToggleSearch() },
                 )
             }
@@ -708,7 +710,7 @@ Text(
                         "加载失败，点击重试",
                         fontSize = 15.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                        color = Color(0xFF007AFF),
+                        color = iosBlueColor(),
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFFE3E3E8))
@@ -773,7 +775,7 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
             item.title,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
-            color = Color(0xFF000000),
+            color = iosTextColor(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             // #360：与首页/媒体库页的 PosterCard 一致，居中显示

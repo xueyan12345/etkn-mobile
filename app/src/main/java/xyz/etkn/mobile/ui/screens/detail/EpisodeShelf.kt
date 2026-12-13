@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.detail
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -296,7 +298,7 @@ internal fun EpisodeShelf(
                             .height(28.dp)
                             .widthIn(min = 58.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (sel) Color(0xFF007AFF) else Color(0xFFE3E3E8))
+                            .background(if (sel) iosBlueColor() else Color(0xFFE3E3E8))
                             .clickable {
                                 pendingScroll = PendingScroll(rangeStart, offset = 0)
                             }
@@ -307,7 +309,7 @@ internal fun EpisodeShelf(
                             "$rangeStart-$rangeEnd",
                             fontSize = 13.sp,
                             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (sel) Color.White else Color(0xFF000000),
+                            color = if (sel) Color.White else iosTextColor(),
                             maxLines = 1,
                         )
                     }
@@ -337,8 +339,8 @@ internal fun EpisodeShelf(
                 onClick = onAll,
                 shape = RoundedCornerShape(8.dp),
                 color = Color.Transparent,
-                contentColor = Color(0xFF007AFF),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF007AFF).copy(alpha = 0.5f)),
+                contentColor = iosBlueColor(),
+                border = androidx.compose.foundation.BorderStroke(1.dp, iosBlueColor().copy(alpha = 0.5f)),
             ) {
                 Row(
                     // #368：只把高度对齐到 28dp，样式/宽度/图标一律不动
@@ -549,7 +551,7 @@ internal fun EpisodeCard(
                         .padding(6.dp)
                         .size(24.dp)
                         .background(Color.White.copy(alpha = 0.88f), CircleShape),
-                    tint = Color(0xFF007AFF),
+                    tint = iosBlueColor(),
                 )
             }
             if (progress > 0f && progress < 1f) {
@@ -566,7 +568,7 @@ internal fun EpisodeCard(
                         Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(progress.coerceIn(0f, 1f))
-                            .background(Color(0xFF007AFF), androidx.compose.foundation.shape.CircleShape),
+                            .background(iosBlueColor(), androidx.compose.foundation.shape.CircleShape),
                     )
                 }
             }

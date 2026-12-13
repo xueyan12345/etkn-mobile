@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.music
 
+import xyz.etkn.mobile.ui.screens.me.iosBlueColor
+import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -684,7 +686,7 @@ fun NowPlayingScreen() {
                                 lineTo(w * 0.88f, h * 0.94f)
                             },
                             // 2026-12-05：深色氛围下白色箭头更协调；浅色仍用 iOS 蓝
-                            color = if (isDark) Color.White.copy(alpha = 0.85f) else Color(0xFF007AFF),
+                            color = if (isDark) Color.White.copy(alpha = 0.85f) else iosBlueColor(),
                             style = androidx.compose.ui.graphics.drawscope.Stroke(
                                 width = 2.2.dp.toPx(),
                                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
@@ -1372,14 +1374,14 @@ fun MusicQueueSheet(
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 // 2026-12-05：深色弹窗上用白字（原来写死黑色，深色下看不见）
-                color = if (darkSheet) Color.White else Color(0xFF000000),
+                color = if (darkSheet) Color.White else iosTextColor(),
                 modifier = Modifier.weight(1f),
             )
             if (queue.isNotEmpty()) {
                 Text(
                     "清空",
                     fontSize = 17.sp,
-                    color = Color(0xFF007AFF),
+                    color = iosBlueColor(),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onClear)
