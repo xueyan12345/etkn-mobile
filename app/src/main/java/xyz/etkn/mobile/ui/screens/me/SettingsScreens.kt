@@ -589,9 +589,16 @@ internal fun <T> ChoiceRow(
     options: List<T>,
     selected: T,
     name: (T) -> String,
-    onSelect: (T) -> Unit,
-    /** 2026-12-13：父开关关闭时整行置灰不可点。 */
+    /**
+     * 2026-12-13：父开关关闭时整行置灰不可点。
+     *
+     * ★ 必须排在 `onSelect` **之前**：既有的十几个调用点都是
+     * `ChoiceRow(...) { ... }` 尾随 lambda 写法，lambda 只会绑到最后一个参数。
+     * 插在 onSelect 后面会把尾随 lambda 变成 enabled 的实参，全站编译报
+     * 「No value passed for parameter 'onSelect'」。
+     */
     enabled: Boolean = true,
+    onSelect: (T) -> Unit,
 ) {
     /**
      * 2026-11-29（#375）**选项改成内联展开**（原来是屏幕中央对话框）。
