@@ -406,11 +406,13 @@ internal fun Dock(
                      */
                     if (active) androidx.compose.ui.graphics.Color(0xFF007AFF)
                     /**
-                     * 2026-12-13：未选中项在浅色下用更深的灰（#4B5563）。
-                     * 原来的 #8E8E93 压在白色 Dock 上偏淡，
-                     * 用户反馈「图标和文字几乎看不清」。
+                     * 2026-12-05 定案：浅色未选中 = 纯黑实心图标（用户口径
+                     * 「亮色下要亮白通透的磨砂玻璃 + 纯黑实心图标」）。
+                     *
+                     * 2026-12-13 第 3 版我曾把它改成 #4B5563 想加对比，
+                     * 用户要求改回纯黑 —— 现在恢复。
                      */
-                    else if (isDarkDock) Color(0xFF9A9AA0) else Color(0xFF4B5563),
+                    else if (isDarkDock) Color(0xFF9A9AA0) else Color(0xFF000000),
                     label = "dockTint",
                 )
                 // 用户口径（2026-11-22）：长按底栏「我的」弹快捷切号浮层（不跳页，就地切）。

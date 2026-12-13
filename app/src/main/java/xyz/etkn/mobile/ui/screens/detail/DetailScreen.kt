@@ -1146,11 +1146,12 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                          * 修的 bug：长片名被截断。原来字号固定 26sp、只给 2 行，
                          * 「Re:从零开始的异世界生活 第三季」这类标题直接断在半截。
                          *
-                         * 现在三条改动：
+                         * 现在：**只放宽行数，字号不缩**（2026-12-13 v2.0.4 定）。
                          * ```text
                          * ① 行数 2 → 4（仍保留末尾省略号兜底）
-                         * ② 字号按标题长度自适应：短标题维持 26sp，越长越小到 18sp
-                         * ③ 行高同步收紧（1.22 倍），4 行占的高度不会比原来 2 行多太多
+                         * ② 字号固定 26sp —— 不按长度缩，
+                         *    缩字号会让长标题反而比短标题更小，看着像降级
+                         * ③ 行高 1.22 倍
                          * ```
                          *
                          * 容器本身是 `align(BottomStart)` + 贴底 padding，
@@ -1159,14 +1160,6 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                          */
                         val titleText = item.seriesName
                             ?.takeIf { item.isEpisode || item.isSeason } ?: item.name
-                        // 中文按字符数算，英文片名折算（一个词≈2字符宽度）
-                        val titleLen = titleText.count { !it.isWhitespace() }
-                        val titleSize = when {
-                            titleLen <= 12 -> 26
-                            titleLen <= 20 -> 22
-                            titleLen <= 30 -> 20
-                            else -> 18
-                        }
                         Text(
                             titleText,
                             /**
@@ -1181,8 +1174,8 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
                                     blurRadius = 12f,
                                 ),
                             ),
-                            fontSize = titleSize.sp,
-                            lineHeight = (titleSize * 1.22f).sp,
+                            fontSize = 26.sp,
+                            lineHeight = (26 * 1.22f).sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 4,
