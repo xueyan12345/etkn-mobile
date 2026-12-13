@@ -116,8 +116,10 @@ fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
         return
     }
     val dark = Etkn.tokens.isDark
+    // ArtworkTheme 保留「按画面取色」的老本事（详情页已不用），palette 跟随外层主题。
+    val palette = Etkn.tokens.palette
     val scheme = remember(seed, dark) { seedColorScheme(seed, dark, amoled = false).tintedSurfaces(Hct.fromInt(seed).hue, dark) }
-    val tokens = remember(scheme, dark) { etknTokens(scheme, dark) }
+    val tokens = remember(scheme, dark, palette) { etknTokens(scheme, dark, palette) }
     CompositionLocalProvider(LocalEtknTokens provides tokens) {
         MaterialExpressiveTheme(colorScheme = scheme, content = content)
     }
@@ -134,6 +136,44 @@ private fun ColorScheme.tintedSurfaces(hue: Double, dark: Boolean): ColorScheme 
         surfaceContainer = tone(steps[3]),
         surfaceContainerHigh = tone(steps[4]),
         surfaceContainerHighest = tone(steps[5]),
+    )
+}
+
+/**
+ * 2026-12-13 **把 5 选 1 的色板套到 ColorScheme 上**。
+ *
+ * 为什么不用 seed 推导：HCT 从同一个蓝 seed 推出的暗色，
+ * 「高级炭灰 #141416」和「午夜蓝灰 #111827」的色相差只有几度，
+ * 出来几乎一模一样，用户切换看不出区别。
+ *
+ * 所以背景/卡片/输入框/分割线这四层直接用枚举里写死的值，
+ * 只让 primary（强调蓝）继续走 HCT 推导，保证按钮/选中态的风格统一。
+ *
+ * `surfaceContainer*` 由 [card] 按固定亮度阶梯推出来：
+ * 卡片 #1E1E22 往上叠 4 层用来做「弹窗里再套一层」的层次。
+ */
+private fun ColorScheme.withPalette(mode: ThemeMode): ColorScheme {
+    fun c(v: Long) = Color(v.toInt())
+    val bg = c(mode.bg)
+    val card = c(mode.card)
+    val onBg = if (mode.isDark) Color.White else Color(0xFF000000)
+    val onBgVariant = if (mode.isDark) Color(0xFF9A9AA0) else Color(0xFF6B6B70)
+    return copy(
+        background = bg,
+        onBackground = onBg,
+        surface = bg,
+        onSurface = onBg,
+        surfaceDim = bg,
+        surfaceBright = if (mode.isDark) card else Color.White,
+        surfaceContainerLowest = bg,
+        surfaceContainerLow = card,
+        surfaceContainer = card,
+        surfaceContainerHigh = card,
+        surfaceContainerHighest = card,
+        surfaceVariant = c(mode.field),
+        onSurfaceVariant = onBgVariant,
+        outline = c(mode.sep),
+        outlineVariant = c(mode.sep),
     )
 }
 
@@ -182,7 +222,7 @@ val EtknTypography = Typography(
 )
 
 @Composable
-fun isAppDark(settings: Settings): Boolean = settings.themeMode == ThemeMode.Dark
+fun isAppDark(settings: Settings): Boolean = settings.themeMode.isDark
 
 /** The app settings the theme was built from, for screens that only read a preference. */
 val LocalSettings = compositionLocalOf { Settings() }
@@ -215,13 +255,21 @@ fun EtknTheme(
      */
     val seed = if (dark) DEFAULT_DARK_SEED else DEFAULT_LIGHT_SEED
     /**
-     * 2026-12-13 **深色统一走 iOS 纯黑底**（`amoled = dark`），
-     * 设置里的「纯黑深色」开关已删除，深色不再分两级。
+     * 2026-12-13 **5 选 1 色板**。
+     *
+     * 先按 seed 推出强调色（primary/error 等），再用 `withPalette` 把
+     * 背景、卡片、输入框、分割线替换成当前主题枚举里写死的那四层。
+     * `amoled = false` —— 纯黑已经由 Amoled 色板自己表达，不再叠加 toAmoled()。
      */
-    val scheme = remember(dark, seed) {
-        seedColorScheme(seed, dark, amoled = dark)
+    /**
+     * forceDark 的页面（播放器/音乐播放页）用户没选过深色主题时，
+     * 落到「苹果生态灰」那套 —— 与旧版深色观感一致，不会突然变纯黑。
+     */
+    val mode = if (forceDark && !settings.themeMode.isDark) ThemeMode.Apple else settings.themeMode
+    val scheme = remember(dark, seed, mode) {
+        seedColorScheme(seed, dark, amoled = false).withPalette(mode)
     }
-    val tokens = remember(scheme, dark) { etknTokens(scheme, dark) }
+    val tokens = remember(scheme, dark, mode) { etknTokens(scheme, dark, mode) }
     /**
      * 2026-12-13 **系统状态栏 / 导航栏图标随主题反色**。
      *

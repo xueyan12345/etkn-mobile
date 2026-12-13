@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -95,7 +96,7 @@ fun LogExportSheet(onDismiss: () -> Unit) {
                             colors = androidx.compose.material3.SliderDefaults.colors(
                                 thumbColor = Color.White,
                                 activeTrackColor = Color(0xFF007AFF),
-                                inactiveTrackColor = Color(0xFFE5E5EA),
+                                inactiveTrackColor = iosSeparatorColor(),
                                 activeTickColor = Color.Transparent,
                                 inactiveTickColor = Color.Transparent,
                             ),

@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.theme.Etkn
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
 import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
 import xyz.etkn.mobile.ui.screens.me.iosDark
 import androidx.compose.ui.graphics.luminance
@@ -122,7 +124,7 @@ fun GlassSheet(
          * 改为随主题取卡片色（深色 #1C1C1E）。
          */
         containerColor = if (solid) {
-            if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF1C1C1E) else Color.White
+            Color(Etkn.tokens.palette.card.toInt())
         } else {
             glassContainer(MaterialTheme.colorScheme.surfaceContainerLow)
         },
@@ -194,7 +196,7 @@ fun GlassDialog(
                 modifier
                     .width(270.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White),
+                    .background(iosCardColor()),
             ) {
                 // 标题 + 正文
                 if (title != null || text != null) {

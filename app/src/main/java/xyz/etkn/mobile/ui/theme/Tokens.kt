@@ -22,6 +22,13 @@ import androidx.compose.ui.unit.dp
 @Immutable
 data class EtknTokens(
     val isDark: Boolean,
+    /**
+     * 2026-12-13（第 2 版）**当前选中的 5 选 1 主题色板**。
+     *
+     * 四种深色的背景/卡片/搜索框/分割线各不相同，
+     * 各处 `iosBgColor()` 之类一律从这里取，不再各自 if (isDark)。
+     */
+    val palette: xyz.etkn.mobile.data.settings.ThemeMode,
     val onImage: Color,
     val onImageMuted: Color,
     val onImageTrack: Color,
@@ -48,8 +55,15 @@ data class EtknTokens(
     val rating: Color,
 )
 
-fun etknTokens(scheme: ColorScheme, dark: Boolean): EtknTokens = EtknTokens(
+fun etknTokens(
+    scheme: ColorScheme,
+    dark: Boolean,
+    palette: xyz.etkn.mobile.data.settings.ThemeMode =
+        if (dark) xyz.etkn.mobile.data.settings.ThemeMode.Apple
+        else xyz.etkn.mobile.data.settings.ThemeMode.Light,
+): EtknTokens = EtknTokens(
     isDark = dark,
+    palette = palette,
     onImage = Color.White,
     onImageMuted = Color.White.copy(alpha = 0.78f),
     onImageTrack = Color.White.copy(alpha = 0.26f),

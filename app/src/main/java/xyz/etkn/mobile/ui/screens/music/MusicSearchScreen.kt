@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.music
 
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.ui.screens.me.iosBgColor
@@ -190,7 +191,7 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
      */
     val searchDark = MaterialTheme.colorScheme.surface.red < 0.5f
     val pageBg = if (searchDark) MaterialTheme.colorScheme.background else iosBgColor()
-    val fieldBg = if (searchDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val fieldBg = iosFieldColor()
     val fieldInk = if (searchDark) Color.White else iosTextColor()
 
     Box(Modifier.fillMaxSize().background(pageBg)) {

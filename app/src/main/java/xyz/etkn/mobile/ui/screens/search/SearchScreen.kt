@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.search
 
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.ui.screens.me.iosBgColor
@@ -208,7 +209,7 @@ fun SearchScreen() {
      */
     val searchDarkBg = MaterialTheme.colorScheme.surface.red < 0.5f
     val pageBg = if (searchDarkBg) MaterialTheme.colorScheme.background else iosBgColor()
-    val fieldBg = if (searchDarkBg) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val fieldBg = iosFieldColor()
     val fieldInk = if (searchDarkBg) Color.White else iosTextColor()
 
     Box(Modifier.fillMaxSize().background(pageBg)) {

@@ -1,5 +1,8 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.ui.screens.me.iosBgColor
@@ -1199,7 +1202,7 @@ internal fun WifiExitSettings(settings: Settings) {
                                 Box(
                                     Modifier.weight(1f).height(40.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
+                                        .background(iosFieldColor())
                                         .padding(horizontal = 10.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {

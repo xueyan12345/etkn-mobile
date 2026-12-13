@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.discover
 
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
@@ -84,7 +85,7 @@ internal fun DoubanFilterSheet(
                 Box(
                     Modifier.weight(1f).height(46.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
+                        .background(iosFieldColor())
                         .clickable {
                             draftSort = "U"
                             draftTags = emptyList()

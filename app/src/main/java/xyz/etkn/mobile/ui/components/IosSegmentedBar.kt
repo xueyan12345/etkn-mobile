@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,7 +55,7 @@ fun <T> IosSegmentedCapsule(
 ) {
     if (items.isEmpty()) return
     val isDark = MaterialTheme.colorScheme.surface.red < 0.5f
-    val trackColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val trackColor = iosFieldColor()
     val thumbColor = if (isDark) Color(0xFF48484A) else Color.White
     val activeText = if (isDark) Color.White else Color(0xFF000000)
     val inactiveText = if (isDark) Color(0xFFAEAEB2) else Color(0xFF3C3C43)
@@ -155,7 +156,7 @@ fun IosCircleIconButton(
     content: @Composable () -> Unit,
 ) {
     val isDark = MaterialTheme.colorScheme.surface.red < 0.5f
-    val bg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val bg = iosFieldColor()
     Box(
         modifier
             .size(size)

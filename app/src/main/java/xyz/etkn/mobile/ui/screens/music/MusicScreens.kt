@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.music
 
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
 import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
@@ -285,7 +286,7 @@ private fun Recommended(parentId: String) {
              */
             val tracks = s.value
             val recDark = MaterialTheme.colorScheme.surface.red < 0.5f
-            val ghostBg = if (recDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+            val ghostBg = iosFieldColor()
             val iosBlue = iosBlueColor()
             /**
              * 2026-12-06（推荐页贴边）**补上左右屏幕边距**。
@@ -506,7 +507,7 @@ private fun Playlists(parentId: String) {
                 Box(
                     Modifier.fillMaxWidth().height(44.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
+                        .background(iosFieldColor())
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -695,8 +696,8 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                     // 总数：分页返的 total 优先（601 这种服务端总数），否则用已加载条数
                     val totalSongs = count ?: paged.total.takeIf { it > 0 } ?: sortedList.size
                     val musicDark = MaterialTheme.colorScheme.surface.red < 0.5f
-                    val ghostBg = if (musicDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-                    val circleBg = if (musicDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+                    val ghostBg = iosFieldColor()
+                    val circleBg = iosFieldColor()
                     val iosBlue = iosBlueColor()
                     // 2026-12-06：上接分段条 8dp、下接第一首 2dp（歌曲行自身还有 8dp）
                     Column(Modifier.padding(top = 8.dp, bottom = 2.dp).fillMaxWidth()) {
@@ -962,7 +963,7 @@ private fun MusicListBody(route: MusicListRoute, header: String?, top: Dp = 0.dp
                             color = iosBlueColor(),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
+                                .background(iosFieldColor())
                                 .clickable(onClick = vm::retry)
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
                         )
@@ -1051,7 +1052,7 @@ internal fun ArtistRow(artist: Item, onClick: () -> Unit) {
             Modifier.fillMaxWidth()
                 .padding(start = 70.dp)
                 .height(0.5.dp)
-                .background(if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)),
+                .background(iosFieldColor()),
         )
     }
 }
@@ -1124,7 +1125,7 @@ fun TrackRow(
      * · 行下加一细分隔线，起点与文字左边缘对齐（跳过 48dp 封面 + 12dp 间距）
      */
     val rowDark = MaterialTheme.colorScheme.surface.red < 0.5f
-    val dividerColor = if (rowDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val dividerColor = iosSeparatorColor()
     val iconTint = Color(0xFF8A8A8E)
     // 2026-12-06：不再额外内缩 8dp —— 歌曲页/歌单/歌手全部歌曲传 0dp，
     // 之前 coerce 到 8dp 会让这几处的左右边缘比顶部分段条内缩一截，看起来不齐。

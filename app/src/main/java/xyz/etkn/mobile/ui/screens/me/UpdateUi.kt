@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import android.Manifest
@@ -260,7 +262,7 @@ fun UpdatePrompt() {
             Column(
                 Modifier.fillMaxWidth(0.88f)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White),
+                    .background(iosCardColor()),
             ) {
                 Text(
                     "发现新版本 v${release.version}",

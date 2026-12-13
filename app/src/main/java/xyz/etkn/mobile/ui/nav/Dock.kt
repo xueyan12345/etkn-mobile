@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.nav
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -372,7 +373,7 @@ internal fun Dock(
                 val tint by animateColorAsState(
                     // 2026-12-05：亮色纯黑、深色浅灰；选中统一 iOS 蓝
                     if (active) androidx.compose.ui.graphics.Color(0xFF007AFF)
-                    else if (isDarkDock) androidx.compose.ui.graphics.Color(0xFFE5E5EA)
+                    else iosSeparatorColor()
                     else androidx.compose.ui.graphics.Color(0xFF111111),
                     label = "dockTint",
                 )

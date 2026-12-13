@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.ui.screens.me.iosBgColor
@@ -662,7 +663,7 @@ private fun SearchEntry(modifier: Modifier = Modifier, onClick: () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             // 2026-12-13 深色漏适配：原来是写死浅灰 #E3E3E8，深色下成一块灰白条。
-            .background(if (iosDark()) Color(0xFF1C1C1E) else Color(0xFFE3E3E8))
+            .background(iosFieldColor())
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,

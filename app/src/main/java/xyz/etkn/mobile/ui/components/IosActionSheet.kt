@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
 import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
@@ -80,7 +82,7 @@ fun IosActionSheet(
                 Modifier
                     .width(270.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White)
+                    .background(iosCardColor())
                     /** 阻断点击穿透到外层遮罩 */
                     .clickable(enabled = false) {},
             ) {
@@ -111,13 +113,13 @@ fun IosActionSheet(
                             )
                         }
                     }
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8)))
+                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(iosFieldColor()))
                 }
 
                 // 动作列表
                 actions.forEachIndexed { i, action ->
                     if (i > 0) {
-                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8)))
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(iosFieldColor()))
                     }
                     Row(
                         Modifier

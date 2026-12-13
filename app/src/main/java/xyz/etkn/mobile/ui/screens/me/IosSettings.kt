@@ -68,11 +68,31 @@ import androidx.compose.ui.draw.clip
 @Composable
 internal fun iosDark(): Boolean = xyz.etkn.mobile.ui.theme.Etkn.tokens.isDark
 
+/**
+ * 2026-12-13（第 2 版）**接到 5 选 1 色板**。
+ *
+ * 原来这组函数只有「深色 / 浅色」两套写死值，
+ * 现在四种深色各有不同的背景/卡片/搜索框/分割线，
+ * 一律从 `Etkn.tokens` 暴露的当前主题取 —— 见 [EtknTokens.palette]。
+ *
+ * 取不到 palette 时（理论上不会）退回按 isDark 两套值，保证不崩。
+ */
 @Composable
-internal fun iosBgColor(): Color = if (iosDark()) Color(0xFF000000) else Color(0xFFF2F2F7)
+internal fun iosPalette(): xyz.etkn.mobile.data.settings.ThemeMode =
+    xyz.etkn.mobile.ui.theme.Etkn.tokens.palette
 
 @Composable
-internal fun iosCardColor(): Color = if (iosDark()) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+internal fun iosBgColor(): Color =
+    Color(iosPalette().bg.toInt())
+
+@Composable
+internal fun iosCardColor(): Color =
+    Color(iosPalette().card.toInt())
+
+/** 搜索框 / 输入框底。 */
+@Composable
+internal fun iosFieldColor(): Color =
+    Color(iosPalette().field.toInt())
 
 @Composable
 internal fun iosTextColor(): Color = if (iosDark()) Color(0xFFFFFFFF) else Color(0xFF000000)
@@ -81,7 +101,8 @@ internal fun iosTextColor(): Color = if (iosDark()) Color(0xFFFFFFFF) else Color
 internal fun iosSecondaryColor(): Color = if (iosDark()) Color(0xFF98989F) else Color(0xFF8A8A8E)
 
 @Composable
-internal fun iosSeparatorColor(): Color = if (iosDark()) Color(0xFF38383A) else Color(0xFFE5E5EA)
+internal fun iosSeparatorColor(): Color =
+    Color(iosPalette().sep.toInt())
 
 /** 强调色：深色用 iOS 深色蓝 #0A84FF，浅色用 #007AFF。 */
 @Composable

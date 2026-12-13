@@ -17,16 +17,63 @@ import xyz.etkn.mobile.data.update.UpdateSource
 
 private val Context.settingsDataStore by preferencesDataStore(name = "etkn_settings")
 
-enum class ThemeMode(val label: String) { Light("浅色"), Dark("深色") }
-
 /**
- * 2026-12-13 用户口径：**主题只保留「浅色」「深色」两项**。
+ * 2026-12-13（第 2 版）用户口径：**外观主题改成 5 选 1，一个变量管全局**。
  *
- * 原来的 `System`（跟随系统）/ `Server`（跟随服务器）已删除，
- * 老用户 DataStore 里存的 `System` / `Server` 会在 `enumOr` 反查时失败，
- * 自动回退到 `ThemeMode.Light` —— 不会崩，也不会停在深色。
- * `amoled`（纯黑深色）开关同步删除，深色统一走 iOS 纯黑底。
+ * 浅色 + 四种深色，四种深色共用 `isDark = true` 的那套判据，
+ * 区别只在具体色值（主背景 / 卡片弹窗 / 搜索框 / 分割线）。
+ *
+ * `System`（跟随系统）和 `Server`（跟随服务器）已删除；
+ * `Amoled` 由原来那个独立开关升格成正式选项，不再是第二套开关。
+ *
+ * 每个枚举自带完整色板，主题渲染直接读这里，
+ * 不再依赖 seed 推导 —— 否则「高级炭灰」和「午夜蓝灰」会被
+ * HCT 推成几乎一样的颜色，切换看不出区别。
  */
+enum class ThemeMode(
+    val label: String,
+    /** 主背景（页面底）。 */
+    val bg: Long,
+    /** 卡片 / 弹窗底。 */
+    val card: Long,
+    /** 搜索框 / 输入框底。 */
+    val field: Long,
+    /** 分割线。 */
+    val sep: Long,
+) {
+    Light("浅色", 0xFFF2F2F7, 0xFFFFFFFF, 0xFFE3E3E8, 0xFFE5E5EA),
+    Charcoal("高级炭灰", 0xFF141416, 0xFF1E1E22, 0xFF222226, 0xFF2A2A30),
+    Midnight("午夜蓝灰", 0xFF111827, 0xFF1E293B, 0xFF1E293B, 0xFF2D3B4F),
+    Apple("苹果生态灰", 0xFF1C1C1E, 0xFF2C2C2E, 0xFF2C2C2E, 0xFF3A3A3C),
+    Amoled("纯黑", 0xFF000000, 0xFF1C1C1E, 0xFF1C1C1E, 0xFF262629),
+    ;
+
+    /** 四种深色共用这一条；浅色为 false。 */
+    val isDark: Boolean get() = this != Light
+
+    companion object {
+        /**
+         * 老版本值的兜底映射。
+         *
+         * 旧枚举里 `System` / `Server` 已删除，`Dark` 也已改名成具体色板。
+         * DataStore 里存的是**枚举名**，直接 `enumValueOf` 会抛异常 ——
+         * 这里按名字显式映射，映射不到的一律回浅色。
+         *
+         * `Amoled` 在老版本里若单独开过「纯黑深色」开关，读设置时会把它提到
+         * 「纯黑」；没开过则是普通深色，落到「苹果生态灰」（= 旧 Dark 的观感）。
+         */
+        fun migrate(name: String?, legacyAmoled: Boolean): ThemeMode = when (name) {
+            "Light" -> Light
+            "Charcoal" -> Charcoal
+            "Midnight" -> Midnight
+            "Apple" -> Apple
+            "Amoled" -> Amoled
+            "Dark" -> if (legacyAmoled) Amoled else Apple
+            // System / Server / null / 其它历史脏值
+            else -> Light
+        }
+    }
+}
 
 enum class ColorSource(val label: String) { Server("服务器主题色"), Wallpaper("系统壁纸取色") }
 
@@ -317,6 +364,11 @@ object HeroSnapshot {
 class AppSettings(private val context: Context) {
     private object Keys {
         val theme = stringPreferencesKey("theme_mode")
+        /**
+         * 2026-12-13：这个键**只保留读**，用于把老用户开过的「纯黑深色」
+         * 迁移成「纯黑」主题选项。不再有 setAmoled 写入口。
+         */
+        val amoled = booleanPreferencesKey("amoled")
         val color = stringPreferencesKey("color_source")
         val decoder = stringPreferencesKey("decoder")
         val engine = stringPreferencesKey("engine")
@@ -357,7 +409,12 @@ class AppSettings(private val context: Context) {
     val flow: Flow<Settings> = context.settingsDataStore.data.map { it.toSettings() }
 
     private fun Preferences.toSettings() = Settings(
-        themeMode = enumOr(this[Keys.theme], ThemeMode.Light),
+        // 2026-12-13 老值迁移：System/Server/Dark 等已删除的枚举名在这里映射，
+        // 同时把旧的独立 amoled 开关并进「纯黑」选项。
+        themeMode = ThemeMode.migrate(
+            this[Keys.theme],
+            legacyAmoled = this[Keys.amoled] ?: false,
+        ),
         colorSource = enumOr(this[Keys.color], ColorSource.Server),
         decoder = enumOr(this[Keys.decoder], DecoderPreference.Auto),
         engine = enumOr(this[Keys.engine], PlayerEngine.Auto),

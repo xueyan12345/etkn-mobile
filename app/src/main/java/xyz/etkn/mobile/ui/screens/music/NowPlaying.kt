@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.music
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import androidx.compose.animation.AnimatedContent
@@ -391,7 +393,7 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                         Icon(
                             if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             if (state.isPlaying) "暂停" else "播放",
-                            tint = Color(0xFF1C1C1E),
+                            tint = iosTextColor(),
                             modifier = Modifier.size(26.dp),
                         )
                     }
@@ -399,7 +401,7 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                 IconButton(onClick = music::next, enabled = state.current != null) {
                     Icon(
                         Icons.Rounded.SkipNext, "下一首",
-                        tint = Color(0xFF1C1C1E),
+                        tint = iosTextColor(),
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -407,7 +409,7 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                 IconButton(onClick = { queueOpen = true }) {
                     Icon(
                         Icons.AutoMirrored.Rounded.QueueMusic, "播放列表",
-                        tint = Color(0xFF1C1C1E),
+                        tint = iosTextColor(),
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -1343,7 +1345,7 @@ fun MusicQueueSheet(
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        containerColor = if (darkSheet) Color(0xFF1C1C1E) else Color.White,
+        containerColor = iosCardColor(),
     ) {
         /**
          * 用户口径（2026-11-27，#7）**播放列表加一个「一键清空」按钮**。
@@ -1394,7 +1396,7 @@ fun MusicQueueSheet(
         // 2026-12-05：表头下方通栏细线，与歌曲行的分隔线同一视觉语言
         Box(
             Modifier.fillMaxWidth().height(0.5.dp)
-                .background(if (darkSheet) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)),
+                .background(iosSeparatorColor()),
         )
         if (queue.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {

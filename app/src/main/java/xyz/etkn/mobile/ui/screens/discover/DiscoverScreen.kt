@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.discover
 
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
 import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
@@ -476,10 +478,10 @@ private fun DiscoverTopBar(
                                     .clip(CircleShape)
                                     .background(
                                         when {
-                                            sel && chartDark -> Color(0xFF48484A)
-                                            sel -> Color.White
-                                            chartDark -> Color(0xFF2C2C2E)
-                                            else -> Color(0xFFE5E5EA)
+                                            // 2026-12-13 5 套主题：选中块用「卡片色」，未选中用「输入框色」，
+                                            // 在浅色/四种深色下都能拉开层次（原来写死白/灰只对两种主题成立）。
+                                            sel -> iosCardColor()
+                                            else -> iosFieldColor()
                                         },
                                     )
                                     .clickable(
@@ -567,7 +569,7 @@ private fun DiscoverTopBar(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     // 2026-12-13 深色漏适配：写死浅灰 #E3E3E8，深色下整条输入框发白。
-                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color(0xFFE3E3E8))
+                    .background(iosFieldColor())
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -716,7 +718,7 @@ Text(
                         color = iosBlueColor(),
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
+                            .background(iosFieldColor())
                             .clickable(onClick = onRetry)
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     )

@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.components
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -75,7 +76,7 @@ fun IosSlider(
 
             // 未走过：浅灰（iOS systemGray5）
             drawRoundRect(
-                color = Color(0xFFE5E5EA),
+                color = iosSeparatorColor(),
                 topLeft = Offset(inset, cy - trackH / 2),
                 size = Size(usable, trackH),
                 cornerRadius = CornerRadius(r, r),

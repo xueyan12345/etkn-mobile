@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.actions
 
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
 import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
@@ -519,7 +520,7 @@ private fun PopupCard(popup: GlassPopup, menu: ItemMenu, haze: HazeState?) {
              * 于是深色模式下除蓝色的选中项外，其余选项全是白底白字，完全看不见。
              * 背景改为随主题（深色 #1C1C1E）。
              */
-            .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White)
+            .background(iosCardColor())
             .verticalScroll(scroll).padding(vertical = 6.dp),
     ) {
         popup.choices.forEach { choice ->

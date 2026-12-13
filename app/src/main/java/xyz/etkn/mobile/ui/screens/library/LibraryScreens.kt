@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.library
 
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
 import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
@@ -477,7 +479,7 @@ private fun FilterSheet(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White)
+                    .background(iosCardColor())
                     /** 底部避让系统导航条（手势条/三键导航都会挡住最后一行）。 */
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -753,7 +755,7 @@ private fun FilterMultiOptionList(
                             Modifier
                                 .size(20.dp)
                                 .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(if (iosDark()) Color(0xFF48484A) else Color(0xFFE5E5EA)),
+                                .background(iosFieldColor()),
                         )
                     }
                 }
@@ -826,7 +828,7 @@ private fun FilterCheckRow(label: String, checked: Boolean, onToggle: (Boolean) 
             Modifier
                 .size(22.dp)
                 .clip(RoundedCornerShape(5.dp))
-                .background(if (checked) iosBlueColor() else if (iosDark()) Color(0xFF48484A) else Color(0xFFE5E5EA)),
+                .background(if (checked) iosBlueColor() else iosFieldColor()),
             contentAlignment = Alignment.Center,
         ) {
             if (checked) {
@@ -1097,7 +1099,7 @@ fun PosterGrid(
                         color = iosBlueColor(),
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
+                            .background(iosFieldColor())
                             .clickable(onClick = onRetry)
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     )

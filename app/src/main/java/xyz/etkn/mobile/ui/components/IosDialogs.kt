@@ -85,10 +85,10 @@ private val IosScrim = Color(0x4D000000)
  * 改成 @Composable 函数后按 `Etkn.tokens.isDark` 各取一套：
  * 浅色 #FFFFFF / 深色 #1C1C1E，依此类推。
  */
-@Composable private fun iosCardWhite(): Color = if (Etkn.tokens.isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+@Composable private fun iosCardWhite(): Color = Color(Etkn.tokens.palette.card.toInt())
 @Composable private fun iosTitleText(): Color = if (Etkn.tokens.isDark) Color(0xFFFFFFFF) else Color(0xFF000000)
 @Composable private fun iosBodyText(): Color = if (Etkn.tokens.isDark) Color(0xFF98989F) else Color(0xFF8A8A8E)
-@Composable private fun iosSeparator(): Color = if (Etkn.tokens.isDark) Color(0xFF38383A) else Color(0xFFE5E5EA)
+@Composable private fun iosSeparator(): Color = Color(Etkn.tokens.palette.sep.toInt())
 @Composable private fun iosActionBlue(): Color = if (Etkn.tokens.isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
 @Composable private fun iosActionRed(): Color = if (Etkn.tokens.isDark) Color(0xFFFF453A) else Color(0xFFFF3B30)
 

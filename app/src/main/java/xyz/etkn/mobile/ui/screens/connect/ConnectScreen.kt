@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.connect
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import xyz.etkn.mobile.ui.screens.me.iosBgColor
@@ -103,7 +104,7 @@ private val IosBlue: Color @Composable get() = iosBlueColor()
 private val IosText: Color @Composable get() = iosTextColor()
 private val IosLabel = Color(0xFF8A8A8E)
 private val IosPlaceholder = Color(0xFFC7C7CC)
-private val IosSeparator = Color(0xFFE5E5EA)
+private val IosSeparator: Color @Composable get() = iosSeparatorColor()
 private val IosRed = Color(0xFFFF3B30)
 private val IosDisabled = Color(0xFFC7C7CC)
 

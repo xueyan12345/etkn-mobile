@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.me
 
+import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
 import android.widget.Toast
@@ -110,7 +112,7 @@ fun PlayerLogsScreen(
             Column(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .background(if (iosDark()) Color(0xFF1C1C1E) else Color.White)
+                    .background(iosCardColor())
                     .padding(bottom = 8.dp),
             ) {
                 // 拖拽条

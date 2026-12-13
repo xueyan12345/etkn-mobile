@@ -1,5 +1,7 @@
 package xyz.etkn.mobile.ui.screens.discover
 
+import xyz.etkn.mobile.ui.screens.me.iosCardColor
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import xyz.etkn.mobile.ui.screens.me.iosDark
 import xyz.etkn.mobile.ui.screens.me.iosBlueColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
@@ -133,14 +135,14 @@ internal fun FilterSheet(
                      */
                     Row(
                         Modifier.clip(RoundedCornerShape(8.dp))
-                            .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
+                            .background(iosFieldColor())
                             .padding(2.dp),
                     ) {
                         listOf(false to "包含", true to "排除").forEach { (exclude, label) ->
                             val sel = draft.excludeGenres == exclude
                             Box(
                                 Modifier.clip(RoundedCornerShape(6.dp))
-                                    .then(if (sel) Modifier.background(if (iosDark()) Color(0xFF1C1C1E) else Color.White) else Modifier)
+                                    .then(if (sel) Modifier.background(iosCardColor()) else Modifier)
                                     .clickable { draft = draft.copy(excludeGenres = exclude) }
                                     .padding(horizontal = 12.dp, vertical = 3.dp),
                             ) {
@@ -230,7 +232,7 @@ internal fun FilterSheet(
                 Box(
                     Modifier.weight(1f).height(46.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
+                        .background(iosFieldColor())
                         .clickable { draft = DiscoverFilter(query = initial.query) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -567,7 +569,7 @@ internal fun IosSegmented(
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(9.dp))
-            .background(if (iosDark()) Color(0xFF2C2C2E) else Color(0xFFE3E3E8))
+            .background(iosFieldColor())
             .padding(2.dp),
     ) {
         options.forEachIndexed { index, label ->
@@ -575,7 +577,7 @@ internal fun IosSegmented(
             Box(
                 Modifier.weight(1f)
                     .clip(RoundedCornerShape(7.dp))
-                    .then(if (sel) Modifier.background(if (iosDark()) Color(0xFF1C1C1E) else Color.White) else Modifier)
+                    .then(if (sel) Modifier.background(iosCardColor()) else Modifier)
                     .clickable { onPick(index) }
                     .padding(vertical = 6.dp),
                 contentAlignment = Alignment.Center,

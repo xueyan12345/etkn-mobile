@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.screens.discover
 
+import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -552,7 +553,7 @@ fun CloudScreen(route: CloudRoute) {
                                             .weight(1f)
                                             .height(34.dp)
                                             .clip(IosPillShape)
-                                            .background(if (on) IosBlue else if (dark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7))
+                                            .background(if (on) IosBlue else iosFieldColor())
                                             .clickable { if (n > 0) chosen = if (on) chosen - n else chosen + n },
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -722,9 +723,9 @@ private fun FilterChipPill(
     dark: Boolean,
     onClick: () -> Unit,
 ) {
-    val bg = if (selected) toneColor else if (dark) Color(0xFF1C1C1E) else Color.White
-    val fg = if (selected) Color.White else if (dark) Color(0xFFE5E5EA) else Color(0xFF1C1C1E)
-    val border = if (selected) toneColor else if (dark) Color(0xFF38383A) else Color(0xFFD1D1D6)
+    val bg = if (selected) toneColor else iosCardColor()
+    val fg = if (selected) Color.White else iosTextColor()
+    val border = if (selected) toneColor else iosSeparatorColor()
     Box(
         Modifier
             .clip(RoundedCornerShape(16.dp))
@@ -811,7 +812,7 @@ private fun IosTonePill(text: String, tone: ChipTone, dark: Boolean) {
         ChipTone.Success -> if (dark) Color(0x2E34C759) to Color(0xFF30D158) else Color(0x1F34C759) to Color(0xFF1F8A3D)
         ChipTone.Warning -> if (dark) Color(0x2EFF9500) to Color(0xFFFF9F0A) else Color(0x1FFF9500) to Color(0xFFB25E00)
         ChipTone.Info -> if (dark) Color(0x2E007AFF) to Color(0xFF0A84FF) else Color(0x1A007AFF) to Color(0xFF0066CC)
-        ChipTone.Default -> if (dark) Color(0xFF2C2C2E) to Color(0xFFAEAEB2) else Color(0xFFF2F2F7) to Color(0xFF3C3C43)
+        ChipTone.Default -> iosFieldColor() to Color(0xFFAEAEB2)
     }
     Box(
         Modifier.clip(IosPillShape).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
