@@ -280,6 +280,26 @@ data class Settings(
      * 关掉时完全不往 metadata 里写歌词键，回到原行为。
      */
     val carLyrics: Boolean = true,
+
+    /**
+     * 2026-12-13 用户口径：**「手势操作」设置页**。
+     *
+     * 默认值刻意全部等于「现有行为」，这样老用户升级后手感不变 ——
+     * 只有主动进设置改，才会变。
+     *
+     * 全部是普通持久化字段，没有版本初始化逻辑，
+     * 所以不会被默认值覆盖（只有 key 不存在时才取默认）。
+     */
+    val gestureDoubleTap: Boolean = true,
+    val doubleTapSeekSeconds: Int = 10,
+    val gestureSeekDrag: Boolean = true,
+    val gestureBrightness: Boolean = true,
+    val gestureVolume: Boolean = true,
+    val gestureLongPressSpeed: Boolean = true,
+    val gestureLongPressTopSpeed: Float = 2.5f,
+    val gestureLongPressMidSpeed: Float = 2.0f,
+    val gestureLongPressBottomSpeed: Float = 1.5f,
+    val gestureLongPressSlideSpeed: Boolean = true,
 )
 
 /**
@@ -414,6 +434,16 @@ class AppSettings(private val context: Context) {
         val backgroundPlay = booleanPreferencesKey("background_play")
         val musicLoudnessBalance = booleanPreferencesKey("music_loudness_balance")
         val carLyrics = booleanPreferencesKey("car_lyrics")
+        val gestureDoubleTap = booleanPreferencesKey("gesture_double_tap")
+        val doubleTapSeekSeconds = intPreferencesKey("double_tap_seek_seconds")
+        val gestureSeekDrag = booleanPreferencesKey("gesture_seek_drag")
+        val gestureBrightness = booleanPreferencesKey("gesture_brightness")
+        val gestureVolume = booleanPreferencesKey("gesture_volume")
+        val gestureLongPressSpeed = booleanPreferencesKey("gesture_long_press_speed")
+        val gestureLongPressTopSpeed = floatPreferencesKey("gesture_long_press_top_speed")
+        val gestureLongPressMidSpeed = floatPreferencesKey("gesture_long_press_mid_speed")
+        val gestureLongPressBottomSpeed = floatPreferencesKey("gesture_long_press_bottom_speed")
+        val gestureLongPressSlideSpeed = booleanPreferencesKey("gesture_long_press_slide_speed")
     }
 
     val flow: Flow<Settings> = context.settingsDataStore.data.map { it.toSettings() }
@@ -468,6 +498,16 @@ class AppSettings(private val context: Context) {
         backgroundPlay = this[Keys.backgroundPlay] ?: false,
         musicLoudnessBalance = this[Keys.musicLoudnessBalance] ?: true,
         carLyrics = this[Keys.carLyrics] ?: true,
+        gestureDoubleTap = this[Keys.gestureDoubleTap] ?: true,
+        doubleTapSeekSeconds = this[Keys.doubleTapSeekSeconds] ?: 10,
+        gestureSeekDrag = this[Keys.gestureSeekDrag] ?: true,
+        gestureBrightness = this[Keys.gestureBrightness] ?: true,
+        gestureVolume = this[Keys.gestureVolume] ?: true,
+        gestureLongPressSpeed = this[Keys.gestureLongPressSpeed] ?: true,
+        gestureLongPressTopSpeed = this[Keys.gestureLongPressTopSpeed] ?: 2.5f,
+        gestureLongPressMidSpeed = this[Keys.gestureLongPressMidSpeed] ?: 2.0f,
+        gestureLongPressBottomSpeed = this[Keys.gestureLongPressBottomSpeed] ?: 1.5f,
+        gestureLongPressSlideSpeed = this[Keys.gestureLongPressSlideSpeed] ?: true,
     )
 
     suspend fun setTheme(mode: ThemeMode) = context.settingsDataStore.edit { it[Keys.theme] = mode.name }
@@ -478,6 +518,16 @@ class AppSettings(private val context: Context) {
     suspend fun setAutoPlayNext(value: Boolean) = context.settingsDataStore.edit { it[Keys.autoNext] = value }
     suspend fun setDefaultSpeed(value: Float) = context.settingsDataStore.edit { it[Keys.speed] = value }
     suspend fun setCarLyrics(value: Boolean) = context.settingsDataStore.edit { it[Keys.carLyrics] = value }
+    suspend fun setGestureDoubleTap(value: Boolean) = context.settingsDataStore.edit { it[Keys.gestureDoubleTap] = value }
+    suspend fun setDoubleTapSeekSeconds(value: Int) = context.settingsDataStore.edit { it[Keys.doubleTapSeekSeconds] = value }
+    suspend fun setGestureSeekDrag(value: Boolean) = context.settingsDataStore.edit { it[Keys.gestureSeekDrag] = value }
+    suspend fun setGestureBrightness(value: Boolean) = context.settingsDataStore.edit { it[Keys.gestureBrightness] = value }
+    suspend fun setGestureVolume(value: Boolean) = context.settingsDataStore.edit { it[Keys.gestureVolume] = value }
+    suspend fun setGestureLongPressSpeed(value: Boolean) = context.settingsDataStore.edit { it[Keys.gestureLongPressSpeed] = value }
+    suspend fun setGestureLongPressTopSpeed(value: Float) = context.settingsDataStore.edit { it[Keys.gestureLongPressTopSpeed] = value }
+    suspend fun setGestureLongPressMidSpeed(value: Float) = context.settingsDataStore.edit { it[Keys.gestureLongPressMidSpeed] = value }
+    suspend fun setGestureLongPressBottomSpeed(value: Float) = context.settingsDataStore.edit { it[Keys.gestureLongPressBottomSpeed] = value }
+    suspend fun setGestureLongPressSlideSpeed(value: Boolean) = context.settingsDataStore.edit { it[Keys.gestureLongPressSlideSpeed] = value }
 
     suspend fun setTabs(value: Set<String>?) = context.settingsDataStore.edit { if (value == null) it.remove(Keys.tabs) else it[Keys.tabs] = value }
     suspend fun setNavPosition(value: NavPosition) = context.settingsDataStore.edit { it[Keys.navPosition] = value.name }

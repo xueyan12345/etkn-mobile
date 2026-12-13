@@ -947,7 +947,23 @@ class EtknApi(
                     put("subtitle", row.source.str("subtitle"))
                     put("download_url", row.source.str("download_url"))
                     put("detail_url", row.source.str("detail_url"))
-                    put("size_bytes", row.source.double("size_bytes") ?: 0.0)
+                    /**
+                     * 2026-12-13 **必须是整数，不能是浮点**。
+                     *
+                     * 实测（真实服务端 POST /api/discover/pt-resources/acquire）：
+                     * ```text
+                     * size_bytes: 1.5    -> HTTP 422 {"detail":"请求 JSON 无效"}
+                     * size_bytes: 1024.0 -> HTTP 422 同上（整数值的浮点也不行）
+                     * size_bytes: 123456 -> 通过校验（后续才是下载 .torrent 的错）
+                     * ```
+                     * 原来用 `double()`，JSON 里就成了 `1.8E+10` / `1024.0`，
+                     * 服务端按 int 解析直接判「请求 JSON 无效」——
+                     * 这就是用户点推送后一直失败的原因。
+                     *
+                     * web 端是 `Number(u.size_bytes||0)`，整数时序列化成整数字面量，
+                     * 所以网页端正常。这里改成 long 对齐。
+                     */
+                    put("size_bytes", row.source.long("size_bytes"))
                     put("tmdb_id", tmdbId)
                     put("media_type", item.kind.mediaType)
                     put("media_title", item.title)

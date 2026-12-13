@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.player
 
+import xyz.etkn.mobile.data.settings.Settings
 import android.app.Activity
 import android.content.Context
 import android.media.AudioManager
@@ -87,6 +88,14 @@ internal fun GestureLayer(
     player: Player,
     onToggle: () -> Unit,
     onFeedback: (GestureFeedback?) -> Unit,
+    /**
+     * 2026-12-13 用户口径：**手势可配置**（设置 → 手势操作）。
+     *
+     * 默认值全等于旧行为，所以老用户升级后手感不变。
+     * 这个对象也进了 pointerInput 的 key —— 设置里改完回播放器立即生效，
+     * 不需要重进页面。
+     */
+    settings: Settings,
 ) {
     val context = LocalContext.current
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -112,11 +121,16 @@ internal fun GestureLayer(
     }
     Box(
         Modifier.fillMaxSize()
-            .pointerInput(enabled, player) {
+            .pointerInput(enabled, player, settings) {
                 detectTapGestures(
                     onTap = { onToggle() },
                     onDoubleTap = { offset ->
                         if (!enabled) return@detectTapGestures
+                        /**
+                         * 2026-12-13 「双击屏幕手势」总开关。
+                         * onTap 仍然有效（单击呼出/收起控制条），只禁用双击。
+                         */
+                        if (!settings.gestureDoubleTap) return@detectTapGestures
                         /**
                          * 用户口径（2026-11-26）**双击手势改成九宫格**。
                          *
@@ -147,10 +161,15 @@ internal fun GestureLayer(
                             offset.y < size.height * 2f / 3f -> 1 // 中排
                             else -> 2                              // 下排
                         }
+                        /**
+                         * 2026-12-13 步长改为可配置：原来写死 ±10 秒，
+                         * 现在读「双击快进/退时长」（5/10/15/30 秒）。
+                         */
+                        val stepMs = settings.doubleTapSeekSeconds.coerceAtLeast(1) * 1000L
                         val delta = when {
-                            row == 0 && col == 0 -> -10_000L   // 1 左上 → 后退
-                            row == 0 && col == 2 -> 10_000L    // 3 右上 → 快进
-                            else -> 0L                          // 其余 → 暂停
+                            row == 0 && col == 0 -> -stepMs   // 1 左上 → 后退
+                            row == 0 && col == 2 -> stepMs    // 3 右上 → 快进
+                            else -> 0L                        // 其余 → 暂停
                         }
                         if (delta == 0L) {
                             if (player.isPlaying) player.pause() else player.play()
@@ -177,7 +196,7 @@ internal fun GestureLayer(
             //   松手恢复原速；倍速徽标 5 秒后自动隐藏，不挡画面。
             // 用 detectDragGesturesAfterLongPress 而不是手搓 awaitPointerEventScope：
             // 后者会和双击手势抢事件，把双击快进退吃掉。
-            .pointerInput(enabled, player) {
+            .pointerInput(enabled, player, settings) {
                 if (!enabled) return@pointerInput
                 // 用户口径（2026-11-23）：灵敏度太低，同样距离原来只加 0.2，改成加 0.5。
                 // 原 40dp 一格 0.1×；现 16dp 一格 0.1×，即同样 40dp 会走 2.5 格 = 0.25×，
@@ -186,6 +205,8 @@ internal fun GestureLayer(
                 // 累计水平位移（跨 onDrag 帧），只在这次手势内有效
                 var dxTotal = 0f
                 var lastSpeed = 2f
+                /** 2026-12-13 本次长按的起始倍速（按三等分区域决定）。 */
+                var baseSpeed = 2f
                 /**
                  * 2026-12-06（长按倍速卡死）**holding 必须被 try/finally 兜住**。
                  *
@@ -206,22 +227,48 @@ internal fun GestureLayer(
                 }
                 try {
                 detectDragGesturesAfterLongPress(
-                    onDragStart = {
+                    onDragStart = { startOffset ->
+                        /**
+                         * 2026-12-13 **按起手位置的三等分决定起始倍速**。
+                         *
+                         * ```text
+                         * 上 1/3  默认 2.5×（想快看，手通常在画面上半部）
+                         * 中 1/3  默认 2.0×（原来的固定值）
+                         * 下 1/3  默认 1.5×（贴近字幕区，保守一点）
+                         * ```
+                         * 三档都能在设置里改。`gestureLongPressSpeed` 关掉时整块不生效。
+                         */
+                        if (!settings.gestureLongPressSpeed) return@detectDragGesturesAfterLongPress
                         dxTotal = 0f
-                        lastSpeed = 2f
+                        val h = size.height.toFloat().coerceAtLeast(1f)
+                        val base = when {
+                            startOffset.y < h / 3f -> settings.gestureLongPressTopSpeed
+                            startOffset.y < h * 2f / 3f -> settings.gestureLongPressMidSpeed
+                            else -> settings.gestureLongPressBottomSpeed
+                        }
+                        baseSpeed = base.coerceIn(0.3f, 4f)
+                        lastSpeed = baseSpeed
                         if (player.isPlaying) {
                             holding = true
-                            player.setPlaybackSpeed(2f)
-                            onFeedback(GestureFeedback.Speed(2f))
+                            player.setPlaybackSpeed(baseSpeed)
+                            onFeedback(GestureFeedback.Speed(baseSpeed))
                         }
                     },
                     onDrag = { change, _ ->
+                        /**
+                         * 2026-12-13 「长按左右滑动调速」关闭时：
+                         * 只保持起手倍速，滑动不改变任何东西。
+                         */
+                        if (!settings.gestureLongPressSlideSpeed) {
+                            change.consume()
+                            return@detectDragGesturesAfterLongPress
+                        }
                         change.consume()
                         dxTotal += change.position.x - change.previousPosition.x
                         val steps = (dxTotal / stepPx).toInt()
                         // 用户口径（2026-11-23）：步长从 0.2 改回 0.1（0.1 一档加减），
                         // 滑动手感（16dp 一格）和范围 0.3~4.0 都保持不变。
-                        val target = kotlin.math.round(((2f + steps * 0.1f).coerceIn(0.3f, 4f)) * 10f) / 10f
+                        val target = kotlin.math.round(((baseSpeed + steps * 0.1f).coerceIn(0.3f, 4f)) * 10f) / 10f
                         if (target != lastSpeed) {
                             lastSpeed = target
                             player.setPlaybackSpeed(target)
@@ -239,7 +286,7 @@ internal fun GestureLayer(
                     if (holding) restore()
                 }
             }
-            .pointerInput(enabled, player) {
+            .pointerInput(enabled, player, settings) {
                 if (!enabled) return@pointerInput
                 /**
                  * 用户口径（2026-11-28，#150）**从屏幕顶部下拉要能拉出状态栏**，
@@ -319,6 +366,23 @@ internal fun GestureLayer(
                         if (mode == 0) {
                             if (abs(accumulated.x) < 24f && abs(accumulated.y) < 24f) return@detectDragGestures
                             mode = if (abs(accumulated.x) > abs(accumulated.y)) 1 else if (change.position.x < size.width / 2) 2 else 3
+                            /**
+                             * 2026-12-13 **按设置决定这一轮手势是否生效**。
+                             *
+                             * 关掉的那一项直接把 mode 变成 -1（和「顶部带子」同一个哨兵），
+                             * 整轮不再处理、也不再 consume —— 让事件继续往下传，
+                             * 不会出现「关了还吃掉手势、界面没反应」的死区。
+                             */
+                            val disabled = when (mode) {
+                                1 -> !settings.gestureSeekDrag
+                                2 -> !settings.gestureBrightness
+                                3 -> !settings.gestureVolume
+                                else -> false
+                            }
+                            if (disabled) {
+                                mode = -1
+                                return@detectDragGestures
+                            }
                         }
                         when (mode) {
                             1 -> {

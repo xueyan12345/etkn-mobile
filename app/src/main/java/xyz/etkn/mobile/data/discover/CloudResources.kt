@@ -82,6 +82,13 @@ data class PtSiteStatus(
 /** PT 结果排序方式（对应网页端 `ot(a, sortBy)`）。 */
 enum class PtSort(val label: String) {
     Recommended("默认"),
+    /**
+     * 2026-12-13 用户口径：**按发布时间倒序**。
+     *
+     * 放在「默认」下面，是 PT 场景里最常用的一个排序
+     * （新种做种人多、被淘汰风险低）。
+     */
+    PublishedDesc("最新发布"),
     Seeders("做种最多"),
     SizeDesc("体积从大到小"),
     SizeAsc("体积从小到大"),
@@ -442,6 +449,56 @@ object CloudResources {
     }
 
     /** Port of `De(a)` from `CloudResourceModal`. */
+    /**
+     * 2026-12-13 **解析 PT 种子发布时间**。
+     *
+     * 服务端透传各站原始值，实测主要有三种形态：
+     * ```text
+     * 2026-01-26T11:17:09+08:00   带时区 ISO-8601（最常见）
+     * 2026-01-26 11:17:09         不带时区，按本地时区算
+     * 2026-01-26                  只有日期
+     * 1700000000 / 1700000000000  秒 / 毫秒时间戳
+     * ```
+     * 解析失败返回 null —— 排序时排在有效时间之后，展示时不显示。
+     */
+    fun publishedMillis(raw: String): Long? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        // 纯数字：秒或毫秒
+        text.toLongOrNull()?.let { n ->
+            if (n <= 0) return null
+            return if (n < 100_000_000_000L) n * 1000L else n
+        }
+        // 统一分隔符，交给 java.time 解析
+        val normalized = text.replace(' ', 'T')
+        val parsers = listOf(
+            runCatching { java.time.OffsetDateTime.parse(normalized) }.getOrNull(),
+            runCatching { java.time.LocalDateTime.parse(normalized.removeSuffix("Z")) }
+                .getOrNull()?.atZone(java.time.ZoneId.systemDefault())?.toOffsetDateTime(),
+            runCatching { java.time.LocalDate.parse(text) }
+                .getOrNull()?.atStartOfDay(java.time.ZoneId.systemDefault())?.toOffsetDateTime(),
+        )
+        val parsed = parsers.firstOrNull { it != null } ?: return null
+        return parsed.toInstant().toEpochMilli()
+    }
+
+    /**
+     * 2026-12-13 **把发布时间格式化成列表里能直接读的字符串**。
+     *
+     * 原始值带时间就显示 `yyyy-MM-dd HH:mm`，只有日期就显示 `yyyy-MM-dd`，
+     * 解析不出来返回空串（调用方据此决定不显示，不留「发布 」这种半截文案）。
+     */
+    fun ptPublishedLabel(raw: String): String {
+        val text = raw.trim()
+        if (text.isEmpty()) return ""
+        val millis = publishedMillis(text) ?: return ""
+        val zone = java.time.ZoneId.systemDefault()
+        val dt = java.time.Instant.ofEpochMilli(millis).atZone(zone)
+        val hasTimeOfDay = text.contains(":") || text.all { it.isDigit() }
+        val fmt = if (hasTimeOfDay) "yyyy-MM-dd HH:mm" else "yyyy-MM-dd"
+        return java.time.format.DateTimeFormatter.ofPattern(fmt, java.util.Locale.ROOT).format(dt)
+    }
+
     fun ptDiscountLabel(source: JsonObject): String {
         val dl = source.double("download_factor") ?: 1.0
         val ul = source.double("upload_factor") ?: 1.0
@@ -589,6 +646,21 @@ object CloudResources {
                     val af = if ((a.source.double("download_factor") ?: 1.0) == 0.0) 0 else 1
                     val bf = if ((b.source.double("download_factor") ?: 1.0) == 0.0) 0 else 1
                     if (af != bf) return@sortedWith af - bf
+                }
+                PtSort.PublishedDesc -> {
+                    /**
+                     * 2026-12-13 按发布时间降序。
+                     *
+                     * `published_at` 实测是带时区的 ISO-8601
+                     * （如 `2026-01-26T11:17:09+08:00`），
+                     * 但也兼容纯日期串、秒/毫秒时间戳。
+                     * 解析不出来的排到最后（不能排最前，否则脏数据占满首屏）。
+                     */
+                    val at = publishedMillis(a.source.str("published_at"))
+                    val bt = publishedMillis(b.source.str("published_at"))
+                    if (at == null && bt != null) return@sortedWith 1
+                    if (at != null && bt == null) return@sortedWith -1
+                    if (at != null && bt != null && at != bt) return@sortedWith bt.compareTo(at)
                 }
                 PtSort.Recommended -> Unit
             }

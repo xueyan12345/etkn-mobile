@@ -101,6 +101,14 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
      */
     val settingsFlow = remember { session.settingsEngineFlow() }
     /**
+     * 2026-12-13 手势设置（设置 → 手势操作）。
+     * 单独一条流：只含手势那 10 个字段，别的设置变了不会重建手势识别器。
+     */
+    val gestureFlow = remember { session.gestureSettingsFlow() }
+    val gestureSettings by gestureFlow.collectAsStateWithLifecycle(
+        initialValue = xyz.etkn.mobile.data.settings.Settings(),
+    )
+    /**
      * 普通 Flow（不是 StateFlow）必须传初值 + 生命周期，
      * 否则 collectAsStateWithLifecycle 编译不过。
      */
@@ -962,6 +970,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                 player = core,
                 onToggle = { controls = !controls; touch() },
                 onFeedback = { gesture = it },
+                settings = gestureSettings,
             )
         }
         /**

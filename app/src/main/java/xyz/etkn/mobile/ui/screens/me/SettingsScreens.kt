@@ -116,6 +116,8 @@ enum class SettingsPage(val title: String) {
      */
     MediaLibrary("媒体库配置"),
     Playback("播放设置"),
+    /** 2026-12-13 用户口径：新增「手势操作」，位置在播放设置与弹幕设置之间。 */
+    Gestures("手势操作"),
     Danmaku("弹幕设置"),
     /**
      * 2026-11-29（#236）**「检查更新」改成「关于」页**。
@@ -400,6 +402,60 @@ fun SettingsScreen(page: SettingsPage) {
                         IosGroupTitle("音乐缓存")
                         IosGroup { CacheSettings(settings, part = CachePart.Music) }
                     }
+                    /**
+                     * 2026-12-13 用户口径：**新增「手势操作」页**。
+                     *
+                     * 两块：`点击与滑动`、`长按倍速`。
+                     * 所有默认值都等于现有播放器行为，老用户进来不改手感不变。
+                     */
+                    SettingsPage.Gestures -> {
+                        IosGroupTitle("点击与滑动", first = true)
+                        IosGroup {
+                            SwitchRow("双击屏幕手势", settings.gestureDoubleTap) { scope.launch { graph.settings.setGestureDoubleTap(it) } }
+                            IosHintRow("左上角后退、右上角快进，其余区域暂停/播放")
+                            ChoiceRow(
+                                label = "双击快进/退时长",
+                                options = listOf(5, 10, 15, 30),
+                                selected = settings.doubleTapSeekSeconds,
+                                name = { "${it}秒" },
+                                onSelect = { scope.launch { graph.settings.setDoubleTapSeekSeconds(it) } },
+                                enabled = settings.gestureDoubleTap,
+                            )
+                            SwitchRow("横向滑动调节进度", settings.gestureSeekDrag) { scope.launch { graph.settings.setGestureSeekDrag(it) } }
+                            SwitchRow("左侧上下滑动调节亮度", settings.gestureBrightness) { scope.launch { graph.settings.setGestureBrightness(it) } }
+                            SwitchRow("右侧上下滑动调节音量", settings.gestureVolume) { scope.launch { graph.settings.setGestureVolume(it) } }
+                        }
+                        IosGroupTitle("长按倍速")
+                        IosGroup {
+                            SwitchRow("长按屏幕加速", settings.gestureLongPressSpeed) { scope.launch { graph.settings.setGestureLongPressSpeed(it) } }
+                            ChoiceRow(
+                                label = "上 1/3 区域倍速",
+                                options = listOf(1.5f, 2.0f, 2.5f, 3.0f),
+                                selected = settings.gestureLongPressTopSpeed,
+                                name = { "${it}×" },
+                                onSelect = { scope.launch { graph.settings.setGestureLongPressTopSpeed(it) } },
+                                enabled = settings.gestureLongPressSpeed,
+                            )
+                            ChoiceRow(
+                                label = "中 1/3 区域倍速",
+                                options = listOf(1.5f, 2.0f, 2.5f, 3.0f),
+                                selected = settings.gestureLongPressMidSpeed,
+                                name = { "${it}×" },
+                                onSelect = { scope.launch { graph.settings.setGestureLongPressMidSpeed(it) } },
+                                enabled = settings.gestureLongPressSpeed,
+                            )
+                            ChoiceRow(
+                                label = "下 1/3 区域倍速",
+                                options = listOf(1.25f, 1.5f, 2.0f, 2.5f),
+                                selected = settings.gestureLongPressBottomSpeed,
+                                name = { "${it}×" },
+                                onSelect = { scope.launch { graph.settings.setGestureLongPressBottomSpeed(it) } },
+                                enabled = settings.gestureLongPressSpeed,
+                            )
+                            SwitchRow("长按左右滑动调速", settings.gestureLongPressSlideSpeed) { scope.launch { graph.settings.setGestureLongPressSlideSpeed(it) } }
+                            IosHintRow("按住后左右滑动可按 0.1× 增减倍速")
+                        }
+                    }
                     SettingsPage.Danmaku -> IosGroup { DanmakuControls(settings.danmaku) { scope.launch { graph.settings.setDanmaku(it) } } }
                     /**
                      * 2026-12-02（#345）**缓存管理**：先做占位页。
@@ -534,6 +590,8 @@ internal fun <T> ChoiceRow(
     selected: T,
     name: (T) -> String,
     onSelect: (T) -> Unit,
+    /** 2026-12-13：父开关关闭时整行置灰不可点。 */
+    enabled: Boolean = true,
 ) {
     /**
      * 2026-11-29（#375）**选项改成内联展开**（原来是屏幕中央对话框）。
@@ -555,6 +613,27 @@ internal fun <T> ChoiceRow(
         options = options.map(name),
         selectedIndex = options.indexOfFirst { it == selected },
         onPick = { idx -> options.getOrNull(idx)?.let(onSelect) },
+        enabled = enabled,
+    )
+}
+
+/**
+ * 2026-12-13 卡片内的一行说明文字（副标题）。
+ *
+ * 「手势操作」页需要给「双击屏幕手势」「长按左右滑动调速」各配一句说明，
+ * 规范要求用副标题形式。这里沿用设置页同一套边距与字号：
+ * 左边距与 `SwitchRow` / `ChoiceRow` 一致（ROW_INSET），
+ * 字号 13sp、次要色，不画分隔线（它属于上一行的补充，不是独立设置项）。
+ */
+@Composable
+internal fun IosHintRow(text: String) {
+    Text(
+        text,
+        fontSize = 13.sp,
+        color = iosSecondaryColor(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = ROW_INSET, end = ROW_INSET, bottom = 10.dp),
     )
 }
 

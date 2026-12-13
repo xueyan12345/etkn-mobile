@@ -286,6 +286,30 @@ class VideoSession(
             graph.settings.flow.map { it.engine }
         }.getOrElse { kotlinx.coroutines.flow.flowOf(PlayerEngine.Auto) }
 
+    /**
+     * 2026-12-13 **手势相关设置流**（设置 → 手势操作）。
+     *
+     * 只挑手势那 10 个字段，其它设置变化不触发重组 ——
+     * 播放器本来就每秒都在重组，不能再让无关设置参与。
+     */
+    fun gestureSettingsFlow(): kotlinx.coroutines.flow.Flow<Settings> =
+        runCatching {
+            graph.settings.flow
+                .map { it }
+                .distinctUntilChanged { a, b ->
+                    a.gestureDoubleTap == b.gestureDoubleTap &&
+                        a.doubleTapSeekSeconds == b.doubleTapSeekSeconds &&
+                        a.gestureSeekDrag == b.gestureSeekDrag &&
+                        a.gestureBrightness == b.gestureBrightness &&
+                        a.gestureVolume == b.gestureVolume &&
+                        a.gestureLongPressSpeed == b.gestureLongPressSpeed &&
+                        a.gestureLongPressTopSpeed == b.gestureLongPressTopSpeed &&
+                        a.gestureLongPressMidSpeed == b.gestureLongPressMidSpeed &&
+                        a.gestureLongPressBottomSpeed == b.gestureLongPressBottomSpeed &&
+                        a.gestureLongPressSlideSpeed == b.gestureLongPressSlideSpeed
+                }
+        }.getOrElse { kotlinx.coroutines.flow.flowOf(Settings()) }
+
     private var loadStartedAt = 0L
 
     /**

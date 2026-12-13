@@ -787,6 +787,22 @@ private fun ResourceCard(
             if (subtitle.isNotEmpty()) {
                 Text(subtitle, fontSize = 12.sp, color = secondaryColor, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
             }
+            /**
+             * 2026-12-13 **发布时间固定展示在副标题下方**。
+             *
+             * 刻意不塞进 `chips`：那里有 10 个 tag 上限，一旦赛季/促销/制作组
+             * 等标签占满，发布时间就会被截掉，等于没加。
+             * 这里是一条独立文本，只要服务端给了 published_at 就一定可见。
+             */
+            val publishedAt = CloudResources.ptPublishedLabel(row.source.str("published_at"))
+            if (publishedAt.isNotEmpty()) {
+                Text(
+                    "发布 $publishedAt",
+                    fontSize = 12.sp,
+                    color = secondaryColor,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             val washingLevel = row.source.int("washing_level")
             val washingLabel = row.source.str("washing_label")
             if (washingLevel > 0 && washingLabel.isNotEmpty()) {
@@ -889,7 +905,15 @@ private fun PtMultiSelectDialog(
                     Modifier.weight(1f).fillMaxSize().clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) { Text("取消", fontSize = 16.sp, color = IosBlue) }
-                Box(Modifier.height(46.dp).padding(vertical = 8.dp)) {
+                /**
+                 * 2026-12-13 **中间竖线必须给固定宽度**。
+                 *
+                 * 原来只有 height + padding，内层 `fillMaxSize()` 在 Row 里
+                 * 会先占满「剩余宽度」——而它又不是 weight 子项，测量时拿到的是
+                 * 整行可用宽度，于是两个 `weight(1f)` 的「取消 / 确定」被挤成 0dp，
+                 * 弹窗底部只剩一条空灰条（按钮完全点不到）。
+                 */
+                Box(Modifier.width(0.5.dp).height(46.dp).padding(vertical = 8.dp)) {
                     Box(Modifier.fillMaxSize().background(sepColor))
                 }
                 Box(
@@ -1008,6 +1032,10 @@ private fun PtComprehensiveFilterDialog(
                     Modifier.weight(1f).fillMaxSize().clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) { Text("取消", fontSize = 16.sp, color = IosBlue) }
+                /** 2026-12-13：与 PtMultiSelectDialog 统一，中间加一条 0.5dp 细竖线。 */
+                Box(Modifier.width(0.5.dp).height(46.dp).padding(vertical = 8.dp)) {
+                    Box(Modifier.fillMaxSize().background(sepColor))
+                }
                 Box(
                     Modifier.weight(1f).fillMaxSize().clickable {
                         onApply(dSites, dEpisodes, dDiscounts, dBadges, dGroups, dRejected)

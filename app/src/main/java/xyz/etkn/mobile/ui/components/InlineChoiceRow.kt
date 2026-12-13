@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.components
 
+import androidx.compose.ui.draw.alpha
 import xyz.etkn.mobile.ui.screens.me.iosCardColor
 import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
 import xyz.etkn.mobile.ui.screens.me.iosTextColor
@@ -74,6 +75,11 @@ fun InlineChoiceRow(
     selectedIndex: Int,
     onPick: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 2026-12-13 「手势操作」页需要「父开关关掉时整行置灰不可点」，
+     * 这里加一个 enabled（默认 true，所有既有调用点行为不变）。
+     */
+    enabled: Boolean = true,
 ) {
     var open by remember { mutableStateOf(false) }
     /**
@@ -95,10 +101,13 @@ fun InlineChoiceRow(
             .fillMaxWidth()
             .onGloballyPositioned { c -> if (rowWidthPx != c.size.width.toFloat()) rowWidthPx = c.size.width.toFloat() },
     ) {
+        /** 置灰用 alpha 处理：不动字号/间距，和 iOS「不可用控件」观感一致。 */
+        val rowAlpha = if (enabled) 1f else 0.4f
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable { open = !open }
+                .clickable(enabled = enabled) { open = !open }
+                .alpha(rowAlpha)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -189,7 +198,7 @@ fun InlineChoiceRow(
          * 去掉 `clip`：`containerColor` + `shape` 已经由组件本身处理圆角，
          * 外层再 clip 会把子内容裁掉（这也是「菜单里一片空白」的原因之一）。
          */
-        DropdownMenu(
+        if (enabled) DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
             modifier = Modifier.width(menuWidth),
