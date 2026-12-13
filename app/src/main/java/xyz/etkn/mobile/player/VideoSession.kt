@@ -325,7 +325,7 @@ class VideoSession(
      * 用户口径（2026-12-03）：从 30 秒改成 15 秒 —— 缓存铺得早一点，
      * 又不至于插在起播最需要带宽的那几秒。
      */
-    private val PRELOAD_DELAY_MS = 15_000L
+    private val PRELOAD_DELAY_MS = 2_000L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     /** Tracks of the current source as last reported (the player clears them on an error). */
     private var lastTracks: Tracks = Tracks.EMPTY
@@ -403,6 +403,16 @@ class VideoSession(
     private var nextIntroEndMs: Long = -1L
     /** 正在取下一集直链（避免 tick 每 5 秒重复发起）。 */
     private var nextFetching = false
+
+    /**
+     * 2026-12-14 **`nextEpisode` 是否已经请求回来过。**
+     *
+     * 「preload skip: next 为空」原来每 tick 都可能打印，
+     * 包括「还在请求中」和「从没请求过」两种情况 —— 日志不可信，
+     * 排查时会被误导成「本片没有下一集」。
+     * 现在只有真的请求完成且确实没有下一集时才打印。
+     */
+    private var nextResolved = false
 
     /** 缓存占用是否已记录（避免每 tick 刷屏）。 */
     private var cacheUsageLogged = false
@@ -1390,6 +1400,61 @@ class VideoSession(
          *  · 没命中 → 照原路径等接口
          */
         val localFile = PlaybackCache.localFileById(graph.app, itemId)
+        /**
+         * 2026-12-14 **续播优先读本地缓存（SimpleCache）**。
+         *
+         * ## 修的问题
+         *
+         * 缓存在 2026-12 已全量搬到 `SimpleCache`（`filesDir/videocache`），
+         * 而这条起播路径只查老目录 `cacheDir/mediafiles/`（恒为空）——
+         * 整集明明已缓存在本地，续播还是从头走网络。
+         *
+         * ## 现在
+         *
+         * 先确保缓存实例已初始化（`get` 幂等，只开一次），
+         * 若整集完整则走「占位 URI + CacheDataSource」零网络起播：
+         * ```text
+         * https://cache.local/<itemId>  +  setCustomCacheKey(itemId)
+         * ```
+         * `CacheDataSource` 会 100% 命中 SimpleCache，一个字节都不出网；
+         * 同时后台照旧拉 playbackInfo 与 loadNext，供进度上报与下一集用。
+         */
+        val cacheMaxForProbe = settings.cacheDiskGb.coerceIn(0, 200).toLong() * 1024L * 1024L * 1024L
+        if (cacheMaxForProbe > 0L) {
+            runCatching { xyz.etkn.mobile.player.cache.VideoCache.get(graph.app, cacheMaxForProbe) }
+        }
+        val simpleComplete = cacheMaxForProbe > 0L && runCatching {
+            xyz.etkn.mobile.player.cache.VideoCache.isCompleteCached(itemId)
+        }.getOrDefault(false)
+        if (simpleComplete && !offline && localFile == null) {
+            val baseItem = (handoff?.item ?: known ?: detail.await())?.takeIf { it.id == itemId }
+            if (baseItem != null) {
+                android.util.Log.i(
+                    TAG,
+                    "cache-first(simple) after ${SystemClock.elapsedRealtime() - loadStartedAt} ms " +
+                        "bytes=${xyz.etkn.mobile.player.cache.VideoCache.totalCachedBytes(itemId)}",
+                )
+                showItem(baseItem)
+                playFromSimpleCache(baseItem, startMs)
+                applyDanmaku()
+                scope.launch {
+                    runCatching {
+                        val late = handoff?.info?.let { it.await() } ?: api.playbackInfo(itemId)
+                        if (late.sources.isNotEmpty()) {
+                            playSession = late.playSessionId
+                            danmakuAvailable = late.danmakuAvailable
+                            val url = runCatching {
+                                PlaybackAddress.resolve(late.sources.first(), session.server, session.token, session.userId)
+                            }.getOrNull()
+                            if (url != null) PlaybackCache.rememberUrl(itemId, url)
+                            _ui.update { it.copy(sources = late.sources, sourceIndex = 0) }
+                        }
+                        runCatching { loadNext(baseItem.id) }
+                    }
+                }
+                return@coroutineScope
+            }
+        }
         if (localFile != null && !offline) {
             val baseItem = (handoff?.item ?: known ?: detail.await())?.takeIf { it.id == itemId }
             if (baseItem != null) {
@@ -1658,6 +1723,10 @@ class VideoSession(
         // 服务端时长：Exo 拿不到 duration 时用它兜底（见 serverDurationMs 说明）
         serverDurationMs = chosen.runTimeTicks.takeIf { it > 0 }?.div(TICKS_PER_MS) ?: 0L
         nextUrl = null
+        /** 2026-12-14 换集：下一集的解析结果作废，重新等 loadNext。 */
+        nextResolved = false
+        /** 2026-12-14 换集：清掉预加载的实时写入位置，否则缓冲条会读到上一集的字节数。 */
+        xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
         PlaybackCache.clearReady()
         /**
          * 2026-12-13 **气泡状态按 itemId 隔离**。
@@ -1833,8 +1902,19 @@ class VideoSession(
                 ?.let { it > 0L } == true
         }.getOrDefault(false)
         val isAvi = chosen.container.equals("avi", ignoreCase = true)
+        /**
+         * 2026-12-14 **完整命中时 mpv 也走本地只读数据源**，不必等网络直链。
+         *
+         * `hasCachedSpans` 本来就是「SimpleCache 里已有该集分片」，
+         * 这里把「完整命中」显式并进来 —— 完整命中一定有 span，
+         * 但读者一眼能看清语义：完整缓存 → 零网络起播。
+         */
+        val simpleCacheComplete = runCatching {
+            xyz.etkn.mobile.player.cache.VideoCache.isCompleteCached(current.id)
+        }.getOrDefault(false)
         val playUri: android.net.Uri = if (
-            cacheMaxBytes > 0 && engineNow == Engine.Mpv && hasCachedSpans && !isAvi
+            cacheMaxBytes > 0 && engineNow == Engine.Mpv &&
+            (hasCachedSpans || simpleCacheComplete) && !isAvi
         ) {
             /**
              * 用户口径（2026-11-27）**代理用只读数据源**（修 502）。
@@ -1901,6 +1981,15 @@ class VideoSession(
             )
         }
 
+        /**
+         * 2026-12-14 **cache-probe 必须报 SimpleCache 的真实占用**。
+         *
+         * 原来只报老路径 `cacheDir/mediafiles/`（那个目录早已废弃，恒为 0），
+         * 于是日志一直是 `hit=false size=0` —— 明明 SimpleCache 里已有几百 MB，
+         * 排查时会误判成「根本没缓存」。
+         */
+        val scBytes = xyz.etkn.mobile.player.cache.VideoCache.totalCachedBytes(current.id)
+        val scComplete = xyz.etkn.mobile.player.cache.VideoCache.isCompleteCached(current.id)
         android.util.Log.i(
             TAG,
             "cache-probe item=${current.id} " +
@@ -1908,6 +1997,8 @@ class VideoSession(
                 "${current.id.replace(Regex("[^A-Za-z0-9_-]"), "_")} " +
                 "hit=${cachedLocal != null} " +
                 "size=${cachedLocal?.length() ?: 0} " +
+                "simpleCacheBytes=$scBytes " +
+                "simpleCacheComplete=$scComplete " +
                 "scheme=${playUri.scheme} " +
                 "localPath=${cachedLocal?.absolutePath ?: "none"}",
         )
@@ -2025,6 +2116,8 @@ class VideoSession(
             }
             if (item?.id != itemId) return@launch
             _ui.update { it.copy(next = next) }
+            /** 2026-12-14 标记「下一集已问过服务端」，供 preload 日志判断用。 */
+            nextResolved = true
             // 预加载不在这里触发：由 tickCache 在当前集缓存完成后串行推进（一环套一环）。
         }
     }
@@ -2342,9 +2435,30 @@ class VideoSession(
          * 现在：剩余不足 3 分钟，且当前集往后还有至少 30 秒的本地连续缓冲
          * （说明当前集不会立刻卡，可以分带宽给下一集了）。
          */
-        val nearEndNoRoom = effDurMs > 0 &&
-            (effDurMs - positionMs) <= 180_000L &&
-            cachedAhead >= positionMs + 30_000L
+        /**
+         * 2026-12-14 **片尾 3 分钟内，三条任一成立就允许铺下一集**。
+         *
+         * ## 修的 bug
+         *
+         * 原来只认 `cachedAhead >= positionMs + 30s`（缓冲已越过片尾 30 秒）。
+         * 但如果这一集被熔断（`isPreloadDisabled`）或走长连接直连，
+         * 磁盘缓存的 `cachedAhead` 永远不长 —— 于是最后 3 分钟一直死等，
+         * 直到播完才铺下一集，点「下一集」还是干净等加载。
+         *
+         * 现在补两条兜底：
+         * ```text
+         * ② 这一集已经被判定不预缓存（再怎么等也不会有进度）
+         * ③ 播放器自己的前向内存缓冲已经过了 15 秒（用户点下一集能立刻接上）
+         * ```
+         */
+        val nearEnd = effDurMs > 0 && (effDurMs - positionMs) <= 180_000L
+        val bufferedAheadEnough = cachedAhead >= positionMs + 30_000L
+        val preloadDisabled = runCatching {
+            xyz.etkn.mobile.player.cache.VideoCache.isPreloadDisabled(currentItem.id)
+        }.getOrDefault(false)
+        val playerBufferedEnough = (player?.bufferedPosition ?: 0L) >= positionMs + 15_000L
+        val nearEndNoRoom = nearEnd &&
+            (bufferedAheadEnough || preloadDisabled || playerBufferedEnough)
         val shouldPreload = settings.preloadNext &&
             (PlaybackCache.currentCompleteFlag() || nearEndNoRoom)
         if (settings.preloadNext && !shouldPreload) {
@@ -2408,7 +2522,21 @@ class VideoSession(
                     ),
                 )
             } else null
-            job?.join()
+            /**
+             * 2026-12-14 **删掉 `job?.join()`**。
+             *
+             * ## 修的 bug
+             *
+             * 进入片尾触发下一集预加载后，`join()` 会把当前集 `cachedMs` 的计算
+             * 和 `_ui.update { cachedPosition = ... }` 一起卡住 ——
+             * 直到下一集预加载**完全结束**才刷新。
+             * 表现就是「快播完时缓冲条不动了」。
+             *
+             * 预加载本来就是后台的活，没人等它的结果：
+             * 让它自己在 `PlaybackCache` 的 scope 里跑，
+             * 当前集每次 tickCache 都无阻塞算出 cachedMs 并刷新 UI。
+             */
+            job?.let { if (!it.isActive) it.cancel() }
             /**
              * 用户口径（2026-11-24）**缓冲条数据源**。
              *
@@ -2530,8 +2658,22 @@ class VideoSession(
                      * 用户口径（2026-11-27）**官方 getCachedBytes**（CacheWriter 自己就用这个）。
                      * 语义 = 从播放位置往后，本地真实可读的字节数。
                      */
-                    val ahead = xyz.etkn.mobile.player.cache.VideoCache
+                    val landed = xyz.etkn.mobile.player.cache.VideoCache
                         .cachedBytesFrom(currentItem.id, posBytes, totalB - posBytes)
+                    /**
+                     * 2026-12-14 **把「正在写但还没落盘」的进度也算进去**。
+                     *
+                     * `cachedBytesFrom` 只认 SimpleCache 已提交的 span；
+                     * 后台预加载 1MB 分片写完才提交，慢网时缓冲条就一格一格跳。
+                     * `preloadWrittenBytes` 是 CacheWriter 的 ProgressListener
+                     * 每 250ms 更新的实时位置 —— 取两者较大值，条才能连续走。
+                     *
+                     * 上限必须夹到 [posBytes, totalB]：写入进度是绝对字节位置，
+                     * 夹一下防止它跑到播放点之前（换集瞬间可能读到旧值）。
+                     */
+                    val inflight = xyz.etkn.mobile.player.cache.VideoCache.preloadWrittenBytes()
+                        .coerceIn(posBytes, totalB)
+                    val ahead = maxOf(landed, inflight - posBytes).coerceAtLeast(0L)
                     if (ahead <= 0) {
                         posMs
                     } else {
@@ -2596,6 +2738,75 @@ class VideoSession(
      * 播放器内核仍然按设置选（默认 Exo），数据源已按 scheme 分发，
      * file:// 会走 FileDataSource。
      */
+    /**
+     * 2026-12-14 **整集已完整落到 SimpleCache 时，从缓存零网络起播**。
+     *
+     * 用占位 URI `https://cache.local/<itemId>` + `setCustomCacheKey(itemId)`：
+     * `CacheDataSource` 的 `CacheKeyFactory` 直接拿 key 去 SimpleCache 查 span，
+     * 全部命中 → 整段读取不发任何请求。
+     *
+     * 为什么不复用 [playLocalFile]：那是老路径（`cacheDir/mediafiles/`）的真实文件，
+     * 已经废弃；SimpleCache 的分片不是单文件，只能由 CacheDataSource 拼。
+     *
+     * 字幕/音轨偏好与 [playSource] 保持一致（本地字幕优先挂上）。
+     */
+    private fun playFromSimpleCache(base: Item, startMs: Long) {
+        val cacheMax = settings.cacheDiskGb.coerceIn(0, 200).toLong() * 1024L * 1024L * 1024L
+        val factory = xyz.etkn.mobile.player.cache.VideoCache.dataSource(
+            context = graph.app,
+            upstream = xyz.etkn.mobile.player.cache.httpFactory(
+                graph.http.media,
+                graph.identity.userAgent,
+            ),
+            maxBytes = cacheMax,
+        )
+        /**
+         * 引擎按设置走：Auto 一律 Exo（与 [engineForLocal] 一致）。
+         * mpv 也能吃 CacheDataSource（数据源层面与内核无关），
+         * 但本地文件语义更简单，且完整命中时两者都不出网。
+         */
+        val engineWant = engineForLocal()
+        val p = runCatching { ensurePlayer(engineWant) }.getOrNull() ?: return
+        val savedPick = subPrefs.getString("pick_${base.id}", null)
+        val localSubtitles = SubtitleSearch.listLocalSubtitles(context, base.id).mapNotNull { subFile ->
+            val mime = subtitleMimeByName(subFile.name) ?: return@mapNotNull null
+            val isPicked = savedPick == "local:${subFile.name}"
+            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(subFile))
+                .setMimeType(mime)
+                .setLanguage("zh")
+                .setLabel("本地 · ${subFile.nameWithoutExtension}")
+                .setId("local-${subFile.name}")
+                .setSelectionFlags(if (isPicked) C.SELECTION_FLAG_DEFAULT else 0)
+                .build()
+        }
+        val media = MediaItem.Builder()
+            .setUri(Uri.parse("https://cache.local/${base.id}"))
+            .setCustomCacheKey(base.id)
+            .setMediaId(base.id)
+            .apply { if (localSubtitles.isNotEmpty()) setSubtitleConfigurations(localSubtitles) }
+            .build()
+        /**
+         * ★ 必须把 CacheDataSource 工厂挂到播放器上再 `setMediaItem`：
+         *   `setMediaSource()` 是 Exo 专属，mpv 侧没有这个方法，
+         *   而 `setMediaItem(media)` + `setMediaSourceFactory(factory)` 两者通用。
+         */
+        (p as? ExoPlayer)?.setMediaSourceFactory(
+            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(factory),
+        )
+        if (p is ExoPlayer && startMs > 0L) {
+            p.setSeekParameters(SeekParameters.PREVIOUS_SYNC)
+            p.setMediaItem(media)
+            p.seekTo(startMs)
+        } else {
+            (p as? ExoPlayer)?.setSeekParameters(SeekParameters.EXACT)
+            p.setMediaItem(media, startMs.coerceAtLeast(0L))
+        }
+        p.prepare()
+        p.playWhenReady = true
+        startProgressLoop()
+        android.util.Log.i(TAG, "simple-cache play item=${base.id} at=${startMs}ms engine=$engineWant")
+    }
+
     private fun playLocalFile(base: Item, file: java.io.File, startMs: Long) {
         val uri = Uri.fromFile(file)
         val engineWant = engineForLocal()
@@ -2678,7 +2889,10 @@ class VideoSession(
          */
         val nextItem = _ui.value.next
         if (nextItem == null) {
-            android.util.Log.i(TAG, "preload skip: next 为空（nextEpisode 没返回，可能本片没有下一集）")
+            // 只在请求确实完成、且服务端确认没有下一集时才报，避免误导。
+            if (nextResolved && !nextFetching) {
+                android.util.Log.i(TAG, "preload skip: next 为空（nextEpisode 返回无下一集）")
+            }
             return
         }
         // 已经取过这一集的直链就不再重复取

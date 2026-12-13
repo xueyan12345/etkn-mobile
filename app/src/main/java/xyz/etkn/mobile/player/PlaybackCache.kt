@@ -1041,6 +1041,14 @@ object PlaybackCache {
                      */
                     var zeroReads = 0
                     while (covered < needBytes) {
+                        /**
+                         * 2026-12-14 **每轮检查协程是否已取消**。
+                         *
+                         * 原来这里没有任何取消检查，切集/退出播放器时这个循环
+                         * 会继续跑到读满才结束（甚至卡在 blocking read 里）。
+                         * `ensureActive()` 让它在下一次迭代立刻抛 CancellationException。
+                         */
+                        currentCoroutineContext().ensureActive()
                         val read = ds.read(buf, 0, buf.size)
                         when {
                             read > 0 -> { covered += read; zeroReads = 0 }
@@ -1049,7 +1057,12 @@ object PlaybackCache {
                                 /** read == 0：暂时没数据，等一会儿再读。 */
                                 zeroReads++
                                 if (zeroReads > 40) break
-                                Thread.sleep(100)
+                                /**
+                                 * `Thread.sleep` → `delay`：挂起而非阻塞线程，
+                                 * 这样取消能立刻生效，也不会占着 IO 线程池。
+                                 */
+                                kotlinx.coroutines.delay(100)
+                                currentCoroutineContext().ensureActive()
                             }
                         }
                     }

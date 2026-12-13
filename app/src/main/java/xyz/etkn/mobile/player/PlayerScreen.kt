@@ -601,7 +601,14 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
              *  · 而且每次都顺便把 cachedPosition 刷到 UI（下面 tickCache 内部会算）
              */
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastCacheTick > 1_000L) {
+            /**
+             * 2026-12-14 **控制条可见时 400ms 刷一次**（隐藏时仍 1s）。
+             *
+             * 用户正在看进度条/缓冲条的时候，1s 一刷显得一顿一顿的；
+             * 隐藏控制条时没必要那么勤，保持 1s 省电。
+             */
+            val tickInterval = if (controls) 400L else 1_000L
+            if (now - lastCacheTick > tickInterval) {
                 lastCacheTick = now
                 session.tickCache(position, duration)
             }

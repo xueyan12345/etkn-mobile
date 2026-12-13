@@ -53,11 +53,54 @@ class ResolvedRedirects(private val upstream: DataSource.Factory) : DataSource.F
                  * 这里第一时间把该集加入熔断名单，后面 `preloadAhead` 直接 return，
                  * 播放器老实走长连接直连上游。
                  */
-                if (acceptRanges == null || !acceptRanges.equals("bytes", ignoreCase = true)) {
-                    val key = dataSpec.key
-                    if (!key.isNullOrBlank()) {
-                        xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(key)
-                        android.util.Log.w("ETKN-Cache", "bypass preload: acceptRanges=$acceptRanges key=$key")
+                /**
+                 * 2026-12-14 **`Accept-Ranges: null` 不再当成「不支持 Range」熔断**。
+                 *
+                 * ## 修的 bug
+                 *
+                 * 原来这里 `acceptRanges == null || != "bytes"` 就直接
+                 * `VideoCache.disablePreloadFor(key)` —— 把整集永久拉黑并停掉预缓存。
+                 * 但很多 CDN / 反代在重定向后或某些请求上**根本不带这个头**，
+                 * 并不代表不支持 Range。误杀的结果就是用户看到的
+                 * 「缓冲条只剩一截、网速归 0」。
+                 *
+                 * ## 现在只有两种情况真熔断
+                 * ```text
+                 * ① 服务端明确写 Accept-Ranges: none
+                 * ② 请求了 position > 0（要的是分片）却拿回整段长度 —— 说明给的是
+                 *    200 全量响应而不是 206 Partial Content，Range 实际没生效
+                 * ```
+                 * 其余情况（含 `null`）只记日志观察，交给 `recordPreloadFailure`
+                 * 的「连续 3 次」计数去决定，单次抖动不会拉黑整集。
+                 */
+                val key = dataSpec.key
+                val explicitNone = acceptRanges?.equals("none", ignoreCase = true) == true
+                /**
+                 * position>0 却拿回「完整长度」= 200 全量响应，Range 没生效。
+                 *
+                 * ★ 只在请求本身限定了长度时比较：`dataSpec.length == -1`（读到尾）
+                 *   是正常的长连接，不能当成长度不符，否则一 seek 就误熔断。
+                 */
+                val fullBodyDespiteRange = dataSpec.length > 0L &&
+                    length > 0L &&
+                    length > dataSpec.length &&
+                    acceptRanges?.equals("bytes", ignoreCase = true) != true
+                if (!key.isNullOrBlank()) {
+                    when {
+                        explicitNone || fullBodyDespiteRange -> {
+                            xyz.etkn.mobile.player.cache.VideoCache.recordPreloadFailure(key)
+                            android.util.Log.w(
+                                "ETKN-Cache",
+                                "range unusable (none=$explicitNone full=$fullBodyDespiteRange) key=$key",
+                            )
+                        }
+                        acceptRanges == null -> {
+                            android.util.Log.w(
+                                "ETKN-Play",
+                                "acceptRanges missing (not fatal) pos=${dataSpec.position} key=$key",
+                            )
+                        }
+                        else -> xyz.etkn.mobile.player.cache.VideoCache.resetPreloadFailure(key)
                     }
                 }
             }

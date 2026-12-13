@@ -98,6 +98,9 @@ object VideoCache {
      */
     private val disabledPreloadIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** 连续失败多少次才把整集拉黑（2026-12-14 定）。 */
+    private val PRELOAD_FAIL_LIMIT = 3
+
     /**
      * 取缓存实例（单例）。
      *
@@ -193,11 +196,29 @@ object VideoCache {
     @Volatile private var preloadUrl: String = ""
     @Volatile private var preloadUpstream: DataSource.Factory? = null
     @Volatile private var preloadPosBytes: Long = 0L
+
+    /**
+     * 2026-12-14 **写入中的实时字节位置**（CacheWriter 的 ProgressListener 每 250ms 更新）。
+     *
+     * 没有它，UI 只能看到「上一个分片写完」的落盘量 ——
+     * 1MB 分片 + 慢网时，缓冲条会一格一格跳。有了它，播放器每秒读这个值就知道
+     * 当前这轮已经写到哪里，缓冲条能连续往前走。
+     */
+    @Volatile var preloadWroteBytes: Long = 0L
+        private set
+
+    /** 读取当前写入进度（供 tickCache 算缓存位置）。 */
+    fun preloadWrittenBytes(): Long = preloadWroteBytes
     @Volatile private var preloadSpec: androidx.media3.datasource.DataSpec? = null
 
     /** 记录上游工厂，供预缓存用。 */
     fun rememberUpstream(factory: DataSource.Factory) {
         preloadUpstream = factory
+    }
+
+    /** 2026-12-14 换集时清掉实时写入进度，避免读到上一集的绝对字节位置。 */
+    fun resetWrittenBytes() {
+        preloadWroteBytes = 0L
     }
 
     /**
@@ -288,13 +309,20 @@ object VideoCache {
             val ahead = contiguousCachedBytesFrom(itemId, posB, span)
             val cached = posB + ahead
 
-            if (cached >= target - 2L * 1024 * 1024) {
+            /**
+             * 2026-12-14 **休眠死区 2MB → 256KB、间隔 2s → 400ms**。
+             *
+             * 原来是「差 2MB 就歇 2 秒」，播放位置每前进一点都补不上，
+             * 攒够一个大缺口才猛拉一大块 —— 用户看到「缓冲条突然出一大块」。
+             * 现在小缺口也立刻补，配合 1MB 分片就是平滑推进。
+             */
+            if (cached >= target - 256L * 1024) {
                 // 达到阈值 → 休眠（这就是「暂时不疯狂下载」）
                 if (android.os.SystemClock.elapsedRealtime() - lastLog > 15_000L) {
                     lastLog = android.os.SystemClock.elapsedRealtime()
                     Log.i(TAG, "preload hold item=$itemId cached=${ahead / 1048576}MB target=${(target - posB) / 1048576}MB")
                 }
-                kotlinx.coroutines.delay(2_000)
+                kotlinx.coroutines.delay(400)
                 continue
             }
             // 无进展保护：连续多次起点不变就休眠，绝不死循环
@@ -313,10 +341,13 @@ object VideoCache {
             lastFrom = cached
 
             /**
-             * 每轮只下 8MB：CacheWriter 内部 128KB 缓冲，
-             * 下完立刻 close 数据源 → 内存回到基线，不会累积。
+             * 2026-12-14 **8MB → 1MB**。
+             *
+             * 8MB 一轮意味着 SimpleCache 每 8MB 才多一个 span，
+             * 缓冲条是「跳着走」；1MB 让它高频连续落盘，视觉上丝滑推进。
+             * CacheWriter 内部 128KB 缓冲，下完立刻 close → 内存不累积。
              */
-            val CHUNK = 8L * 1024 * 1024
+            val CHUNK = 1L * 1024 * 1024
             val want = minOf(target - cached, CHUNK).coerceAtLeast(1L)
             val ds = runCatching {
                 CacheDataSource.Factory()
@@ -334,7 +365,24 @@ object VideoCache {
                 .setLength(want)
                 .build()
             try {
-                androidx.media3.datasource.cache.CacheWriter(ds, spec, null, null).cache()
+                /**
+                 * 2026-12-14 传 ProgressListener（250ms 节流）：
+                 * 写入过程中就把进度抛出去，UI 不用等整个分片写完才动。
+                 */
+                androidx.media3.datasource.cache.CacheWriter(
+                    ds,
+                    spec,
+                    null,
+                    object : androidx.media3.datasource.cache.CacheWriter.ProgressListener {
+                        private var lastAt = 0L
+                        override fun onProgress(requestLength: Long, bytesCached: Long, newBytesCached: Long) {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastAt < 250L) return
+                            lastAt = now
+                            preloadWroteBytes = cached + bytesCached
+                        }
+                    },
+                ).cache()
             } catch (e: java.io.InterruptedIOException) {
                 runCatching { ds.close() }
                 break
@@ -371,6 +419,39 @@ object VideoCache {
     }
 
     fun isPreloadDisabled(itemId: String): Boolean = disabledPreloadIds.contains(itemId)
+
+    /**
+     * 2026-12-14 用户口径：**单次失败不许拉黑整集，连续 3 次才熔断**。
+     *
+     * ## 修的 bug
+     *
+     * `ResolvedRedirects` 原来只要有一次 `position > 0` 的请求响应头里没有
+     * `Accept-Ranges`（很多 CDN/反代在重定向后就不带这个头），就直接
+     * `disablePreloadFor()` 把整集永久拉黑并 stopPreload ——
+     * 用户看到的是「缓冲条只剩一截、网速归 0」。
+     *
+     * 现在：普通抖动只计数并观察，同一集连续 [PRELOAD_FAIL_LIMIT] 次真正失败
+     * （分片校验异常 / 明确 `Accept-Ranges: none`）才熔断。
+     */
+    private val preloadFailCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** 记一次失败，达到上限才真正拉黑；返回当前累计次数。 */
+    fun recordPreloadFailure(itemId: String): Int {
+        if (itemId.isBlank()) return 0
+        val n = preloadFailCounts.merge(itemId, 1, Int::plus) ?: 1
+        if (n >= PRELOAD_FAIL_LIMIT) {
+            disablePreloadFor(itemId)
+            Log.w(TAG, "preload disabled after $n failures item=$itemId")
+        } else {
+            Log.i(TAG, "preload failure $n/$PRELOAD_FAIL_LIMIT item=$itemId")
+        }
+        return n
+    }
+
+    /** 一次成功就清零：偶发失败不该累积成熔断。 */
+    fun resetPreloadFailure(itemId: String) {
+        if (itemId.isNotBlank()) preloadFailCounts.remove(itemId)
+    }
 
     // ---------------------------------------------------------------- 查询
 
@@ -440,6 +521,64 @@ object VideoCache {
     fun isComplete(itemId: String, totalBytes: Long): Boolean {
         if (totalBytes <= 0) return false
         return cachedBytesFrom(itemId, 0L, totalBytes) >= totalBytes - 1024 * 1024
+    }
+
+    /**
+     * 2026-12-14 **纯本地状态查询（零网络 IO）**。
+     *
+     * ## 为什么要加这一组
+     *
+     * 缓存在 2026-12 已经全量搬到 `SimpleCache`（`filesDir/videocache`），
+     * 但 `VideoSession` 起播/续播时仍在查老路径 `cacheDir/mediafiles/`
+     * （`PlaybackCache.localFileById`）—— 那个目录文件数恒为 0。
+     * 于是日志永远 `cache-probe hit=false size=0`，
+     * 明明整集已缓存在本地，续播还是从头走网络。
+     *
+     * 这组方法直接读 `SimpleCache` 的元数据与 span，不触发任何下载。
+     */
+
+    /** 服务端记录的资源总字节数；未知返回 -1。 */
+    fun cachedContentLength(itemId: String): Long {
+        val store = cache ?: return -1L
+        return runCatching {
+            androidx.media3.datasource.cache.ContentMetadata.getContentLength(
+                store.getContentMetadata(itemId),
+            )
+        }.getOrDefault(-1L)
+    }
+
+    /** 这一集在 SimpleCache 里已落盘的总字节数（含空洞，做事后统计用）。 */
+    fun totalCachedBytes(itemId: String): Long {
+        val store = cache ?: return 0L
+        return runCatching {
+            store.getCachedSpans(itemId).sumOf { it.length }
+        }.getOrDefault(0L)
+    }
+
+    /** 整集是否已经完整落盘（可用于「零网络秒播」）。 */
+    fun isCompleteCached(itemId: String): Boolean {
+        val total = cachedContentLength(itemId)
+        if (total <= 0L) return false
+        return isComplete(itemId, total)
+    }
+
+    /**
+     * 续播位置附近是否已有连续缓存。
+     *
+     * 只有「从 [positionMs] 往后连续至少 1MB（或到片尾）」才算命中 ——
+     * 单纯 totalCachedBytes > 0 可能是前面缓存的、续播点附近仍是空洞，
+     * 那种情况交回网络补，不能假装命中。
+     */
+    fun hasCachedFromPosition(
+        itemId: String,
+        positionMs: Long,
+        durationMs: Long,
+        totalBytes: Long,
+    ): Boolean {
+        if (totalBytes <= 0L || durationMs <= 0L) return false
+        val posBytes = (positionMs.toDouble() / durationMs * totalBytes).toLong().coerceIn(0L, totalBytes)
+        val want = minOf(1024L * 1024L, (totalBytes - posBytes).coerceAtLeast(1L))
+        return contiguousCachedBytesFrom(itemId, posBytes, want) > 0L
     }
 
     fun remove(itemId: String) {
