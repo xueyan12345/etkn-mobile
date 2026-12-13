@@ -81,7 +81,7 @@ import java.util.concurrent.Executors
 fun MadreelWebScreen(title: String, url: String) {
     val context = LocalContext.current
     /** ★ 不能叫 settings：`WebView.settings` 同名，在 apply 块里会被遮蔽成 WebSettings。 */
-    val appSettings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = Settings())
+    val appSettings by context.graph.settings.flow.collectAsStateWithLifecycle(initialValue = Settings())
     val proxy = remember(
         appSettings.webProxyEnabled,
         appSettings.webProxyUrl,
@@ -144,15 +144,16 @@ fun MadreelWebScreen(title: String, url: String) {
         /**
          * 下发代理配置。
          *
-         * `setProxyOverride` 返回 `ListenableFuture<Unit>`，Kotlin 里直接 `.get()` 会
-         * 被推导成「对 Unit 调 get」而编译失败（CI 实测）。
-         * 这里拿 `Future` 引用后 `.get()`，并把等待放在协程里（本块就是 LaunchedEffect）。
+         * 这个重载返回 **Unit**（不是 ListenableFuture），内部把命令交给传入的 executor 执行。
          */
         notice = runCatching {
             val config = ProxyConfig.Builder().addProxyRule(target).addDirect().build()
-            val future: java.util.concurrent.Future<Unit> = ProxyController.getInstance()
-                .setProxyOverride(config, proxyExecutor, Runnable { })
-            runCatching { future.get(3, java.util.concurrent.TimeUnit.SECONDS) }
+            /**
+             * 这个重载返回 Unit（不是 Future）—— CI 实测：
+             * `Initializer type mismatch: expected 'Future<Unit>', actual 'Unit'`。
+             * 它内部把命令丢给传入的 executor 异步执行，所以不需要也不该 get()。
+             */
+            ProxyController.getInstance().setProxyOverride(config, proxyExecutor, Runnable { })
             null
         }.getOrElse { "代理设置失败：${it.message ?: it.javaClass.simpleName}" }
     }
@@ -217,11 +218,15 @@ fun MadreelWebScreen(title: String, url: String) {
                      * `setAcceptThirdPartyCookies(webView, true)` 必须显式开 ——
                      * 登录跳转常跨域，默认在部分 WebView 版本上是关的。
                      */
+                    val self: WebView = this
                     CookieManager.getInstance().apply {
                         setAcceptCookie(true)
-                        // 第三个参数要 WebView 实例，不是 CookieManager —— 传错是 CI 报
-                        // "actual type is CookieManager!, but WebView! was expected"。
-                        setAcceptThirdPartyCookies(this@apply, true)
+                        /**
+                         * 第二个参数要 **WebView 实例**。
+                         * 在 CookieManager.apply{} 里 `this@apply` 是 CookieManager，
+                         * 传进去就是类型不匹配（CI 实测）。用外面先存好的 self。
+                         */
+                        setAcceptThirdPartyCookies(self, true)
                     }
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
