@@ -285,14 +285,20 @@ private fun AccountRow(
     onClick: () -> Unit,
     onForget: () -> Unit,
 ) {
+    // 2026-12-13 drawBehind 里不能读 @Composable 属性，先取好。
+    val separatorColor = IosSeparator
     Row(
         Modifier.fillMaxWidth().height(56.dp)
             .clickable(enabled = enabled, onClick = onClick)
+            /**
+             * 2026-12-13 drawBehind 的 lambda 不是 @Composable，
+             * 里面不能读 @Composable 属性 IosSeparator，先在外面取。
+             */
             .drawBehind {
                 if (isLast) return@drawBehind
                 val y = size.height - 0.5.dp.toPx()
                 drawLine(
-                    color = IosSeparator,
+                    color = separatorColor,
                     start = Offset(16.dp.toPx() + 34.dp.toPx() + 12.dp.toPx(), y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx(),
@@ -427,13 +433,15 @@ private fun IosFieldRow(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // 2026-12-13 drawBehind 的 lambda 不是 @Composable，分隔线色先取好。
+    val separatorColor = IosSeparator
     Column(
         Modifier.fillMaxWidth()
             .drawBehind {
                 if (isLast) return@drawBehind
                 val y = size.height - 0.5.dp.toPx()
                 drawLine(
-                    color = IosSeparator,
+                    color = separatorColor,
                     start = Offset(16.dp.toPx(), y),
                     end = Offset(size.width, y),
                     strokeWidth = 0.5.dp.toPx(),

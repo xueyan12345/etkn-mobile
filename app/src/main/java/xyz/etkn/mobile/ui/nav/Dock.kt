@@ -1,5 +1,6 @@
 package xyz.etkn.mobile.ui.nav
 
+import xyz.etkn.mobile.ui.screens.me.iosSecondaryColor
 import xyz.etkn.mobile.ui.screens.me.iosSeparatorColor
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -372,9 +373,12 @@ internal fun Dock(
                  */
                 val tint by animateColorAsState(
                     // 2026-12-05：亮色纯黑、深色浅灰；选中统一 iOS 蓝
+                    /**
+                     * 2026-12-13 5 套主题：选中统一 iOS 蓝；未选中原来写死 #111111，
+                     * 在四种深色下都是黑的看不清，改为按主题的次要文字色。
+                     */
                     if (active) androidx.compose.ui.graphics.Color(0xFF007AFF)
-                    else iosSeparatorColor()
-                    else androidx.compose.ui.graphics.Color(0xFF111111),
+                    else iosSecondaryColor(),
                     label = "dockTint",
                 )
                 // 用户口径（2026-11-22）：长按底栏「我的」弹快捷切号浮层（不跳页，就地切）。

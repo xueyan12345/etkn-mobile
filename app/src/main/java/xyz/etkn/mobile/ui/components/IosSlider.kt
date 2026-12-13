@@ -62,6 +62,8 @@ fun IosSlider(
     height: Dp = 32.dp,
     accent: Color = Color(0xFF007AFF),
 ) {
+    // 2026-12-13 Canvas 的绘制 lambda 不是 @Composable，轨道色要在外面取。
+    val trackColor = iosSeparatorColor()
     Box(modifier.fillMaxWidth().height(height)) {
         Canvas(Modifier.fillMaxSize()) {
             val cy = size.height / 2
@@ -76,7 +78,7 @@ fun IosSlider(
 
             // 未走过：浅灰（iOS systemGray5）
             drawRoundRect(
-                color = iosSeparatorColor(),
+                color = trackColor,
                 topLeft = Offset(inset, cy - trackH / 2),
                 size = Size(usable, trackH),
                 cornerRadius = CornerRadius(r, r),
