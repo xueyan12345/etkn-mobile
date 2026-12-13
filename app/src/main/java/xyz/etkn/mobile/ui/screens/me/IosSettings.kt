@@ -93,7 +93,11 @@ internal fun iosGrabberColor(): Color = if (iosDark()) Color(0xFF48484A) else Co
 
 // ── iOS 系统色 ──
 /** 次要文字色（设置行右侧的值）。其它文件也在用，保留常量名。 */
-internal val IOSValue = Color(0xFF8A8A8E)
+/**
+ * 2026-12-13 次要文字色改为 `@Composable get()`：
+ * 原来是顶层 val 写死浅灰 #8A8A8E，深色主题下压在 #000000 上偏暗。
+ */
+internal val IOSValue: Color @Composable get() = iosSecondaryColor()
 private val IOSGroupBg = Color(0xFFF2F2F7)
 private val IOSCard = Color(0xFFFFFFFF)
 @Composable internal fun iosText(): Color = iosTextColor()

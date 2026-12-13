@@ -93,8 +93,14 @@ import xyz.etkn.mobile.ui.screens.me.IosGroupTitle
  */
 
 // ── iOS 系统色 ──
-private val IosBlue = iosBlueColor()
-private val IosText = iosTextColor()
+//
+// 2026-12-13 这三个颜色改成 `@Composable get()` 属性：
+// 原来是顶层 `private val = iosBlueColor()`，而 iosBlueColor() 本身是
+// @Composable —— 顶层属性初始化不在 Compose 上下文里，编译直接报
+// 「@Composable invocations can only happen from the context of a @Composable function」。
+// 改成 getter 后，每次读取都在 Composable 调用点求值，深浅主题都能跟上。
+private val IosBlue: Color @Composable get() = iosBlueColor()
+private val IosText: Color @Composable get() = iosTextColor()
 private val IosLabel = Color(0xFF8A8A8E)
 private val IosPlaceholder = Color(0xFFC7C7CC)
 private val IosSeparator = Color(0xFFE5E5EA)

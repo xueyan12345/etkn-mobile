@@ -668,6 +668,8 @@ fun NowPlayingScreen() {
              * 布局：一行 44dp，左返回箭头（iOS 蓝），中间留空，右侧预留。
              * 原来那 34dp 的空白被这个按钮行替换掉，整体高度基本不变。
              */
+            // 2026-12-13 Canvas 的绘制 lambda 不是 @Composable，箭头的主题色要在外面取。
+            val backArrowColor = if (isDark) Color.White.copy(alpha = 0.85f) else iosBlueColor()
             Row(
                 Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -686,7 +688,7 @@ fun NowPlayingScreen() {
                                 lineTo(w * 0.88f, h * 0.94f)
                             },
                             // 2026-12-05：深色氛围下白色箭头更协调；浅色仍用 iOS 蓝
-                            color = if (isDark) Color.White.copy(alpha = 0.85f) else iosBlueColor(),
+                            color = backArrowColor,
                             style = androidx.compose.ui.graphics.drawscope.Stroke(
                                 width = 2.2.dp.toPx(),
                                 cap = androidx.compose.ui.graphics.StrokeCap.Round,

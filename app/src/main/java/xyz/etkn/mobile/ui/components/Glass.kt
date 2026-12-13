@@ -238,6 +238,8 @@ fun GlassBackBar(
              * ```
              * 点击区域仍是 44dp（iOS 最小可点尺寸）。
              */
+            // 2026-12-13 Canvas 的绘制 lambda 不是 @Composable，主题色必须先在外面取好。
+            val backArrowColor = iosBlueColor()
             Box(
                 Modifier.size(44.dp).clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
@@ -275,7 +277,7 @@ fun GlassBackBar(
                             lineTo(w * 0.12f, h * 0.5f)
                             lineTo(w * 0.88f, h * 0.92f)
                         },
-                        color = iosBlueColor(),
+                        color = backArrowColor,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(
                             width = stroke,
                             cap = androidx.compose.ui.graphics.StrokeCap.Round,
