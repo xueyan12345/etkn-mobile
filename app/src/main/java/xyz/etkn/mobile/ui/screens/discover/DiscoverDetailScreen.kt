@@ -161,27 +161,25 @@ fun DiscoverDetailScreen(route: DiscoverDetailRoute) {
                         onClick = { nav.to(CloudRoute(item.id, item.kind.wire, item.title)) },
                     )
                     /**
-                     * 2026-12-14 **MADREEL 直达**。
+                     * 2026-12-14 **MADREEL 一步直达资源页**。
                      *
-                     * 用户口径：详情页里本来就有片名和年份，
-                     * 「直接拿着这两个信息自动搜、自动点进对应的详情页」。
-                     * 所以这里只把 `title` / `year` / 类型传进去，
-                     * 站内搜索与点进由内置浏览器的注入脚本完成。
+                     * 站点资源页地址是 `/r/{key}`，key 由
+                     * `1|tmdb|{movie|tv}|{tmdbId}|{season}` 异或后 base64url 得到
+                     * （算法见 [xyz.etkn.mobile.webview.MadreelKey]，已用页面真实链接双向验证）。
+                     * 所以不需要进站搜索、不需要模拟点击，直接拼好地址打开即可。
+                     *
+                     * `item.id` 就是 TMDB ID（探索页数据源就是 TMDB）。
+                     * 拼不出 key（ID 异常）时回落到首页，用户自己搜。
                      */
+                    val madreelUrl = xyz.etkn.mobile.webview.MadreelKey
+                        .resourceUrlForKind(item.kind.wire, item.id.trim().toIntOrNull() ?: 0)
+                        ?: "https://m.dian115.com/"
                     IosActionButton(
                         text = "MADREEL",
                         icon = Icons.Rounded.Public,
                         primary = false,
                         onClick = {
-                            nav.to(
-                                WebViewRoute(
-                                    title = "MADREEL",
-                                    url = "https://m.dian115.com/",
-                                    queryTitle = item.title,
-                                    queryYear = item.year.trim().toIntOrNull() ?: 0,
-                                    queryKind = item.kind.wire,
-                                ),
-                            )
+                            nav.to(WebViewRoute(title = "MADREEL", url = madreelUrl))
                         },
                     )
                 }

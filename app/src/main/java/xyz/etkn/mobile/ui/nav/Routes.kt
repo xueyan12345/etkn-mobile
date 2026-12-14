@@ -65,17 +65,13 @@ import androidx.compose.ui.unit.dp
 /**
  * 2026-12-14 内置浏览器路由。
  *
- * [queryTitle] / [queryYear] 非空时，进入页面后**自动站内搜索并点进详情页**
- * （用户口径：「拿着片名和年份自动搜、自动点进，实在重名同年份分不清再停下来让我点」）。
- * 这两个值来自 ETKN 详情页本身，不需要用户手动选年份。
+ * **不再带检索参数**：MADREEL 的资源页地址是
+ * `/r/{tmdbId+mediaType 的 XOR-base64}`，客户端能直接算出来（见 [MadreelKey]），
+ * 不需要进站后再搜索、再模拟点击（那条路依赖动态 DOM，一改版就断）。
  */
 @Serializable data class WebViewRoute(
     val title: String,
     val url: String,
-    val queryTitle: String = "",
-    val queryYear: Int = 0,
-    /** `movie` / `tv`，用于重名时按类型优先匹配。 */
-    val queryKind: String = "",
 )
 
 /**

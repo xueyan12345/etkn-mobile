@@ -67,7 +67,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Surface
 import xyz.etkn.mobile.webview.LinkPusher
 import xyz.etkn.mobile.webview.LinkSniffer
-import xyz.etkn.mobile.webview.MadreelAutoJump
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -108,13 +107,6 @@ fun MadreelWebScreen(
     title: String,
     url: String,
     onClose: () -> Unit,
-    /**
-     * 2026-12-14 用户口径：详情页里本来就有片名和年份，
-     * 直接拿这两个自动搜、自动点进，重名同年份才停下来让用户点。
-     */
-    queryTitle: String = "",
-    queryYear: Int = 0,
-    queryKind: String = "",
 ) {
     val context = LocalContext.current
     /** ★ 不能叫 settings：`WebView.settings`（WebSettings）会遮蔽同名外层变量。 */
@@ -192,23 +184,12 @@ fun MadreelWebScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     /**
-     * 2026-12-14 **自动直达详情页只跑一次**。
-     *
-     * 不设这道闸，用户从详情页返回或刷新都会被再弹回去。
-     * 命中歧义时 `jumpAmbiguous` 存候选，交给页面弹窗让用户点。
-     */
-    /**
-     * 2026-12-14 **两个 JS 桥必须回到主线程写 Compose 状态**。
-     *
-     * `@JavascriptInterface` 的方法运行在 WebView 的 Binder 线程，
-     * 直接改 `jumpNotice` / `jumpDone` / `jumpAmbiguous` / `sniffed`
-     * 属于跨线程写快照状态 —— 真机表现是「状态不更新」「提示一直挂着」。
-     * 统一 `Handler(mainLooper).post { }`。
+     * 2026-12-14 两个 JS 桥都在 WebView 的 Binder 线程回调，
+     * 写 Compose 状态必须回主线程（`Handler(mainLooper).post`）。
      */
     val uiHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
-    var jumpDone by remember { mutableStateOf(queryTitle.isBlank()) }
-    var jumpAmbiguous by remember { mutableStateOf<List<String>>(emptyList()) }
-    var jumpNotice by remember { mutableStateOf<String?>(null) }
+    /** 当前页面地址（日志用）。 */
+    var pageUrl by remember { mutableStateOf(url) }
 
     val currentUrl by rememberUpdatedState(url)
 
@@ -391,81 +372,6 @@ fun MadreelWebScreen(
                 onClose = onClose,
             )
         }
-        /**
-         * 2026-12-14 搜索提示（「正在搜索…」/「没找到，请手动选」）。
-         * 只一行小字，不抢页面注意力。
-         */
-        /**
-         * 2026-12-14 **提示条不能一直挂着**。
-         *
-         * 真机现象：顶部停在「正在搜索「入夜不再」…」不再更新。
-         * 现在：① 8 秒后自动消失（搜索已经有结果或已失败都不该长期占位）
-         *      ② 点一下立即关掉
-         *      ③ 用户手动操作页面（`jumpDone` 已置位）时也不再显示
-         */
-        jumpNotice?.let { msg ->
-            LaunchedEffect(msg) {
-                kotlinx.coroutines.delay(8000)
-                jumpNotice = null
-            }
-            Text(
-                msg,
-                fontSize = 12.sp,
-                color = iosSecondaryColor(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(iosCardColor())
-                    .clickable { jumpNotice = null }
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-        }
-
-        /**
-         * 2026-12-14 **重名同年份才出现**：列候选让用户点。
-         *
-         * 用户口径：「实在重名同年份分不清再停下来让我点」。
-         * 其它情况（唯一命中）脚本已经自己点进去了，不打扰。
-         */
-        if (jumpAmbiguous.isNotEmpty()) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(iosCardColor())
-                    .padding(12.dp),
-            ) {
-                Text(
-                    "找到 ${jumpAmbiguous.size} 个相近结果，请选择",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = iosTextColor(),
-                )
-                jumpAmbiguous.forEach { text ->
-                    Text(
-                        text,
-                        fontSize = 13.sp,
-                        color = iosBlueColor(),
-                        maxLines = 2,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                jumpAmbiguous = emptyList()
-                                webView?.evaluateJavascript(MadreelAutoJump.clickByText(text), null)
-                            }
-                            .padding(vertical = 8.dp),
-                    )
-                }
-                Text(
-                    "都不是？直接在页面上手动点",
-                    fontSize = 12.sp,
-                    color = iosSecondaryColor(),
-                    modifier = Modifier
-                        .clickable { jumpAmbiguous = emptyList() }
-                        .padding(top = 4.dp, bottom = 2.dp),
-                )
-            }
-        }
-
         if (showPanel) {
             SniffPanel(
                 scale = uiScale,
@@ -519,51 +425,6 @@ fun MadreelWebScreen(
                          * 抓 `a[href]` 与页面正文里的三类链接，命中后
                          * `EtknSniff.postMessage(json)` 回调到这里。
                          */
-                        /**
-                         * 2026-12-14 自动直达详情页的回调桥。
-                         *
-                         * 脚本跑完后回报：`clicked` / `ambiguous` / `timeout`。
-                         * `ambiguous` 时把候选塞给弹窗让用户点（用户口径：
-                         * 「实在重名同年份分不清再停下来让我点」）。
-                         */
-                        addJavascriptInterface(
-                            object {
-                                @android.webkit.JavascriptInterface
-                                fun postMessage(json: String?) {
-                                    if (json.isNullOrBlank()) return
-                                    uiHandler.post {
-                                    runCatching {
-                                        val o = org.json.JSONObject(json)
-                                        val state = o.optString("state")
-                                        val extra = o.optString("extra")
-                                        when (state) {
-                                            "clicked" -> {
-                                                jumpNotice = null
-                                                jumpDone = true
-                                                android.util.Log.i("ETKN-Jump", "已自动点进：$extra")
-                                            }
-                                            "ambiguous" -> {
-                                                val arr = org.json.JSONArray(extra)
-                                                val list = mutableListOf<String>()
-                                                for (i in 0 until arr.length()) {
-                                                    list += arr.optJSONObject(i)?.optString("text").orEmpty()
-                                                }
-                                                jumpAmbiguous = list.filter { it.isNotBlank() }
-                                                jumpDone = true
-                                                android.util.Log.i("ETKN-Jump", "歧义 ${list.size} 条，等用户选")
-                                            }
-                                            "timeout" -> {
-                                                jumpDone = true
-                                                jumpNotice = extra.ifBlank { "没找到对应条目，请手动选择" }
-                                                android.util.Log.i("ETKN-Jump", "超时：$extra")
-                                            }
-                                        }
-                                    }
-                                    }
-                                }
-                            },
-                            "EtknJump",
-                        )
                         addJavascriptInterface(
                             object {
                                 @android.webkit.JavascriptInterface
@@ -595,6 +456,7 @@ fun MadreelWebScreen(
                                 super.onPageStarted(view, u, favicon)
                                 loading = true
                                 canGoBack = view?.canGoBack() == true
+                                android.util.Log.i("ETKN-Jump", "onPageStarted url=$u")
                             }
 
                             override fun onPageFinished(view: WebView?, u: String?) {
@@ -610,17 +472,10 @@ fun MadreelWebScreen(
                                 u?.let { if (it.isNotBlank()) LinkSniffer.classify(it)?.let { k -> sniffed.getOrPut(it) { LinkSniffer.Found(it, k) } } }
                                 view?.evaluateJavascript(LinkSniffer.scannerJs(), null)
                                 /**
-                                 * 2026-12-14 首屏加载完成后触发一次自动搜索直达。
-                                 * 用 `jumpDone` 保证只触发一次（返回/刷新不重复）。
+                                 * 2026-12-14 全程日志（用户要求「一条 ETKN-Jump 都没有」要能查）：
+                                 * 页面加载完成时记下真实地址，便于确认是否真的打开了 `/r/{key}`。
                                  */
-                                if (!jumpDone && queryTitle.isNotBlank()) {
-                                    jumpDone = true
-                                    view?.evaluateJavascript(
-                                        MadreelAutoJump.script(queryTitle, queryYear, queryKind),
-                                        null,
-                                    )
-                                    jumpNotice = "正在搜索「$queryTitle」…"
-                                }
+                                android.util.Log.i("ETKN-Jump", "onPageFinished url=$u canGoBack=${view?.canGoBack()}")
                             }
 
                             /** 站内跳转（含单页路由 pushState）也要同步后退能力。 */
@@ -694,6 +549,7 @@ fun MadreelWebScreen(
             LaunchedEffect(webView, proxyReady) {
                 val wv = webView ?: return@LaunchedEffect
                 if (!proxyReady) return@LaunchedEffect
+                android.util.Log.i("ETKN-Jump", "loadUrl start=$currentUrl")
                 wv.loadUrl(currentUrl)
             }
         }
