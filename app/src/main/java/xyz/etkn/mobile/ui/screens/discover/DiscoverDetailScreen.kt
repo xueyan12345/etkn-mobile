@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -79,6 +81,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
+import xyz.etkn.mobile.ui.nav.WebViewRoute
 
 @Composable
 fun DiscoverDetailScreen(route: DiscoverDetailRoute) {
@@ -100,10 +103,14 @@ fun DiscoverDetailScreen(route: DiscoverDetailRoute) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().glassSource(haze)) {
             item(key = "header", contentType = "header") { DiscoverHeader(item) }
             item(key = "actions", contentType = "actions") {
-                Row(
+                /**
+                 * 2026-12-14 加了第 4 个按钮（MADREEL），窄屏一行放不下。
+                 * 用 `FlowRow` 让它自动换行，绝不把按钮挤出屏幕右侧。
+                 */
+                FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = Etkn.space.screen, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     /**
                      * 2026-11-29（#301）**详情页按钮改成 iOS 语言**。
@@ -152,6 +159,30 @@ fun DiscoverDetailScreen(route: DiscoverDetailRoute) {
                         icon = Icons.Rounded.CloudDownload,
                         primary = false,
                         onClick = { nav.to(CloudRoute(item.id, item.kind.wire, item.title)) },
+                    )
+                    /**
+                     * 2026-12-14 **MADREEL 直达**。
+                     *
+                     * 用户口径：详情页里本来就有片名和年份，
+                     * 「直接拿着这两个信息自动搜、自动点进对应的详情页」。
+                     * 所以这里只把 `title` / `year` / 类型传进去，
+                     * 站内搜索与点进由内置浏览器的注入脚本完成。
+                     */
+                    IosActionButton(
+                        text = "MADREEL",
+                        icon = Icons.Rounded.Public,
+                        primary = false,
+                        onClick = {
+                            nav.to(
+                                WebViewRoute(
+                                    title = "MADREEL",
+                                    url = "https://m.dian115.com/",
+                                    queryTitle = item.title,
+                                    queryYear = item.year.trim().toIntOrNull() ?: 0,
+                                    queryKind = item.kind.wire,
+                                ),
+                            )
+                        },
                     )
                 }
             }

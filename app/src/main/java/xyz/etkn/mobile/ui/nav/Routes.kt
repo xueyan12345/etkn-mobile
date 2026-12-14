@@ -62,7 +62,19 @@ import androidx.compose.ui.unit.dp
  * 用路线参数带标题和地址，避免在页面里写死站点 ——
  * 以后再加别的内置站点不用动导航层。
  */
-@Serializable data class WebViewRoute(val title: String, val url: String)
+/**
+ * 2026-12-14 内置浏览器路由。
+ *
+ * [queryTitle] / [queryYear] 非空时，进入页面后**自动站内搜索并点进详情页**
+ * （用户口径：「拿着片名和年份自动搜、自动点进，实在重名同年份分不清再停下来让我点」）。
+ * 这两个值来自 ETKN 详情页本身，不需要用户手动选年份。
+ */
+@Serializable data class WebViewRoute(
+    val title: String,
+    val url: String,
+    val queryTitle: String = "",
+    val queryYear: Int = 0,
+)
 
 /**
  * 底部 Dock 的图标（2026-11-29，#286）。
