@@ -74,6 +74,8 @@ import androidx.compose.ui.unit.dp
     val url: String,
     val queryTitle: String = "",
     val queryYear: Int = 0,
+    /** `movie` / `tv`，用于重名时按类型优先匹配。 */
+    val queryKind: String = "",
 )
 
 /**

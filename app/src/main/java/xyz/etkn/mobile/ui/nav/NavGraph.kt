@@ -125,6 +125,7 @@ internal fun AppNavHost(controller: NavHostController, tabs: List<TopLevel>, pag
                     onClose = { nav.back() },
                     queryTitle = route.queryTitle,
                     queryYear = route.queryYear,
+                    queryKind = route.queryKind,
                 )
             }
             page<SettingsRoute> { entry ->
