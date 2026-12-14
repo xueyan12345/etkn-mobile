@@ -49,8 +49,15 @@ object MadreelKey {
     /** 明文前缀版本号（源码里的 `po`）。 */
     private const val VERSION = 1
 
-    /** 异或密钥（源码里的 `hn`）。 */
-    private val KEY = byteArrayOf(55, 161, 92, 233)
+    /**
+     * 异或密钥（源码里的 `hn = [55, 161, 92, 233]`）。
+     *
+     * `161` / `233` 超出 Kotlin `Byte` 的有符号范围（-128..127），
+     * 直接写 `byteArrayOf(55, 161, ...)` 会编译失败
+     * （CI: `Argument type mismatch: actual type is 'Int', but 'Byte' was expected`）。
+     * 用 `and 0xFF` 显式截断成无符号字节。
+     */
+    private val KEY = intArrayOf(55, 161, 92, 233)
 
     /**
      * 拼出资源页相对路径：`/r/xxxxxxxx`。
@@ -70,7 +77,7 @@ object MadreelKey {
         val plain = "$VERSION|tmdb|$mt|$tmdbId|$season"
         val bytes = plain.toByteArray(Charsets.UTF_8)
         val xored = ByteArray(bytes.size) { i ->
-            (bytes[i].toInt() xor KEY[i % KEY.size].toInt()).toByte()
+            (bytes[i].toInt() xor KEY[i % KEY.size]).toByte()
         }
         val b64 = Base64.encodeToString(xored, Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING)
         return "/r/$b64"
@@ -95,7 +102,7 @@ object MadreelKey {
         val pad = "=".repeat((4 - key.length % 4) % 4)
         val raw = Base64.decode(key.replace('-', '+').replace('_', '/') + pad, Base64.NO_WRAP)
         val plain = ByteArray(raw.size) { i ->
-            (raw[i].toInt() xor KEY[i % KEY.size].toInt()).toByte()
+            (raw[i].toInt() xor KEY[i % KEY.size]).toByte()
         }
         String(plain, Charsets.UTF_8)
     }.getOrNull()
