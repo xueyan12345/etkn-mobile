@@ -78,6 +78,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.width
+import xyz.etkn.mobile.ui.screens.me.iosDark
 
 /**
  * 2026-12-14 用户口径：**内置浏览器（MADREEL）**。
@@ -176,6 +178,8 @@ fun MadreelWebScreen(
      */
     val sniffed = remember { androidx.compose.runtime.mutableStateMapOf<String, LinkSniffer.Found>() }
     val pushState = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    /** 协程作用域：intake 里的校验要用，必须在它之前声明。 */
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     /**
      * 2026-12-14 **115 链接有效性**（按 URL 缓存）。
      *
@@ -225,8 +229,7 @@ fun MadreelWebScreen(
         shortEdge < 720.dp -> 1.12f
         else -> 1.24f
     }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-
+    
     /**
      * 2026-12-14 两个 JS 桥都在 WebView 的 Binder 线程回调，
      * 写 Compose 状态必须回主线程（`Handler(mainLooper).post`）。
