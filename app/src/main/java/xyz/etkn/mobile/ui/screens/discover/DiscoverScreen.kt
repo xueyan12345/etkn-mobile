@@ -505,7 +505,14 @@ private fun DiscoverTopBar(
                     height = 38.dp,
                     fontSize = 15.sp,
                 )
-                MadreelEntry(onClick = onMadreel)
+                /**
+                 * 2026-12-14 **删掉这一处 MADREEL 入口**。
+                 *
+                 * 修的是「同一屏出现两个 MADREEL 按钮」：
+                 * 第一行（豆瓣榜单｜豆瓣｜TMDb）右侧一个，
+                 * 第二行（电影｜剧集）右侧又一个，用户明确要求只留一个。
+                 * 保留第二行那个（跟搜索/筛选图标同排，位置更顺手）。
+                 */
             }
         }
         /**

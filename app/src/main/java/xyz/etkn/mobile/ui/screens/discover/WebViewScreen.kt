@@ -197,6 +197,15 @@ fun MadreelWebScreen(
      * 不设这道闸，用户从详情页返回或刷新都会被再弹回去。
      * 命中歧义时 `jumpAmbiguous` 存候选，交给页面弹窗让用户点。
      */
+    /**
+     * 2026-12-14 **两个 JS 桥必须回到主线程写 Compose 状态**。
+     *
+     * `@JavascriptInterface` 的方法运行在 WebView 的 Binder 线程，
+     * 直接改 `jumpNotice` / `jumpDone` / `jumpAmbiguous` / `sniffed`
+     * 属于跨线程写快照状态 —— 真机表现是「状态不更新」「提示一直挂着」。
+     * 统一 `Handler(mainLooper).post { }`。
+     */
+    val uiHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var jumpDone by remember { mutableStateOf(queryTitle.isBlank()) }
     var jumpAmbiguous by remember { mutableStateOf<List<String>>(emptyList()) }
     var jumpNotice by remember { mutableStateOf<String?>(null) }
@@ -386,7 +395,19 @@ fun MadreelWebScreen(
          * 2026-12-14 搜索提示（「正在搜索…」/「没找到，请手动选」）。
          * 只一行小字，不抢页面注意力。
          */
+        /**
+         * 2026-12-14 **提示条不能一直挂着**。
+         *
+         * 真机现象：顶部停在「正在搜索「入夜不再」…」不再更新。
+         * 现在：① 8 秒后自动消失（搜索已经有结果或已失败都不该长期占位）
+         *      ② 点一下立即关掉
+         *      ③ 用户手动操作页面（`jumpDone` 已置位）时也不再显示
+         */
         jumpNotice?.let { msg ->
+            LaunchedEffect(msg) {
+                kotlinx.coroutines.delay(8000)
+                jumpNotice = null
+            }
             Text(
                 msg,
                 fontSize = 12.sp,
@@ -394,6 +415,7 @@ fun MadreelWebScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(iosCardColor())
+                    .clickable { jumpNotice = null }
                     .padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
@@ -509,6 +531,7 @@ fun MadreelWebScreen(
                                 @android.webkit.JavascriptInterface
                                 fun postMessage(json: String?) {
                                     if (json.isNullOrBlank()) return
+                                    uiHandler.post {
                                     runCatching {
                                         val o = org.json.JSONObject(json)
                                         val state = o.optString("state")
@@ -536,6 +559,7 @@ fun MadreelWebScreen(
                                             }
                                         }
                                     }
+                                    }
                                 }
                             },
                             "EtknJump",
@@ -545,13 +569,15 @@ fun MadreelWebScreen(
                                 @android.webkit.JavascriptInterface
                                 fun postMessage(json: String?) {
                                     if (json.isNullOrBlank()) return
-                                    runCatching {
-                                        val arr = org.json.JSONArray(json)
-                                        for (i in 0 until arr.length()) {
-                                            val u = arr.optString(i)
-                                            if (u.isBlank()) continue
-                                            LinkSniffer.classify(u)?.let { kind ->
-                                                sniffed.getOrPut(u) { LinkSniffer.Found(u, kind) }
+                                    uiHandler.post {
+                                        runCatching {
+                                            val arr = org.json.JSONArray(json)
+                                            for (i in 0 until arr.length()) {
+                                                val u = arr.optString(i)
+                                                if (u.isBlank()) continue
+                                                LinkSniffer.classify(u)?.let { kind ->
+                                                    sniffed.getOrPut(u) { LinkSniffer.Found(u, kind) }
+                                                }
                                             }
                                         }
                                     }

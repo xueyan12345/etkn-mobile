@@ -570,7 +570,14 @@ internal fun Controls(
                             color = Color.White,
                             radius = thumbR,
                             center = androidx.compose.ui.geometry.Offset(
-                                (size.width * progress).coerceIn(thumbR, size.width - thumbR),
+                                /**
+                                 * 2026-12-14 和缓冲条那个崩溃同源：上下界都是动态值，
+                                 * 极窄画布（width < 2*thumbR）时上界会小于下界，
+                                 * `coerceIn` 直接抛 IllegalArgumentException。
+                                 * 上界自己也夹一下。
+                                 */
+                                (size.width * progress)
+                                    .coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR)),
                                 cy,
                             ),
                         )

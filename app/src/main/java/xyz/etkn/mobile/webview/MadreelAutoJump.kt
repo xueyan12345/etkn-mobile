@@ -75,7 +75,37 @@ object MadreelAutoJump {
             var st = getComputedStyle(el);
             return st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
           }
-          /** 找搜索入口：按钮/图标的 aria-label、title、class 里含 search。 */
+          /**
+           * 找搜索入口。
+           *
+           * 2026-12-14 修「首页不弹搜索框」：
+           * 真机实测 MADREEL 右上角是**纯 SVG 放大镜按钮**，没有
+           * `aria-label` / `title` / `class=search`，原来直接返回 null，
+           * 于是一直停在「正在搜索…」不动。
+           *
+           * 现在三层：
+           * ① 语义匹配（aria-label/title/class/placeholder 含 search|搜索）
+           * ② 拿到元素后**向上找最近的可点击容器**再点
+           *    （`<svg>` 自己点了没反应，要点包它的 `button`）
+           * ③ 兜底：页面顶部 140px 内、含 `<circle>`（放大镜镜头）的
+           *    `button/a/[role=button]`，排除头像 `<img>` 与铃铛角标
+           */
+          function clickableOf(el) {
+            if (!el) return null;
+            if (el.closest) {
+              return el.closest('button, a, [role="button"]') || el;
+            }
+            return el;
+          }
+          function fireClick(el) {
+            if (!el) return;
+            try { el.click(); } catch (e) {}
+            try {
+              el.dispatchEvent(new MouseEvent('click', {
+                bubbles: true, cancelable: true, view: window,
+              }));
+            } catch (e) {}
+          }
           function findSearchTrigger() {
             var all = document.querySelectorAll('button, a, [role="button"], svg, i, span');
             for (var i = 0; i < all.length; i++) {
@@ -84,7 +114,23 @@ object MadreelAutoJump {
                          (el.getAttribute('title') || '') + ' ' +
                          (el.getAttribute('class') || '') + ' ' +
                          (el.getAttribute('placeholder') || '');
-              if (/search|搜索/i.test(hint) && visible(el)) return el;
+              if (/search|搜索/i.test(hint) && visible(el)) return clickableOf(el);
+            }
+            /* ② 兜底：顶部区域里带 circle 的 SVG 按钮 = 放大镜 */
+            var btns = document.querySelectorAll('button, a, [role="button"]');
+            for (var j = 0; j < btns.length; j++) {
+              var b = btns[j];
+              if (!visible(b)) continue;
+              var r = b.getBoundingClientRect();
+              if (r.top < 0 || r.top > 140) continue;
+              /* 排除头像（内含 img）与通知铃铛（带数字角标） */
+              if (b.querySelector('img')) continue;
+              if (/avatar|avatar|bell|notification|badge/i.test(b.className || '')) continue;
+              /* 放大镜特征：有 svg + circle，或 path 数量很少 */
+              var svg = b.querySelector('svg');
+              if (!svg) continue;
+              var circles = svg.querySelectorAll('circle');
+              if (circles.length >= 1) return b;
             }
             return null;
           }
@@ -102,6 +148,13 @@ object MadreelAutoJump {
             else input.value = text;
             input.dispatchEvent(new Event('input', { bubbles: true }));
             input.dispatchEvent(new Event('change', { bubbles: true }));
+            /**
+             * 2026-12-14 组件刚挂载时首次事件可能被忽略，
+             * 120ms 后再补一次 input，确保站内联想真的被触发。
+             */
+            setTimeout(function () {
+              try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+            }, 120);
           }
           function pressEnter(el) {
             ['keydown', 'keypress', 'keyup'].forEach(function (t) {
@@ -173,9 +226,16 @@ object MadreelAutoJump {
               return;
             }
             if (!input && tried === 0) {
-              /** 还没打开搜索框：点右上角放大镜 */
+              /**
+               * 2026-12-14 **空白页不消耗重试**：
+               * 首屏可能还没 render 完，body 里一个字都没有，
+               * 这时去找搜索按钮必然找不到。等 DOM 有内容再开始。
+               */
+              var bodyText = document.body ? (document.body.innerText || '') : '';
+              if (bodyText.trim().length === 0) return;
+              /** 还没打开搜索框：点右上角放大镜（含向上找可点容器） */
               var trig = findSearchTrigger();
-              if (trig) { trig.click(); }
+              if (trig) { fireClick(trig); }
               return;
             }
             /** 已经在结果页：找候选 */

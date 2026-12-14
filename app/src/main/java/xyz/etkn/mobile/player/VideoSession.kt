@@ -2686,13 +2686,25 @@ class VideoSession(
                 if (durMs <= 0 || totalB <= 0) {
                     posMs
                 } else {
-                    val posBytes = (totalB.toDouble() * posMs.toDouble() / durMs.toDouble()).toLong()
+                    /**
+                     * 2026-12-14 **posBytes 必须立刻夹到 [0, totalB]**。
+                     *
+                     * 用户拖到片尾时 `posMs` 可能已略超 `durMs`，算出
+                     * `posBytes > totalB`（真机崩溃日志：
+                     * `Cannot coerce value to an empty range:
+                     *  maximum 287610053 is less than minimum 287610329`）。
+                     * 后面任何 `coerceIn(posBytes, totalB)` 都会因为下界 > 上界抛
+                     * `IllegalArgumentException`，而且是主线程，直接闪退。
+                     */
+                    val posBytes = (totalB.toDouble() * posMs.toDouble() / durMs.toDouble())
+                        .toLong()
+                        .coerceIn(0L, totalB)
                     /**
                      * 用户口径（2026-11-27）**官方 getCachedBytes**（CacheWriter 自己就用这个）。
                      * 语义 = 从播放位置往后，本地真实可读的字节数。
                      */
                     val landed = xyz.etkn.mobile.player.cache.VideoCache
-                        .cachedBytesFrom(currentItem.id, posBytes, totalB - posBytes)
+                        .cachedBytesFrom(currentItem.id, posBytes, (totalB - posBytes).coerceAtLeast(0L))
                     /**
                      * 2026-12-14 **把「正在写但还没落盘」的进度也算进去**。
                      *
@@ -2705,7 +2717,8 @@ class VideoSession(
                      * 夹一下防止它跑到播放点之前（换集瞬间可能读到旧值）。
                      */
                     val inflight = xyz.etkn.mobile.player.cache.VideoCache.preloadWrittenBytes()
-                        .coerceIn(posBytes, totalB)
+                        /** 2026-12-14 双重兜底：上界自己也保证不小于下界。 */
+                        .coerceIn(posBytes, totalB.coerceAtLeast(posBytes))
                     val ahead = maxOf(landed, inflight - posBytes).coerceAtLeast(0L)
                     if (ahead <= 0) {
                         posMs
