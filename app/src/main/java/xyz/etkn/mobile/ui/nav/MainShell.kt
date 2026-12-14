@@ -67,6 +67,11 @@ import xyz.etkn.mobile.ui.screens.music.MiniPlayer
 import xyz.etkn.mobile.ui.theme.Etkn
 import xyz.etkn.mobile.ui.theme.LocalSettings
 import xyz.etkn.mobile.ui.common.isTabletDevice
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalDensity
 
 /** Space screens must leave at the bottom for the floating dock / mini player. */
 val LocalBottomInset = staticCompositionLocalOf { 0.dp }
@@ -187,8 +192,56 @@ fun MainShell(session: ActiveSession) {
         LocalWindowLayout provides layout,
         LocalItemMenu provides itemMenu,
     ) {
+        /**
+         * 2026-12-14 底部区块（迷你播放条 + Dock）占用的**像素高度**，
+         * 由 Column 自己 `onGloballyPositioned` 量出来，供拦截层使用。
+         */
+        var dockBlockHeight by remember { mutableIntStateOf(0) }
         Box(Modifier.fillMaxSize()) {
             AppNavHost(controller, tabs, pager, verticalTabs = side, modifier = Modifier.fillMaxSize().glassSource(hazeState))
+            /**
+             * 2026-12-14 **底部留白区域禁止穿透点击**。
+             *
+             * ## 现象（用户真机截图指出）
+             *
+             * 音乐页里，迷你播放条与 Dock 之间的缝隙、Dock 左右两侧、
+             * Dock 下方到底部安全区，这几块看着是空白，但点下去会穿透到
+             * 底层的歌曲列表并触发播放。其他页面 Dock 左右/下方也一样。
+             *
+             * ## 做法
+             *
+             * 在 `AppNavHost` **之上**、`MiniPlayer` / `Dock` 所在 `Column`
+             * **之下**铺一层全宽的透明触摸拦截：
+             * ```text
+             * 起点 = 迷你条顶部（有迷你条时）或 Dock 顶部（没有时）
+             * 终点 = 屏幕底
+             * ```
+             * 高度用 `onGloballyPositioned` 实测，不写死。
+             * 层级：放在 `AppNavHost` **之后**、`Column` **之前** ——
+             * 它盖住的是内容区，`MiniPlayer` / `Dock` 又压在它上面，
+             * 所以栏本身照常可点，只有栏外的空隙被吃掉。
+             */
+            if (dockVisible) {
+                val density = LocalDensity.current
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(with(density) { dockBlockHeight.toDp() })
+                        /**
+                         * 在 Initial 阶段就消费：此时底层 `LazyColumn` 还没看到事件，
+                         * 也就不会起滚动手势、不会触发点击。
+                         */
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        },
+                )
+            }
             AnimatedVisibility(
                 sideVisible,
                 modifier = Modifier.align(Alignment.CenterStart)
@@ -221,7 +274,15 @@ fun MainShell(session: ActiveSession) {
                      * 它是浮在内容上的卡片，需要留白；Dock 是底部导航条，
                      * 按用户要求铺到底。
                      */
-                    .padding(bottom = if (dockVisible) 10.dp else 12.dp),
+                    .padding(bottom = if (dockVisible) 10.dp else 12.dp)
+                    /**
+                     * 2026-12-14 量出这块（迷你条 + Dock + 内边距）的总高，
+                     * 拦截层按这个高度铺满，不写死 dp。
+                     */
+                    .onGloballyPositioned { coords ->
+                        val h = coords.size.height
+                        if (h != dockBlockHeight) dockBlockHeight = h
+                    },
             ) {
                 AnimatedVisibility(showMini, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
                     // 迷你条保持原来的左右留白（它是浮在内容上的卡片，不是通栏导航条）

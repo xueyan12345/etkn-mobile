@@ -70,6 +70,7 @@ import xyz.etkn.mobile.webview.LinkSniffer
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Close
 import xyz.etkn.mobile.webview.TgChannelPusher
 import xyz.etkn.mobile.ui.screens.me.iosFieldColor
 import androidx.compose.ui.graphics.Color
@@ -132,7 +133,15 @@ fun MadreelWebScreen(
     /** 阻断态：代理没准备好就不加载，避免直连泄露真实 IP。 */
     var blocked by remember { mutableStateOf<String?>(null) }
     /** 代理是否已真正生效（或本来就不需要代理）。false 时绝不 loadUrl。 */
-    var proxyReady by remember { mutableStateOf(false) }
+    /**
+     * 2026-12-14 **无代理时直接放行**。
+     *
+     * 原来初始恒为 false，即使 `proxy == null` 也要先跑一轮
+     * `LaunchedEffect`（清 override）再进第二轮才 `loadUrl` ——
+     * 白白多一个组合帧，用户感知就是「点了 MADREEL 要等一下」。
+     * 现在没代理时初始就是 true，`factory` 里直接加载。
+     */
+    var proxyReady by remember { mutableStateOf(proxy == null) }
     /** 每次点「重试」+1，触发重新走一遍代理准备流程。 */
     var attempt by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -167,6 +176,41 @@ fun MadreelWebScreen(
      */
     val sniffed = remember { androidx.compose.runtime.mutableStateMapOf<String, LinkSniffer.Found>() }
     val pushState = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    /**
+     * 2026-12-14 **115 链接有效性**（按 URL 缓存）。
+     *
+     * 嗅探到 Share115 的那一刻就发一次校验；失效的标红 + 红叉 + 禁止推送。
+     * 只查 115（磁力 / ED2K 没有这种公开校验接口）。
+     */
+    val shareState = remember {
+        androidx.compose.runtime.mutableStateMapOf<String, xyz.etkn.mobile.webview.ShareLinkValidator.State>()
+    }
+    /**
+     * 收一条链接进来，必要时立刻校验。
+     *
+     * 三处入口（onPageFinished / shouldOverrideUrlLoading / EtknSniff）最终都调它，
+     * 保证「嗅探到就查」，不重复查（同一 URL 只查一次）。
+     */
+    val intake: (String) -> Unit = intake@{ raw ->
+        val u = raw.trim()
+        if (u.isBlank()) return@intake
+        val kind = LinkSniffer.classify(u) ?: return@intake
+        sniffed.getOrPut(u) { LinkSniffer.Found(u, kind) }
+        if (kind != LinkSniffer.Kind.Share115) return@intake
+        if (shareState.containsKey(u)) return@intake
+        shareState[u] = xyz.etkn.mobile.webview.ShareLinkValidator.State.Checking
+        scope.launch {
+            val r = xyz.etkn.mobile.webview.ShareLinkValidator.check(
+                url = u,
+                proxyEnabled = appSettings.webProxyEnabled,
+                proxyRaw = appSettings.webProxyUrl,
+                proxyUser = appSettings.webProxyUser,
+                proxyPass = appSettings.webProxyPass,
+            )
+            shareState[u] = r.state
+            android.util.Log.i("ETKN-Sniff", "115 校验 ${r.state} $u ${r.reason}")
+        }
+    }
     var showPanel by remember { mutableStateOf(false) }
     var pushing by remember { mutableStateOf(false) }
     var pushSummary by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -190,6 +234,14 @@ fun MadreelWebScreen(
     val uiHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     /** 当前页面地址（日志用）。 */
     var pageUrl by remember { mutableStateOf(url) }
+    /**
+     * 2026-12-14 **首帧遮罩**。
+     *
+     * WebView 的原生 Surface 在 Chromium 渲染出第一帧之前是黑的，
+     * 在 NavHost 的淡入期间会露出来 —— 用户看到的就是「中间闪一下黑影」。
+     * 用一层与主题同色的遮罩盖住，`onPageCommitVisible`（或进度 ≥85%）时淡出。
+     */
+    var veilVisible by remember { mutableStateOf(true) }
 
     val currentUrl by rememberUpdatedState(url)
 
@@ -335,17 +387,42 @@ fun MadreelWebScreen(
     }
 
     Column(Modifier.fillMaxSize().background(iosBgColor())) {
+        /**
+         * 2026-12-14 顶栏按钮失效态：当前嗅探到的 115 里**有失效的**就变红+红叉。
+         * 依据：用户要求「失效变红并画红叉」。
+         */
+        val hasInvalid115 = sniffed.values.any { f ->
+            f.kind == LinkSniffer.Kind.Share115 &&
+                shareState[f.url] == xyz.etkn.mobile.webview.ShareLinkValidator.State.Invalid
+        }
         WebTopBar(
             title = title,
             loading = loading,
             progress = progress,
             scale = uiScale,
+            sniffInvalid = hasInvalid115,
             /** 2026-12-14（第 2 版）嗅探数量交给顶栏渲染推送按钮；0 时不占位。 */
             sniffCount = sniffed.size,
             sniffPushing = pushing,
             onSniffClick = {
-                if (sniffed.size == 1) pushToChannel(listOf(sniffed.values.first()))
-                else if (sniffed.isNotEmpty()) showPanel = true
+                val only = sniffed.values.singleOrNull()
+                /**
+                 * 单条且已判定失效 → 不推，直接提示（用户要求「已阻止推送」）。
+                 * 多条的照旧开面板，由每条自己的状态决定能不能推。
+                 */
+                if (only != null && only.kind == LinkSniffer.Kind.Share115 &&
+                    shareState[only.url] == xyz.etkn.mobile.webview.ShareLinkValidator.State.Invalid
+                ) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "该 115 分享链接已失效，已阻止推送",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                } else if (only != null) {
+                    pushToChannel(listOf(only))
+                } else if (sniffed.isNotEmpty()) {
+                    showPanel = true
+                }
             },
             onBack = {
                 val wv = webView
@@ -380,13 +457,22 @@ fun MadreelWebScreen(
                 pushing = pushing,
                 onDismiss = { showPanel = false },
                 onPushOne = { item -> pushToChannel(listOf(item)) },
-                onPushAll = { pushToChannel(sniffed.values.toList()) },
+                shareState = shareState,
                 summary = pushSummary,
             )
         }
 
 
         if (blocked == null) {
+            /**
+             * 2026-12-14 **首帧遮罩**（与 WebView 同层、盖在它上面）。
+             *
+             * 用 `Box` 包住 `AndroidView`，遮罩是它的兄弟且在上层：
+             * 淡出走 `AnimatedVisibility(fadeOut)`，颜色取 `iosBgColor()`，
+             * 中间放一个轻量的 `LinearProgressIndicator`（不铺满、不闪烁）。
+             * 遮罩消失后完全不参与布局（`android:visibility` 归零），不影响点击。
+             */
+            Box(Modifier.fillMaxWidth().weight(1f)) {
             AndroidView(
                 /** 网页区占满剩余高度，并避开底部导航条与输入法。 */
                 modifier = Modifier
@@ -399,6 +485,17 @@ fun MadreelWebScreen(
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        /**
+                         * 2026-12-14 **底色必须和主题一致**。
+                         *
+                         * WebView 默认背景是白的，而原生 Surface 首帧是黑的，
+                         * 在淡入过渡里会闪一下黑块。设成与 `iosBgColor()` 同色后，
+                         * 未渲染区域看起来就是页面底色，不再突兀。
+                         */
+                        setBackgroundColor(
+                            if (iosDark()) android.graphics.Color.BLACK
+                            else android.graphics.Color.parseColor("#F2F2F7"),
                         )
                         val self: WebView = this
                         // 显式 this@apply.settings：WebView.settings 会遮蔽同名外层变量。
@@ -434,11 +531,8 @@ fun MadreelWebScreen(
                                         runCatching {
                                             val arr = org.json.JSONArray(json)
                                             for (i in 0 until arr.length()) {
-                                                val u = arr.optString(i)
-                                                if (u.isBlank()) continue
-                                                LinkSniffer.classify(u)?.let { kind ->
-                                                    sniffed.getOrPut(u) { LinkSniffer.Found(u, kind) }
-                                                }
+                                                /** 统一走 intake：入列表 + 115 立刻校验。 */
+                                                intake(arr.optString(i))
                                             }
                                         }
                                     }
@@ -459,9 +553,20 @@ fun MadreelWebScreen(
                                 android.util.Log.i("ETKN-Jump", "onPageStarted url=$u")
                             }
 
+                            /**
+                             * 2026-12-14 Chromium 真正画出首帧的回调，
+                             * 比 `onPageFinished` 早，遮罩在这里就开始淡出最自然。
+                             */
+                            override fun onPageCommitVisible(view: WebView?, u: String?) {
+                                super.onPageCommitVisible(view, u)
+                                veilVisible = false
+                                android.util.Log.i("ETKN-Jump", "onPageCommitVisible url=$u")
+                            }
+
                             override fun onPageFinished(view: WebView?, u: String?) {
                                 super.onPageFinished(view, u)
                                 loading = false
+                                veilVisible = false
                                 canGoBack = view?.canGoBack() == true
                                 runCatching { CookieManager.getInstance().flush() }
                                 /**
@@ -469,7 +574,7 @@ fun MadreelWebScreen(
                                  * ① 当前 URL 本身就是一条资源链接（用户点进来就是这个）
                                  * ② 注入扫描脚本，处理页面里的链接（含后续动态插入）
                                  */
-                                u?.let { if (it.isNotBlank()) LinkSniffer.classify(it)?.let { k -> sniffed.getOrPut(it) { LinkSniffer.Found(it, k) } } }
+                                u?.let { intake(it) }
                                 view?.evaluateJavascript(LinkSniffer.scannerJs(), null)
                                 /**
                                  * 2026-12-14 全程日志（用户要求「一条 ETKN-Jump 都没有」要能查）：
@@ -500,7 +605,7 @@ fun MadreelWebScreen(
                                  */
                                 val kind = LinkSniffer.classify(target)
                                 if (kind != null) {
-                                    sniffed.getOrPut(target) { LinkSniffer.Found(target, kind) }
+                                    intake(target)
                                     if (kind != LinkSniffer.Kind.Share115) {
                                         android.widget.Toast.makeText(
                                             context,
@@ -536,6 +641,8 @@ fun MadreelWebScreen(
                                 super.onProgressChanged(view, newProgress)
                                 progress = newProgress / 100f
                                 if (newProgress >= 100) loading = false
+                                /** 2026-12-14 兜底：个别页面不发 commitVisible，进度到 85% 也放行。 */
+                                if (newProgress >= 85) veilVisible = false
                             }
                         }
                         webView = this
@@ -551,6 +658,21 @@ fun MadreelWebScreen(
                 if (!proxyReady) return@LaunchedEffect
                 android.util.Log.i("ETKN-Jump", "loadUrl start=$currentUrl")
                 wv.loadUrl(currentUrl)
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = veilVisible,
+                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(80)),
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(Modifier.fillMaxSize().background(iosBgColor()), contentAlignment = Alignment.Center) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.width((120 * uiScale).dp).height((3 * uiScale).dp),
+                        color = iosBlueColor(),
+                        trackColor = iosSeparatorColor(),
+                    )
+                }
+            }
             }
         }
     }
@@ -574,6 +696,8 @@ private fun TopBarPushButton(
     scale: Float,
     count: Int,
     pushing: Boolean,
+    /** 2026-12-14 有失效的 115 链接时整块变红 + 红叉。 */
+    invalid: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -581,23 +705,23 @@ private fun TopBarPushButton(
             .padding(horizontal = (2 * scale).dp)
             .height((28 * scale).dp)
             .clip(RoundedCornerShape((999 * scale).dp))
-            .background(Color(0x14007AFF))
+            .background(if (invalid) Color(0x18FF3B30) else Color(0x14007AFF))
             .clickable(enabled = !pushing, onClick = onClick)
             .padding(horizontal = (10 * scale).dp, vertical = (5 * scale).dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy((4 * scale).dp),
     ) {
-        /** 纸飞机（发送）图标：用现有 Material 图标里最接近的 Send。 */
+        /** 失效时换成红叉；否则用纸飞机（发送）。 */
         Icon(
-            Icons.AutoMirrored.Rounded.Send,
-            contentDescription = "推送",
-            tint = Color(0xFF007AFF),
+            if (invalid) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.Send,
+            contentDescription = if (invalid) "已失效" else "推送",
+            tint = if (invalid) Color(0xFFFF3B30) else Color(0xFF007AFF),
             modifier = Modifier.size((14 * scale).dp),
         )
         Text(
-            if (pushing) "…" else "推送 $count",
+            if (pushing) "…" else if (invalid) "已失效 $count" else "推送 $count",
             fontSize = (13f * scale).sp,
-            color = Color(0xFF007AFF),
+            color = if (invalid) Color(0xFFFF3B30) else Color(0xFF007AFF),
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
@@ -608,7 +732,7 @@ private fun TopBarPushButton(
  * 2026-12-14（第 2 版）**嗅探列表面板**。
  *
  * 三类链接现在走同一条通道（TG 监听频道），所以不再按类型分组按钮，
- * 只保留「全部推送」一个入口 + 每条的独立推送与状态。
+ * 只保留每条各自的「推送」；**没有**批量入口（用户明确要求）。
  */
 @Composable
 private fun SniffPanel(
@@ -619,7 +743,8 @@ private fun SniffPanel(
     summary: Pair<Boolean, String>?,
     onDismiss: () -> Unit,
     onPushOne: (LinkSniffer.Found) -> Unit,
-    onPushAll: () -> Unit,
+    /** 2026-12-14 115 有效性（按 URL）。失效的整行标红、画红叉、禁止推送。 */
+    shareState: Map<String, xyz.etkn.mobile.webview.ShareLinkValidator.State>,
 ) {
     val shares = found.count { it.kind == LinkSniffer.Kind.Share115 }
     val others = found.size - shares
@@ -670,28 +795,54 @@ private fun SniffPanel(
                         .padding(horizontal = (16 * scale).dp, vertical = (10 * scale).dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    /**
+                     * 2026-12-14 失效态：标题/链接文字变红，左边加红叉。
+                     * 依据用户要求「整行标题/链接文本显示红色，画一个红叉」。
+                     */
+                    val invalid = item.kind == LinkSniffer.Kind.Share115 &&
+                        shareState[item.url] == xyz.etkn.mobile.webview.ShareLinkValidator.State.Invalid
+                    if (invalid) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "链接已失效",
+                            tint = Color(0xFFFF3B30),
+                            modifier = Modifier
+                                .size((14 * scale).dp)
+                                .padding(end = (2 * scale).dp),
+                        )
+                    }
+                    Column(Modifier.weight(1f).padding(start = if (invalid) (4 * scale).dp else 0.dp)) {
                         Text(
                             "${item.kind.label} · ${item.short}",
                             fontSize = (13 * scale).sp,
-                            color = iosSecondaryColor(),
+                            color = if (invalid) Color(0xFFFF3B30) else iosSecondaryColor(),
                             maxLines = 2,
                         )
-                        state[item.url]?.let { st ->
+                        val label = when {
+                            invalid -> "链接已失效"
+                            shareState[item.url] == xyz.etkn.mobile.webview.ShareLinkValidator.State.Checking -> "检测中…"
+                            else -> state[item.url]
+                        }
+                        label?.let { st ->
                             Text(
                                 st,
                                 fontSize = (12 * scale).sp,
-                                color = if (st == "已推送") Color(0xFF34C759) else iosBlueColor(),
+                                color = when {
+                                    invalid -> Color(0xFFFF3B30)
+                                    st == "已推送" -> Color(0xFF34C759)
+                                    else -> iosBlueColor()
+                                },
                                 modifier = Modifier.padding(top = (2 * scale).dp),
                             )
                         }
                     }
+                    /** 失效的条目不显示「推送」（禁点），换成灰色「失效」。 */
                     Text(
-                        "推送",
+                        if (invalid) "失效" else "推送",
                         fontSize = (14 * scale).sp,
-                        color = if (pushing) iosSecondaryColor() else iosBlueColor(),
+                        color = if (invalid || pushing) iosSecondaryColor() else iosBlueColor(),
                         modifier = Modifier
-                            .clickable(enabled = !pushing) { onPushOne(item) }
+                            .clickable(enabled = !pushing && !invalid) { onPushOne(item) }
                             .padding(start = (10 * scale).dp, top = (6 * scale).dp, bottom = (6 * scale).dp),
                     )
                 }
@@ -712,22 +863,12 @@ private fun SniffPanel(
             )
         }
 
-        Box(
-            Modifier.fillMaxWidth()
-                .padding(horizontal = (16 * scale).dp, vertical = (10 * scale).dp)
-                .height((38 * scale).dp)
-                .clip(RoundedCornerShape((10 * scale).dp))
-                .background(Color(0x14007AFF))
-                .clickable(enabled = !pushing, onClick = onPushAll),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "全部推送至 TG 频道（${found.size}）",
-                fontSize = (13 * scale).sp,
-                color = Color(0xFF007AFF),
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+        /**
+         * 2026-12-14 **不提供「全部推送」**。
+         *
+         * 用户口径：多链接时只允许逐条推，避免一键把一堆链接（含已失效的）
+         * 全塞进频道。所以这里没有批量入口。
+         */
     }
 }
 
@@ -800,6 +941,8 @@ private fun WebTopBar(
     /** 2026-12-14（第 2 版）嗅探到的链接数；0 时按钮完全不出现（不占位）。 */
     sniffCount: Int,
     sniffPushing: Boolean,
+    /** 2026-12-14 有失效 115 时按钮变红。 */
+    sniffInvalid: Boolean = false,
     onSniffClick: () -> Unit,
     onBack: () -> Unit,
     onClose: () -> Unit,
@@ -834,6 +977,7 @@ private fun WebTopBar(
                     scale = scale,
                     count = sniffCount,
                     pushing = sniffPushing,
+                    invalid = sniffInvalid,
                     onClick = onSniffClick,
                 )
             }

@@ -162,13 +162,81 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
             runCatching { api.discoverQuery(kind, filter.body(kind, target)) }
                 .onSuccess { result ->
                     page = target
-                    result.items.forEach(graph.discover::put)
+                    /**
+                     * 2026-12-14 **TMDb 关键词搜索要客户端补筛补排**。
+                     *
+                     * 现象：搜索后右上角筛选红点有数字、条件也填了，
+                     * 但结果没被过滤也没排序。
+                     *
+                     * 根因：`filter.body()` 把 query / sort_by / with_genres /
+                     * release_date_gte / vote_average_gte 全发给 `/api/tv/discover`，
+                     * 但服务端对 TMDb 原生关键词搜索（`/search/movie`、`/search/tv`）
+                     * **不支持这些参数**，只会按相关度返回原始结果。
+                     *
+                     * 所以在这条路径上，拿到 `result.items` 后按当前 filter
+                     * 在本地再过一遍 —— 服务端能筛的照旧由服务端筛，
+                     * 这里只兜住它没做到的那部分。
+                     */
+                    val items = if (_source.value == DiscoverSource.Tmdb && filter.query.isNotBlank()) {
+                        applyFilterLocally(result.items, filter)
+                    } else {
+                        result.items
+                    }
+                    items.forEach(graph.discover::put)
                     _paged.update {
-                        val items = (it.items + result.items).distinctBy { item -> item.kind to item.id }
-                        it.copy(items = items, loading = false, endReached = result.items.isEmpty() || target >= result.totalPages)
+                        val merged = (it.items + items).distinctBy { item -> item.kind to item.id }
+                        it.copy(items = merged, loading = false, endReached = result.items.isEmpty() || target >= result.totalPages)
                     }
                 }
                 .onFailure { error -> _paged.update { it.copy(loading = false, error = error.userMessage()) } }
+        }
+    }
+
+    /**
+     * 2026-12-14 TMDb 关键词搜索的**本地补筛 + 补排**。
+     *
+     * ## 为什么需要
+     *
+     * `/search/movie`、`/search/tv` 是 TMDb 原生的相关度搜索，
+     * 它**不接受** `sort_by` / `with_genres` / `release_date_gte` /
+     * `vote_average_gte` 这些 discover 参数。服务端把筛选条件原样转过去后
+     * 这些参数被静默忽略 —— 表现就是「筛选了但结果没变」。
+     *
+     * ## 只做能做的
+     *
+     * `DiscoverItem` 上能可靠拿到的只有：`year`（字符串）、`vote`、
+     * `inLibrary`。**没有 genreIds**（raw 里可能没有 `genre_ids`），
+     * 所以类型筛选在这里不猜、不误杀 —— 缺字段就不参与过滤。
+     */
+    private fun applyFilterLocally(
+        items: List<xyz.etkn.mobile.data.discover.DiscoverItem>,
+        filter: xyz.etkn.mobile.data.discover.DiscoverFilter,
+    ): List<xyz.etkn.mobile.data.discover.DiscoverItem> {
+        val filtered = items.filter { item ->
+            val year = item.year.trim().toIntOrNull()
+            val yearOk = when {
+                filter.yearFrom == null && filter.yearTo == null -> true
+                /** 没有年份的条目在设有年份条件时无法判断 → 不保留（否则等于没筛）。 */
+                year == null -> false
+                else -> (filter.yearFrom == null || year >= filter.yearFrom!!) &&
+                    (filter.yearTo == null || year <= filter.yearTo!!)
+            }
+            val voteOk = filter.minVote?.let { item.vote >= it - 1e-6 } ?: true
+            val libraryOk = !filter.hideInLibrary || !item.inLibrary
+            yearOk && voteOk && libraryOk
+        }
+        return when (filter.sort) {
+            /* 默认「热度降序」= 保持搜索相关度原顺序，不重排。 */
+            xyz.etkn.mobile.data.discover.DiscoverSort.PopularDesc -> filtered
+            xyz.etkn.mobile.data.discover.DiscoverSort.PopularAsc -> filtered
+            xyz.etkn.mobile.data.discover.DiscoverSort.VoteDesc -> filtered.sortedByDescending { it.vote }
+            xyz.etkn.mobile.data.discover.DiscoverSort.VoteAsc -> filtered.sortedBy { it.vote }
+            xyz.etkn.mobile.data.discover.DiscoverSort.DateDesc -> filtered.sortedByDescending {
+                it.year.trim().toIntOrNull() ?: 0
+            }
+            xyz.etkn.mobile.data.discover.DiscoverSort.DateAsc -> filtered.sortedBy {
+                it.year.trim().toIntOrNull() ?: 0
+            }
         }
     }
 
