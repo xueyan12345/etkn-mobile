@@ -245,6 +245,16 @@ fun MadreelWebScreen(
      * 用一层与主题同色的遮罩盖住，`onPageCommitVisible`（或进度 ≥85%）时淡出。
      */
     var veilVisible by remember { mutableStateOf(true) }
+    /**
+     * 2026-12-14 **WebView 底色必须在 Composition 里算好**。
+     *
+     * `iosDark()` 是 `@Composable`，而 `AndroidView.factory` 的 lambda
+     * 不是 Composable 上下文 —— 在里面直接调会编译失败
+     * （CI: `@Composable invocations can only happen from the context of
+     * a @Composable function`）。所以提前取成普通 Int 再传进 factory。
+     */
+    val webViewBgColor = if (iosDark()) android.graphics.Color.BLACK
+    else android.graphics.Color.parseColor("#F2F2F7")
 
     val currentUrl by rememberUpdatedState(url)
 
@@ -502,10 +512,7 @@ fun MadreelWebScreen(
                          * 在淡入过渡里会闪一下黑块。设成与 `iosBgColor()` 同色后，
                          * 未渲染区域看起来就是页面底色，不再突兀。
                          */
-                        setBackgroundColor(
-                            if (iosDark()) android.graphics.Color.BLACK
-                            else android.graphics.Color.parseColor("#F2F2F7"),
-                        )
+                        setBackgroundColor(webViewBgColor)
                         val self: WebView = this
                         // 显式 this@apply.settings：WebView.settings 会遮蔽同名外层变量。
                         this@apply.settings.apply {
