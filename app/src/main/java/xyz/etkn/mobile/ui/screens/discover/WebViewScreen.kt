@@ -477,10 +477,16 @@ fun MadreelWebScreen(
              */
             Box(Modifier.fillMaxWidth().weight(1f)) {
             AndroidView(
-                /** 网页区占满剩余高度，并避开底部导航条与输入法。 */
+                /**
+                 * 网页区铺满外层 `Box`（该 Box 已经承担了 `weight(1f)`），
+                 * 并避开底部导航条与输入法。
+                 *
+                 * ★ 这里**不能**再写 `weight`：`Box` 里没有 `ColumnScope`，
+                 * CI 报 `DSL_SCOPE_VIOLATION: 'fun Modifier.weight(...)'
+                 * cannot be called in this context with an implicit receiver`。
+                 */
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                    .fillMaxSize()
                     .navigationBarsPadding()
                     .imePadding(),
                 factory = { ctx ->
