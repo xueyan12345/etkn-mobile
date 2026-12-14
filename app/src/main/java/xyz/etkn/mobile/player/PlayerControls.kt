@@ -349,7 +349,14 @@ internal fun Controls(
                 }
                 TopCustomLabeledAction(resizeLabel, uiScale, onResize) { AspectFitGlyph(uiScale) }
                 TopCustomLabeledAction("画中画", uiScale, onPip) { PipBadgeGlyph(uiScale) }
-                TopCustomLabeledAction(rotateLabel, uiScale, onRotate) { RotateScreenGlyph(uiScale) }
+                TopCustomLabeledAction(rotateLabel, uiScale, onRotate) {
+                    Icon(
+                        Icons.Rounded.ScreenRotation,
+                        contentDescription = rotateLabel,
+                        tint = Color.White,
+                        modifier = Modifier.size((20 * uiScale).dp),
+                    )
+                }
             }
             // 用户口径（2026-11-23）：右上角三点按钮 + 它打开的菜单**整个删掉**。
             // 只删显示 —— 菜单背后的功能全部保留（旋转屏幕顶栏另有按钮、
@@ -1156,106 +1163,6 @@ private fun PipBadgeGlyph(scale: Float) {
             size = androidx.compose.ui.geometry.Size(iw, ih),
             cornerRadius = CornerRadius((1.5f * scale).dp.toPx()),
         )
-    }
-}
-
-/**
- * 2026-12-14 **横竖屏旋转图标**：45° 倾斜的手机轮廓 + 上下对称弧形箭头。
- *
- * 规范要求：整体收缩在 19*scale × 19*scale 视觉范围内（四周留足内边距），
- * 中心手机比例约 7.5*scale × 13*scale 逆时针倾斜 45°，
- * 左下与右上各一条贴合手机外缘的对称弧形箭头。
- * 之前画的是整圈大弧 + 大箭头，视觉上比其它图标大一圈，就是这里要修的。
- */
-@Composable
-private fun RotateScreenGlyph(scale: Float) {
-    Canvas(Modifier.size((22 * scale).dp)) {
-        /**
-         * 2026-12-14 用户口径（真机截图）：
-         * 「中间斜手机太大、外圈弧线太近，箭头和手机边框糊成一团」。
-         *
-         * 改三点：
-         *  · 手机 7.5×13 → **5.2×9.2**（半对角线 7.5dp → 5.3dp）
-         *  · 弧线半径 8.6 → **9.3**（手机与外圈之间留出 3.5–4dp 空隙）
-         *  · 弧线缩短到对角外侧短弧（125°..175° / 305°..355°），
-         *    箭头收小到 2.0 且沿切线朝外，**不再折向中心**
-         */
-        val s = (1.65f * scale).dp.toPx()
-        val c = Color.White
-        val stroke = Stroke(width = s, cap = StrokeCap.Round, join = StrokeJoin.Round)
-
-        val side = (19 * scale).dp.toPx()
-        val cx = (size.width - side) / 2f + side / 2f
-        val cy = (size.height - side) / 2f + side / 2f
-
-        // 中心：逆时针倾斜 45° 的手机轮廓（缩小后）
-        val pw = (5.2f * scale).dp.toPx()
-        val ph = (9.2f * scale).dp.toPx()
-        val rad = Math.toRadians(-45.0)
-        val cosA = kotlin.math.cos(rad).toFloat()
-        val sinA = kotlin.math.sin(rad).toFloat()
-        val corners = listOf(
-            -pw / 2f to -ph / 2f,
-            pw / 2f to -ph / 2f,
-            pw / 2f to ph / 2f,
-            -pw / 2f to ph / 2f,
-        ).map { (dx, dy) ->
-            Offset(cx + dx * cosA - dy * sinA, cy + dx * sinA + dy * cosA)
-        }
-        val phonePath = androidx.compose.ui.graphics.Path().apply {
-            moveTo(corners[0].x, corners[0].y)
-            lineTo(corners[1].x, corners[1].y)
-            lineTo(corners[2].x, corners[2].y)
-            lineTo(corners[3].x, corners[3].y)
-            close()
-        }
-        drawPath(phonePath, color = c, style = stroke)
-
-        /** 外圈半径外扩到 9.3，拉开与手机的间隔。 */
-        val r = (9.3f * scale).dp.toPx()
-        val arcRect = androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r)
-        // 左下短弧 125°..175°
-        drawArc(
-            color = c, startAngle = 125f, sweepAngle = 50f, useCenter = false,
-            topLeft = arcRect.topLeft, size = arcRect.size, style = stroke,
-        )
-        // 右上短弧 305°..355°
-        drawArc(
-            color = c, startAngle = 305f, sweepAngle = 50f, useCenter = false,
-            topLeft = arcRect.topLeft, size = arcRect.size, style = stroke,
-        )
-
-        /** 箭头：沿切线方向、朝外，尺寸 2.0，**不伸向中心**。 */
-        val head = (2.0f * scale).dp.toPx()
-        fun anglePoint(deg: Double, rr: Float) = Offset(
-            cx + rr * kotlin.math.cos(Math.toRadians(deg)).toFloat(),
-            cy + rr * kotlin.math.sin(Math.toRadians(deg)).toFloat(),
-        )
-        // 左下弧起点（125°）：切线方向朝左上（角度 -55°）
-        val a1 = anglePoint(125.0, r)
-        val t1 = Offset(
-            a1.x + head * kotlin.math.cos(Math.toRadians(-55.0)).toFloat(),
-            a1.y + head * kotlin.math.sin(Math.toRadians(-55.0)).toFloat(),
-        )
-        drawLine(c, a1, t1, s, StrokeCap.Round)
-        val n1 = Offset(
-            a1.x + head * 0.8f * kotlin.math.cos(Math.toRadians(35.0)).toFloat(),
-            a1.y + head * 0.8f * kotlin.math.sin(Math.toRadians(35.0)).toFloat(),
-        )
-        drawLine(c, a1, n1, s, StrokeCap.Round)
-
-        // 右上弧起点（305°）：切线方向朝右下（角度 35°）
-        val a2 = anglePoint(305.0, r)
-        val t2 = Offset(
-            a2.x + head * kotlin.math.cos(Math.toRadians(35.0)).toFloat(),
-            a2.y + head * kotlin.math.sin(Math.toRadians(35.0)).toFloat(),
-        )
-        drawLine(c, a2, t2, s, StrokeCap.Round)
-        val n2 = Offset(
-            a2.x + head * 0.8f * kotlin.math.cos(Math.toRadians(215.0)).toFloat(),
-            a2.y + head * 0.8f * kotlin.math.sin(Math.toRadians(215.0)).toFloat(),
-        )
-        drawLine(c, a2, n2, s, StrokeCap.Round)
     }
 }
 
