@@ -420,7 +420,7 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                                                         track,
                                                         onClick = {
                                                             keyboard?.hide()
-                                                            music.play(result.tracks, result.tracks.indexOf(track), "search")
+                                                            music.playInsertNext(track)
                                                         },
                                                         horizontalPadding = 0.dp,
                                                     )
@@ -490,7 +490,7 @@ fun MusicSearchScreen(route: MusicSearchRoute) {
                                                     track,
                                                     onClick = {
                                                         keyboard?.hide()
-                                                        music.play(result.tracks, result.tracks.indexOf(track), "search")
+                                                        music.playInsertNext(track)
                                                     },
                                                     horizontalPadding = 0.dp,
                                                 )

@@ -205,10 +205,14 @@ class MusicRecommendedViewModel(private val graph: AppGraph, private val parentI
         if (daily.isNotEmpty()) graph.music.play(daily.shuffled(), 0, "daily")
     }
 
-    /** 点播其中一首。 */
+    /**
+     * 2026-12-14 点播其中一首 → **插到当前曲下一首，不清空队列**。
+     *
+     * 用户口径：「任何界面点播单曲都绝不允许清空或整表替换当前队列。」
+     * 「播放全部 / 随机」才整表替换（那两个是显式按钮）。
+     */
     fun play(track: Item) {
-        val i = daily.indexOfFirst { it.id == track.id }
-        if (i >= 0) graph.music.play(daily, i, "daily") else graph.music.play(listOf(track), 0, "daily")
+        graph.music.playInsertNext(track)
     }
 }
 
@@ -633,10 +637,17 @@ class MusicListViewModel(
      * 它会把列表里的每首歌按 id 去补详情（有并发限制），再真正起播。
      */
     fun play(track: Item?) {
+        /**
+         * 2026-12-14 **点具体某一首 → 插队**，不清空当前队列；
+         * 只有 `track == null`（列表头部的「播放全部」）才整表起播。
+         */
+        if (track != null) {
+            graph.music.playInsertNext(track)
+            return
+        }
         val list = _sortedTracks.value.ifEmpty { tracks }
         if (list.isEmpty()) return
-        val index = track?.let { t -> list.indexOfFirst { it.id == t.id } }?.coerceAtLeast(0) ?: 0
-        graph.music.play(list, index, "$tab:$key")
+        graph.music.play(list, 0, "$tab:$key")
     }
 
     /** 把整张列表（所有分页）拉完；已加载的部分直接复用，只补后面的页。 */

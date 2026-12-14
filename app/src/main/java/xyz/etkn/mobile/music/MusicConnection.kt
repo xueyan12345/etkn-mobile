@@ -1942,6 +1942,92 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      * `setMediaItems(items, startIndex, startPositionMs)` 本身支持起始位置 ——
      * 一次调对，不需要事后 seek，也不需要守护循环。
      */
+    /**
+     * 2026-12-14 **单曲插队播放：绝不清空当前队列**。
+     *
+     * ## 用户定的规则
+     *
+     * ```text
+     * 「只有用户在音乐播放列表里手动点击『清空』时，播放列表才能被清空；
+     *   任何界面点播单曲都绝不允许清空或整表替换当前队列。」
+     * ```
+     *
+     * 原来在首页 / 歌单 / 专辑 / 全部歌曲 / 搜索页点一首歌都走 `play(list, index)`，
+     * 内部 `setMediaItems(...)` 把整条队列换掉 —— 正在听的第 30 首被冲走。
+     *
+     * ## 现在的行为
+     *
+     * ```text
+     * 队列为空            → play(listOf(track), 0, null)     直接起播
+     * 点的就是当前这首    → 只 prepare + play，不重复插
+     * 否则                → 插到 curIdx + 1，seek 过去接着播
+     * ```
+     *
+     * 结果：100 首听到第 30 首时点一首新歌 → 队列变 101 首、正在播第 31 首。
+     */
+    fun playInsertNext(track: Item) {
+        userTouchedPlayback = true
+        wakeForCard = true
+        items[track.id] = track
+        context.startService(Intent(context, MusicService::class.java))
+        finishReport(completed = false)
+
+        val p = player
+        val urls = graph.sessions.current?.let(graph::images)
+
+        /** ① 队列空：直接单曲起播。 */
+        if (p.mediaItemCount == 0) {
+            android.util.Log.i("ETKN-Diag", "playInsertNext: 队列空 → 单曲起播 ${track.id}")
+            play(listOf(track), 0, null)
+            return
+        }
+
+        /** ② 点的就是当前这首：不插，确保在播。 */
+        if (p.currentMediaItem?.mediaId == track.id) {
+            android.util.Log.i("ETKN-Diag", "playInsertNext: 已是当前曲 → 只 play ${track.id}")
+            if (p.playbackState == Player.STATE_IDLE) runCatching { p.prepare() }
+            p.play()
+            return
+        }
+
+        /** ③ 插到当前曲下一首并切过去。 */
+        val curIdx = p.currentMediaItemIndex.coerceIn(0, p.mediaItemCount - 1)
+        val insertIdx = (curIdx + 1).coerceAtMost(p.mediaItemCount)
+        android.util.Log.i(
+            "ETKN-Diag",
+            "playInsertNext: 插队 count=${p.mediaItemCount} cur=$curIdx insert=$insertIdx id=${track.id}",
+        )
+        p.addMediaItem(insertIdx, toMediaItem(track, urls))
+        p.seekTo(insertIdx, 0L)
+        if (p.playbackState == Player.STATE_IDLE) runCatching { p.prepare() }
+        p.play()
+
+        /**
+         * ④ 列表页只给了精简字段（没有 mediaSources）时补一次详情。
+         *
+         * 只在「刚插进去、还没播起来」时替换，避免把已播进度清零
+         * （`currentPosition <= 2s` 且当前曲目确实是它）。
+         */
+        if (track.mediaSources.isEmpty()) {
+            graph.scope.launch {
+                runCatching { graph.api.item(track.id) }.onSuccess { full ->
+                    items[full.id] = full
+                    val live = player
+                    if (live.currentPosition <= 2_000L &&
+                        live.currentMediaItem?.mediaId == full.id
+                    ) {
+                        val at = live.currentMediaItemIndex
+                        if (at in 0 until live.mediaItemCount) {
+                            runCatching {
+                                live.replaceMediaItem(at, toMediaItem(full, urls))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun play(
         tracks: List<Item>,
         index: Int,
