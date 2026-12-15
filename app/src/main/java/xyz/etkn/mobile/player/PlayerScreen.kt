@@ -572,6 +572,23 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
         }
     }
 
+    /**
+     * 2026-12-15：切后台暂停 LiveChapters 轮询、回前台恢复
+     * （后台不轮询避免耗电/流量；恢复时不清空已拿到的广告段）。
+     */
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, session) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> session.pauseLiveChaptersPolling()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> session.resumeLiveChaptersPolling()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(player) {
         val current = player
         playing = current?.isPlaying == true

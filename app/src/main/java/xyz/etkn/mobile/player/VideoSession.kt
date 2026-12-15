@@ -1753,6 +1753,7 @@ class VideoSession(
         // 注意此时 segments 还没算出来，先置 false，等 segments 生成后再判断。
         autoSkippedIntro = false
         autoSkippedCredits = false
+        autoSkippedAds.clear()
         val url = PlaybackAddress.resolve(chosen, session.server, session.token, session.userId)
         /**
          * 用户口径（2026-11-23）：mpv 走本地文件缓存。
@@ -3155,12 +3156,16 @@ class VideoSession(
     private fun startLiveChaptersPolling() {
         liveChaptersJob?.cancel()
         val sess = session
-        if (!isLanServer(sess.server)) {
-            android.util.Log.i("ETKN-Skip", "LiveChapters 跳过：非内网服务器 ${sess.server}")
-            return
-        }
+        // 2026-12-15：字面量快速放行（内网 IP 零延迟）；域名走下面的动态探测
+        val literalLan = isLanServer(sess.server)
         resetLiveChaptersForItem()
         liveChaptersJob = scope.launch {
+            // 2026-12-15：动态判内网（域名登录时靠服务端 tv-discovery 判断本次请求是否来自内网）
+            val isLan = literalLan || api.isLanByDiscovery()
+            if (!isLan) {
+                android.util.Log.i("ETKN-Skip", "LiveChapters 跳过：外网或探测失败 ${sess.server}")
+                return@launch
+            }
             var failures = 0
             while (isActive) {
                 // 集/源在本轮循环中变了 → 交给新的 playSource 重启轮询
@@ -3208,6 +3213,23 @@ class VideoSession(
         liveChapters = emptyList()
         liveChaptersRev = 0L
         liveChaptersItemId = null
+    }
+
+    /**
+     * 2026-12-15：切后台暂停轮询（只取消协程，**不清空** liveChapters/rev/itemId，
+     * 否则切回前台会丢失已拿到的广告段或重复拉全量）。
+     */
+    fun pauseLiveChaptersPolling() {
+        liveChaptersJob?.cancel()
+        liveChaptersJob = null
+    }
+
+    /** 2026-12-15：回前台恢复轮询。 */
+    fun resumeLiveChaptersPolling() {
+        if (released || offline) return
+        if (item == null || source == null) return
+        if (liveChaptersJob?.isActive == true) return
+        startLiveChaptersPolling()
     }
 
     private fun segments(chapters: List<xyz.etkn.mobile.data.model.Chapter>, durationMs: Long): List<SkipSegment> {
@@ -3393,10 +3415,12 @@ class VideoSession(
      * 这样再进片头还会自动跳一次。原来该标记一旦置 true 本视频内永不复位。
      */
     fun resetAutoSkipIfBefore(positionMs: Long) {
-        val introStart = _ui.value.segments.firstOrNull { it.kind == SkipSegment.Kind.Intro }?.startMs ?: return
-        if (positionMs <= introStart + 1_000) autoSkippedIntro = false
-        val creditsStart = _ui.value.segments.firstOrNull { it.kind == SkipSegment.Kind.Credits }?.startMs ?: return
-        if (positionMs <= creditsStart + 1_000) autoSkippedCredits = false
+        _ui.value.segments.firstOrNull { it.kind == SkipSegment.Kind.Intro }?.startMs?.let { introStart ->
+            if (positionMs <= introStart + 1_000) autoSkippedIntro = false
+        }
+        _ui.value.segments.firstOrNull { it.kind == SkipSegment.Kind.Credits }?.startMs?.let { creditsStart ->
+            if (positionMs <= creditsStart + 1_000) autoSkippedCredits = false
+        }
         // 2026-12-15：拖回广告段起点之前，把该段的「已自动跳过」也复位
         _ui.value.segments.filter { it.kind == SkipSegment.Kind.Ad }
             .filter { positionMs <= it.startMs + 1_000 }

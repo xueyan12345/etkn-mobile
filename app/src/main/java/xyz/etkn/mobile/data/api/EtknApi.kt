@@ -548,6 +548,24 @@ class EtknApi(
             ),
         )
 
+    /**
+     * 2026-12-15 **动态判内网**（每次起播调一次，不缓存）。
+     *
+     * 服务端 1.0.36 规则：`/api/system/tv-discovery` 的 `MediaServerAddress`
+     * 非空 = 本次请求来自内网（哪怕客户端用的是公网域名）；空串 = 来自外网。
+     * 所以用它就能解决「域名登录时内网播放也识别不到」的问题
+     * （字面量 isLanServer 只认内网 IP，域名一律 false）。
+     *
+     * 3 秒超时兜底（弱网/异常 → false，宁可不轮询也别卡住播放）。
+     */
+    suspend fun isLanByDiscovery(): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+            runCatching {
+                val obj = get("/api/system/tv-discovery")
+                obj.strOrNull("MediaServerAddress")?.isNotBlank() == true
+            }.getOrDefault(false)
+        } ?: false
+
     suspend fun similar(id: String): List<Item> =
         get(query("/api/tv/Items/${enc(id)}/Similar", "UserId" to s.userId, "Limit" to 20)).items()
 
