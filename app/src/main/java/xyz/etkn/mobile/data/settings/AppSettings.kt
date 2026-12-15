@@ -567,7 +567,11 @@ class AppSettings(private val context: Context) {
     suspend fun setGestureLongPressBottomSpeed(value: Float) = context.settingsDataStore.edit { it[Keys.gestureLongPressBottomSpeed] = value }
     suspend fun setGestureLongPressSlideSpeed(value: Boolean) = context.settingsDataStore.edit { it[Keys.gestureLongPressSlideSpeed] = value }
     suspend fun setWebProxyEnabled(value: Boolean) = context.settingsDataStore.edit { it[Keys.webProxyEnabled] = value }
-    suspend fun setWebProxyUrl(value: String) = context.settingsDataStore.edit { it[Keys.webProxyUrl] = value }
+    suspend fun setWebProxyUrl(value: String) = context.settingsDataStore.edit {
+        it[Keys.webProxyUrl] = value
+        it[Keys.webProxyUser] = ""
+        it[Keys.webProxyPass] = ""
+    }
     suspend fun setWebProxyUser(value: String) = context.settingsDataStore.edit { it[Keys.webProxyUser] = value }
     suspend fun setWebProxyPass(value: String) = context.settingsDataStore.edit { it[Keys.webProxyPass] = value }
     suspend fun setTgBotToken(value: String) = context.settingsDataStore.edit { it[Keys.tgBotToken] = value }
