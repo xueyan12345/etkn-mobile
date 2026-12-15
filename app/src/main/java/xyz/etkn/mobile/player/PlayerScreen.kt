@@ -1316,6 +1316,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
             segment?.takeIf { skipVisible }?.let { s ->
                 val label = when {
                     s.kind == SkipSegment.Kind.Intro -> "跳过片头"
+                    s.kind == SkipSegment.Kind.Ad -> "跳过广告"
                     ui.next != null -> "下一集"
                     else -> "跳过片尾"
                 }
@@ -1352,7 +1353,10 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            if (s.kind == SkipSegment.Kind.Intro) Icons.Rounded.FastForward else Icons.Rounded.SkipNext,
+                            when (s.kind) {
+                                SkipSegment.Kind.Intro, SkipSegment.Kind.Ad -> Icons.Rounded.FastForward
+                                else -> Icons.Rounded.SkipNext
+                            },
                             null,
                             Modifier.size(18.dp),
                             tint = Color.White,

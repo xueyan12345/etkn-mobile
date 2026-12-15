@@ -225,6 +225,29 @@ data class Chapter(
     }
 }
 
+/**
+ * 2026-12-15 **服务端实时推送的章节**（广告指纹命中后新增的跳过点）。
+ *
+ * 对齐 TV 端 0.1.140 的 `Items/{id}/LiveChapters`：
+ * `{Revision, Changed, Chapters}`。`Revision` 单调递增；
+ * `Changed=true` 时 `Chapters` 才是新的一套（含 IntroStart/IntroEnd/
+ * CommercialStart/CommercialEnd/CreditsStart 等 MarkerType）。
+ */
+@Immutable
+data class LiveChapters(
+    val revision: Long,
+    val changed: Boolean,
+    val chapters: List<Chapter>,
+) {
+    companion object {
+        fun from(o: JsonObject) = LiveChapters(
+            revision = o.long("Revision"),
+            changed = o.bool("Changed"),
+            chapters = o.objects("Chapters").mapIndexed { i, c -> Chapter.from(c, i) },
+        )
+    }
+}
+
 @Immutable
 data class MediaSource(
     val id: String,

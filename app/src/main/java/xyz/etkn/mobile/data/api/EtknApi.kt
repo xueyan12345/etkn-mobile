@@ -26,6 +26,7 @@ import xyz.etkn.mobile.data.model.EpisodePage
 import xyz.etkn.mobile.data.model.Item
 import xyz.etkn.mobile.data.model.ItemsPage
 import xyz.etkn.mobile.data.model.LibraryCounts
+import xyz.etkn.mobile.data.model.LiveChapters
 import xyz.etkn.mobile.data.model.MediaSource
 import xyz.etkn.mobile.data.model.MusicHome
 import xyz.etkn.mobile.data.model.MusicPage
@@ -524,6 +525,28 @@ class EtknApi(
 
     suspend fun item(id: String, fields: String? = null): Item =
         Item.from(get(query("${u()}/Items/${enc(id)}", "Fields" to fields)))
+
+    /**
+     * 2026-12-15 **实时章节轮询**（服务端在本地播放缓存里扫到广告指纹后推送的新章节）。
+     *
+     * 对齐 TV 端 0.1.140：`GET /api/tv/Items/{id}/LiveChapters?MediaSourceId=&rev=&wait=0`
+     * 返回 `{Revision, Changed, Chapters}`；`Revision` 单调递增，`Changed=true` 时
+     * 才带新 `Chapters` 数组（元素结构同 `Item.chapters`：MarkerType/StartPositionTicks/Name）。
+     *
+     * 内网才有意义：服务端只在「本机/本地播放」时才会扫缓存推广告章节，
+     * 外网播放它不会算，所以调用方要先判 `isLanServer(session.server)`。
+     */
+    suspend fun liveChapters(itemId: String, mediaSourceId: String, rev: Long): LiveChapters =
+        LiveChapters.from(
+            get(
+                query(
+                    "/api/tv/Items/${enc(itemId)}/LiveChapters",
+                    "MediaSourceId" to mediaSourceId,
+                    "rev" to rev,
+                    "wait" to 0,
+                ),
+            ),
+        )
 
     suspend fun similar(id: String): List<Item> =
         get(query("/api/tv/Items/${enc(id)}/Similar", "UserId" to s.userId, "Limit" to 20)).items()

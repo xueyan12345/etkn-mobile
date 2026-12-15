@@ -84,7 +84,7 @@ data class SubtitleOffset(val key: String, val ms: Int, val saved: Int)
 
 @Immutable
 data class SkipSegment(val kind: Kind, val startMs: Long, val endMs: Long) {
-    enum class Kind { Intro, Credits }
+    enum class Kind { Intro, Ad, Credits }
 }
 
 @Immutable
@@ -486,6 +486,15 @@ class VideoSession(
     private var nextDurationMs: Long = 0L
     private var autoSkippedIntro = false
     private var autoSkippedCredits = false
+    /** 2026-12-15 广告段（可多段）：已自动跳过的段 key（"start-end"）集合，每段只自动跳一次。 */
+    private val autoSkippedAds = HashSet<String>()
+    /** LiveChapters 轮询：只记「已应用过的 Revision」和当前 job。 */
+    private var liveChaptersRev: Long = 0L
+    private var liveChaptersJob: Job? = null
+    /** 最近一次从 LiveChapters 拿到的章节（合并进 segments 时用）。 */
+    private var liveChapters: List<xyz.etkn.mobile.data.model.Chapter> = emptyList()
+    /** LiveChapters 当前对应的集 id（切集要清空上一集状态）。 */
+    private var liveChaptersItemId: String? = null
 
     private val _danmakuStyle = MutableStateFlow(DanmakuStyle())
     val danmakuStyle: StateFlow<DanmakuStyle> = _danmakuStyle.asStateFlow()
@@ -1399,6 +1408,8 @@ class VideoSession(
         // 2026-12-06：换集/换源同样重置「越界重试」配额，避免上一集用掉后新集没机会重试
         rangeRetryAttempted = false
         loadStartedAt = SystemClock.elapsedRealtime()
+        // 2026-12-15：换集先清掉上一集的 LiveChapters（广告段不能串集）
+        stopLiveChaptersPolling()
         _ui.update { it.copy(loading = true, error = null, next = null, segments = emptyList()) }
         val handoff = PlaybackPrefetch.take(itemId)
         // Never fails the load: a missing detail only leaves the tapped item's fields on screen.
@@ -1549,7 +1560,10 @@ class VideoSession(
         if (full != null && item?.id == full.id && full !== base) {
             showItem(full)
             source?.let { src ->
-                val segs = segments(src.chapters.ifEmpty { full.chapters }, src.runTimeTicks / TICKS_PER_MS)
+                // 2026-12-15：把 LiveChapters 已拿到的章节也合并进来（否则 detail 晚到会把广告段盖掉）
+                val merged = (src.chapters.ifEmpty { full.chapters } + liveChapters)
+                    .distinctBy { it.markerType to it.startTicks }
+                val segs = segments(merged, src.runTimeTicks / TICKS_PER_MS)
                 // 用户口径（2026-11-23）：续播点已经越过片头结束点才标记「已跳过」，
                 // 落在片头内部时仍然要跳。
                 val introEnd = segs.firstOrNull { it.kind == SkipSegment.Kind.Intro }?.endMs
@@ -2095,8 +2109,13 @@ class VideoSession(
         // 缓存写入不在这里启动：由 PlayerScreen 每 5 秒调 tickCache 驱动滑动窗口，
         // 只有当前集窗口完成后才会去预加载下一集（串行流水线）。
         // A new player starts unshifted: the selected subtitle's calibration is applied again.
-        _ui.update { it.copy(segments = segments(chosen.chapters.ifEmpty { current.chapters }, chosen.runTimeTicks / TICKS_PER_MS), subtitleOffset = null) }
+        val baseChapters = chosen.chapters.ifEmpty { current.chapters }
+        resetLiveChaptersForItem()
+        val mergedChapters = (baseChapters + liveChapters).distinctBy { it.markerType to it.startTicks }
+        _ui.update { it.copy(segments = segments(mergedChapters, chosen.runTimeTicks / TICKS_PER_MS), subtitleOffset = null) }
         startProgressLoop()
+        // 2026-12-15：内网 + 在线播放才起 LiveChapters 轮询（外网/离线不轮询）
+        if (!offline) startLiveChaptersPolling() else stopLiveChaptersPolling()
         // A core switch closed the feed bound to the previous player.
         applyDanmaku()
         if (!offline) loadPreviews(current.id, chosen.id)
@@ -3082,15 +3101,165 @@ class VideoSession(
 
     // ---------- Skip segments ----------
 
+    /**
+     * 2026-12-15 **内网判断**：只有连的是内网地址（192.168.x.x / 10.x / 172.16-31.x /
+     * localhost / *.local）时才轮询 `LiveChapters`。
+     *
+     * 用户口径（2026-12-15 原话）：
+     * 「他这个跳广告，是只在内网的时候，因为源头是在 115 网盘，然后如果客户端本地播放，
+     *   服务端那边会判断你是不是本地播放，如果是本地播放的话，他就把 115 网盘的本级数据
+     *   或者这个正在观看的电影，这一集直接就全部缓存到本地，然后同时缓存下一集，
+     *   这个时候它就有可以计算的东西了……在外网的时候，因为它服务端就不触发这个跳广告
+     *   这个计算，所以说咱们要区分一下子内网和外网。如果要是内网播放的话，就正常轮询
+     *   15 秒那个，如果要是外网播放，就不用」
+     *
+     * 判断只看 server 地址的字面量：解析成 host 后是私有网段/本机/`.local` 就算内网。
+     * 不要去 resolve DNS（外网域名也可能解析到内网 IP 的假象、且会卡解析）。
+     */
+    private fun isLanServer(server: String): Boolean {
+        val host = runCatching {
+            val h = Uri.parse(server).host ?: server
+            h.removePrefix("[").removeSuffix("]")
+        }.getOrNull().orEmpty().lowercase()
+        if (host.isEmpty()) return false
+        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+        if (host.endsWith(".local")) return true
+        // IPv4 私有段
+        val p = host.split(".")
+        if (p.size == 4 && p.all { it.toIntOrNull() != null }) {
+            val a = p[0].toInt(); val b = p[1].toInt()
+            return a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || a == 127
+        }
+        return false
+    }
+
+    /**
+     * 2026-12-15 **LiveChapters 轮询**（对齐 TV 端 0.1.140 `pollLiveChapters`）。
+     *
+     * 只在**内网** + 在线播放 + 前台时轮询，间隔 15 秒（TV 端就是这个值；
+     * 失败时下一次也按 15 秒再试，TV 端失败是 20 秒，用户要求「正常轮询 15 秒」）。
+     *
+     * 必须带 `rev`：服务端返回 `Revision` 单调递增，`Changed=true` 才带新 `Chapters`。
+     * 新章节进来后合并进 segments（保留原有的 Intro/Credits），并立即刷新 UI。
+     */
+    /** 2026-12-15：集变了就清空 LiveChapters 状态（避免上一集广告段串到新集）。 */
+    private fun resetLiveChaptersForItem() {
+        val cur = item?.id
+        if (liveChaptersItemId != cur) {
+            liveChapters = emptyList()
+            liveChaptersRev = 0L
+            liveChaptersItemId = cur
+        }
+    }
+
+    private fun startLiveChaptersPolling() {
+        liveChaptersJob?.cancel()
+        val sess = session
+        if (!isLanServer(sess.server)) {
+            android.util.Log.i("ETKN-Skip", "LiveChapters 跳过：非内网服务器 ${sess.server}")
+            return
+        }
+        resetLiveChaptersForItem()
+        liveChaptersJob = scope.launch {
+            var failures = 0
+            while (isActive) {
+                // 集/源在本轮循环中变了 → 交给新的 playSource 重启轮询
+                if (item?.id != liveChaptersItemId) break
+                val cur = item ?: break
+                val src = source ?: break
+                val ui = _ui.value
+                if (ui.error != null) break
+                try {
+                    val live = api.liveChapters(cur.id, src.id, liveChaptersRev)
+                    failures = 0
+                    if (item?.id != liveChaptersItemId) break
+                    if (live.revision > liveChaptersRev) liveChaptersRev = live.revision
+                    if (live.changed && live.chapters.isNotEmpty()) {
+                        liveChapters = live.chapters
+                        val merged = (src.chapters + live.chapters)
+                            .distinctBy { it.markerType to it.startTicks }
+                        _ui.update {
+                            it.copy(
+                                segments = segments(
+                                    merged,
+                                    if (src.runTimeTicks > 0) src.runTimeTicks / TICKS_PER_MS else 0L,
+                                ),
+                            )
+                        }
+                        android.util.Log.i(
+                            "ETKN-Skip",
+                            "LiveChapters 更新 rev=${live.revision} chapters=${live.chapters.size}",
+                        )
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    failures++
+                    android.util.Log.d("ETKN-Skip", "LiveChapters 轮询失败#$failures: ${e.message}")
+                }
+                delay(15_000L)
+            }
+        }
+    }
+
+    private fun stopLiveChaptersPolling() {
+        liveChaptersJob?.cancel()
+        liveChaptersJob = null
+        liveChapters = emptyList()
+        liveChaptersRev = 0L
+        liveChaptersItemId = null
+    }
+
     private fun segments(chapters: List<xyz.etkn.mobile.data.model.Chapter>, durationMs: Long): List<SkipSegment> {
-        val out = ArrayList<SkipSegment>(2)
+        val out = ArrayList<SkipSegment>(3)
         val introStart = chapters.firstOrNull { it.markerType == "IntroStart" }?.startTicks?.div(TICKS_PER_MS)
         val introEnd = chapters.firstOrNull { it.markerType == "IntroEnd" }?.startTicks?.div(TICKS_PER_MS)
         if (introEnd != null && introEnd > (introStart ?: 0)) out += SkipSegment(SkipSegment.Kind.Intro, introStart ?: 0, introEnd)
+        /**
+         * 2026-12-15 **广告段**（对齐 TV 端 0.1.140 的 `commercial`）：
+         * `CommercialStart` → `CommercialEnd` 之间是广告，命中自动/按钮跳过跳到 `CommercialEnd`。
+         * 服务端 1.0.36 起在本地播放缓存里扫到广告指纹后通过 `LiveChapters` 实时推送这一段，
+         * 所以初始详情里的 `chapters` 可能没有，要由轮询补上（见 pollLiveChapters）。
+         *
+         * 相邻广告段间隔 ≤ 5000ms 合并（TV `ADJACENT_MERGE_GAP_MS`），避免逐段抖动。
+         */
+        val adRegions = ArrayList<SkipSegment>(2)
+        var adStart: Long? = null
+        for (c in chapters.sortedBy { it.startTicks }) {
+            when (c.markerType) {
+                "CommercialStart" -> if (adStart == null) adStart = c.startTicks.div(TICKS_PER_MS)
+                "CommercialEnd" -> {
+                    val s = adStart
+                    if (s != null) {
+                        val e = c.startTicks.div(TICKS_PER_MS)
+                        if (e > s) adRegions += SkipSegment(SkipSegment.Kind.Ad, s, e)
+                        adStart = null
+                    }
+                }
+            }
+        }
+        adStart?.let { s ->
+            // 只有开没有闭：到片尾为止都算广告
+            val e = if (durationMs > 0) durationMs else Long.MAX_VALUE
+            if (e > s) adRegions += SkipSegment(SkipSegment.Kind.Ad, s, e)
+        }
+        if (adRegions.isNotEmpty()) {
+            val merged = ArrayList<SkipSegment>(2)
+            merged += adRegions[0]
+            for (i in 1 until adRegions.size) {
+                val prev = merged[merged.size - 1]
+                val cur = adRegions[i]
+                if (cur.startMs - prev.endMs <= 5_000L) {
+                    merged[merged.size - 1] = SkipSegment(SkipSegment.Kind.Ad, prev.startMs, maxOf(prev.endMs, cur.endMs))
+                } else merged += cur
+            }
+            out += merged
+        }
         val credits = chapters.firstOrNull { it.markerType == "CreditsStart" }?.startTicks?.div(TICKS_PER_MS)
         if (credits != null && credits > 0) out += SkipSegment(SkipSegment.Kind.Credits, credits, if (durationMs > 0) durationMs else Long.MAX_VALUE)
         return out
     }
+
 
     /** Segment active at [positionMs] (pure; safe to call during composition). */
     fun segmentAt(positionMs: Long): SkipSegment? {
@@ -3106,6 +3275,7 @@ class VideoSession(
      * Auto mode：片头、片尾都自动跳（用户口径 2026-11-23）。
      * 原来只处理 Intro，所以片尾永远只显按钮不跳。
      * Credits 自动跳同样只触发一次，避免播完又回跳。
+     * 2026-12-15：广告 Ad（可多段）每段只自动跳一次。
      */
     fun autoSkip(segment: SkipSegment): Boolean {
         if (_ui.value.skipMode != SkipMode.Auto) return false
@@ -3116,6 +3286,16 @@ class VideoSession(
                 android.util.Log.i(
                     "ETKN-Skip",
                     "autoSkip Intro start=${segment.startMs}ms end=${segment.endMs}ms",
+                )
+                player?.seekTo(segment.endMs)
+                true
+            }
+            SkipSegment.Kind.Ad -> {
+                val key = "${segment.startMs}-${segment.endMs}"
+                if (!autoSkippedAds.add(key)) return false
+                android.util.Log.i(
+                    "ETKN-Skip",
+                    "autoSkip Ad start=${segment.startMs}ms end=${segment.endMs}ms",
                 )
                 player?.seekTo(segment.endMs)
                 true
@@ -3137,6 +3317,7 @@ class VideoSession(
     fun cancelAutoSkip(segment: SkipSegment) {
         when (segment.kind) {
             SkipSegment.Kind.Intro -> autoSkippedIntro = true
+            SkipSegment.Kind.Ad -> autoSkippedAds.add("${segment.startMs}-${segment.endMs}")
             SkipSegment.Kind.Credits -> autoSkippedCredits = true
         }
     }
@@ -3216,6 +3397,10 @@ class VideoSession(
         if (positionMs <= introStart + 1_000) autoSkippedIntro = false
         val creditsStart = _ui.value.segments.firstOrNull { it.kind == SkipSegment.Kind.Credits }?.startMs ?: return
         if (positionMs <= creditsStart + 1_000) autoSkippedCredits = false
+        // 2026-12-15：拖回广告段起点之前，把该段的「已自动跳过」也复位
+        _ui.value.segments.filter { it.kind == SkipSegment.Kind.Ad }
+            .filter { positionMs <= it.startMs + 1_000 }
+            .forEach { autoSkippedAds.remove("${it.startMs}-${it.endMs}") }
     }
 
     fun skip(segment: SkipSegment) {
@@ -3225,6 +3410,13 @@ class VideoSession(
                 android.util.Log.i(
                     "ETKN-Skip",
                     "manualSkip Intro start=${segment.startMs}ms end=${segment.endMs}ms",
+                )
+                player.seekTo(segment.endMs)
+            }
+            SkipSegment.Kind.Ad -> {
+                android.util.Log.i(
+                    "ETKN-Skip",
+                    "manualSkip Ad start=${segment.startMs}ms end=${segment.endMs}ms",
                 )
                 player.seekTo(segment.endMs)
             }
@@ -3912,6 +4104,7 @@ class VideoSession(
     fun release() {
         if (released) return
         released = true
+        stopLiveChaptersPolling()
         scope.cancel()
         closeDanmaku()
         stopReporting()
