@@ -1450,7 +1450,12 @@ class VideoSession(
         val simpleComplete = cacheMaxForProbe > 0L && runCatching {
             xyz.etkn.mobile.player.cache.VideoCache.isCompleteCached(itemId)
         }.getOrDefault(false)
-        if (simpleComplete && !offline && localFile == null) {
+        // 2026-12-16：若该片源上次已被记住要用 MPV（拖动触发的自动切换），
+        // 就不能再走 Exo 的 CacheDataSource 占位 URI（https://cache.local/<id>，MPV 不认），
+        // 直接跳过 simple-cache 分支，走正常 playSource 用真实直链起播 MPV。
+        val rememberedMpv = settings.engine == PlayerEngine.Auto &&
+            EngineMemory.lookup(context, itemId) == Engine.Mpv
+        if (simpleComplete && !offline && localFile == null && !rememberedMpv) {
             val baseItem = (handoff?.item ?: known ?: detail.await())?.takeIf { it.id == itemId }
             if (baseItem != null) {
                 android.util.Log.i(
@@ -1481,6 +1486,9 @@ class VideoSession(
                                 PlaybackAddress.resolve(late.sources.first(), session.server, session.token, session.userId)
                             }.getOrNull()
                             if (url != null) PlaybackCache.rememberUrl(itemId, url)
+                            // 2026-12-16：后台补拉到的源写回 this.source，
+                            // 否则 seekTo 里 cur 恒为 null，Exo 不可拖动时自动切 MPV 的分支永远进不去。
+                            if (source == null) source = late.sources.first()
                             _ui.update { it.copy(sources = late.sources, sourceIndex = 0, sourcesItemId = itemId) }
                         }
                         runCatching { loadNext(baseItem.id) }
@@ -1522,6 +1530,9 @@ class VideoSession(
                                 PlaybackAddress.resolve(late.sources.first(), session.server, session.token, session.userId)
                             }.getOrNull()
                             if (url != null) PlaybackCache.rememberUrl(itemId, url)
+                            // 2026-12-16：后台补拉到的源写回 this.source，
+                            // 否则 seekTo 里 cur 恒为 null，Exo 不可拖动时自动切 MPV 的分支永远进不去。
+                            if (source == null) source = late.sources.first()
                             _ui.update { it.copy(sources = late.sources, sourceIndex = 0, sourcesItemId = itemId) }
                         }
                         runCatching { loadNext(baseItem.id) }
@@ -2929,11 +2940,14 @@ class VideoSession(
         startProgressLoop()
     }
 
-    /** 本地文件起播时内核选择：尊重设置，Auto 一律 Exo（与 engineFor 保持一致）。 */
-    private fun engineForLocal(): Engine = when (settings.engine) {
-        PlayerEngine.Exo -> Engine.Exo
-        PlayerEngine.Mpv -> Engine.Mpv
-        PlayerEngine.Auto -> Engine.Exo
+    /** 本地文件起播时内核选择：尊重 forcedEngine（拖动触发自动切 MPV 后不再被拉回 Exo）。 */
+    private fun engineForLocal(): Engine {
+        forcedEngine?.let { return it }
+        return when (settings.engine) {
+            PlayerEngine.Exo -> Engine.Exo
+            PlayerEngine.Mpv -> Engine.Mpv
+            PlayerEngine.Auto -> Engine.Exo
+        }
     }
 
     /** 当前集缓存完成后，取下一集直链并交给流水线。 */
@@ -3357,14 +3371,33 @@ class VideoSession(
             !p.isCurrentMediaItemSeekable &&
             p.duration > 0L &&
             !released
-        val cur = source
-        if (canSwitch && cur != null) {
+        // 2026-12-16：simple-cache 起播时 source 一直是 null → 自动切 MPV 分支进不去。
+        // 先兜底从 _ui.sources 取当前源；仍取不到就按下面第 3 种情况后台补拉。
+        val cur = source ?: _ui.value.sources.getOrNull(_ui.value.sourceIndex)
+        if (canSwitch) {
             Log.i(TAG, "Exo 不可拖动(seekable=false dur=${p.duration}ms)，自动切换 MPV 并跳转至 ${safeTarget}ms")
             forcedEngine = Engine.Mpv
             item?.id?.let { EngineMemory.remember(context, it, Engine.Mpv) }
             showNotice("当前片源已切换 MPV 以支持拖动")
-            runCatching { playSource(cur, safeTarget) }
-                .onFailure { Log.e(TAG, "seek 自动切 MPV 失败", it) }
+            val curItem = item
+            val localFile = curItem?.let { PlaybackCache.localFileById(context, it.id) }
+            when {
+                cur != null -> runCatching { playSource(cur, safeTarget) }
+                    .onFailure { Log.e(TAG, "seek 自动切 MPV 失败", it) }
+                localFile != null && curItem != null ->
+                    runCatching { playLocalFile(curItem, localFile, safeTarget) }
+                        .onFailure { Log.e(TAG, "seek 自动切 MPV(本地文件) 失败", it) }
+                curItem != null -> scope.launch {
+                    runCatching {
+                        val info = api.playbackInfo(curItem.id)
+                        if (info.sources.isNotEmpty() && item?.id == curItem.id) {
+                            source = info.sources.first()
+                            _ui.update { it.copy(sources = info.sources, sourceIndex = 0, sourcesItemId = curItem.id) }
+                            playSource(info.sources.first(), safeTarget)
+                        }
+                    }.onFailure { Log.e(TAG, "seek 自动切 MPV(补拉片源) 失败", it) }
+                }
+            }
             return
         }
         if (engine == Engine.Exo && !p.isCurrentMediaItemSeekable && p.duration > 0L) {

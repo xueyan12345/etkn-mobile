@@ -95,7 +95,8 @@ data class WebProxySpec(
                 "socks5", "socks" -> "socks5"
                 else -> "http"
             }
-            // 账号密码优先级：显式字段 > URL 内嵌
+            // 2026-12-16：账号密码统一只从 URL 内嵌的 user:pass@ 读取，
+            // 不再使用旧版独立账号密码字段兜底（旧字段历史残留会让「地址里没写密码也能连」）。
             val urlUser = runCatching {
                 uri.userInfo?.substringBefore(':')?.takeIf { it.isNotEmpty() }
             }.getOrNull().orEmpty()
@@ -106,8 +107,8 @@ data class WebProxySpec(
                 scheme = scheme,
                 host = host,
                 port = port,
-                user = user.trim().ifEmpty { urlUser },
-                pass = pass.trim().ifEmpty { urlPass },
+                user = urlUser,
+                pass = urlPass,
             )
         }
     }
