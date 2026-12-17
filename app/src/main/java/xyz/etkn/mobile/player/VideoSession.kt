@@ -1460,12 +1460,14 @@ class VideoSession(
         val simpleComplete = cacheMaxForProbe > 0L && runCatching {
             xyz.etkn.mobile.player.cache.VideoCache.isCompleteCached(itemId)
         }.getOrDefault(false)
-        // 2026-12-16：若该片源上次已被记住要用 MPV（拖动触发的自动切换），
-        // 就不能再走 Exo 的 CacheDataSource 占位 URI（https://cache.local/<id>，MPV 不认），
+        // 2026-12-17：只要最终内核是 MPV（手动选 MPV、继承上一集 forcedEngine=Mpv、
+        // 或 Auto 模式下 EngineMemory 记住了 MPV），都不能走 Exo 专用的占位 URI
+        // （https://cache.local/<id>，MPV/libcurl 不认，会报 Could not resolve hostname）。
         // 直接跳过 simple-cache 分支，走正常 playSource 用真实直链起播 MPV。
         val rememberedMpv = settings.engine == PlayerEngine.Auto &&
             EngineMemory.lookup(context, itemId) == Engine.Mpv
-        if (simpleComplete && !offline && localFile == null && !rememberedMpv) {
+        val simpleEngine = engineForLocal()
+        if (simpleComplete && !offline && localFile == null && !rememberedMpv && simpleEngine == Engine.Exo) {
             val baseItem = (handoff?.item ?: known ?: detail.await())?.takeIf { it.id == itemId }
             if (baseItem != null) {
                 android.util.Log.i(
@@ -2839,11 +2841,11 @@ class VideoSession(
      */
     private fun playFromSimpleCache(base: Item, startMs: Long) {
         /**
-         * 引擎按设置走：Auto 一律 Exo（与 [engineForLocal] 一致）。
-         * mpv 也能吃 CacheDataSource（数据源层面与内核无关），
-         * 但本地文件语义更简单，且完整命中时两者都不出网。
+         * 2026-12-17：占位 URI `https://cache.local/<itemId>` 只能由 ExoPlayer 的
+         * CacheDataSource 拦截；mpv 底层走 libcurl，不认 cache.local。
+         * 此分支固定使用 Engine.Exo（需要 MPV 的情况已在调用前跳过）。
          */
-        val engineWant = engineForLocal()
+        val engineWant = Engine.Exo
         val p = runCatching { ensurePlayer(engineWant) }.getOrNull() ?: return
         val savedPick = subPrefs.getString("pick_${base.id}", null)
         val localSubtitles = SubtitleSearch.listLocalSubtitles(context, base.id).mapNotNull { subFile ->
