@@ -295,6 +295,40 @@
 - 失败后按 15 秒、1 秒重试。
 - 跳转进度后重新从当前位置拉取。
 
+## 7.1 广告跳过（LiveChapters 实时推送，v1.0.36+）
+
+服务端在内网本地播放缓存里用音频指纹扫描广告段，命中后写
+`media.version_analysis.chapter_markers_json` 的 `CommercialStart` / `CommercialEnd` 标记；
+客户端在播放期间实时拉取这些新章节。
+
+| 方法 | 路径与参数 | 说明 |
+|---|---|---|
+| GET | `/api/tv/Items/{itemId}/LiveChapters?MediaSourceId={sid}&rev={rev}&wait=0` | 返回 `rev`（当前修订号）与 `Chapters[]`（结构同 PlaybackInfo 的 `Chapters`，含 `MarkerType` / `StartPositionTicks` / `Name`）。**服务端只有本次请求来自内网时才做广告计算**；外网不计算。 |
+| GET | `/api/system/tv-discovery` | 动态判内网：`MediaServerAddress` 非空 = 本次请求来自内网（即使客户端用公网域名），空串 = 外网。客户端每次起播调一次、**不缓存**（同一域名会在内网 Wi-Fi / 外网 5G 间切换）。 |
+
+**客户端行为（`player/VideoSession.kt`）**：
+- 只在「内网 + 在线播放」时轮询，每 **15 秒**一次；切后台暂停（`ON_STOP`）、回前台恢复（`ON_START`），
+  恢复时**不清空**已拿到的 `liveChapters`（否则会重复拉全量、丢失广告段）。
+- 内网快速判：字面量内网 IP（`192.168.x.x` / `10.x` / `172.16-31.x` / `localhost` / `*.local`）直接放行；
+  否则调 `/api/system/tv-discovery` 动态判（3 秒超时兜底）。
+- 新章节并进 `segments` 时按 `(markerType, startTicks)` 去重；
+  相邻广告段间隔 ≤5 秒合并；跳过与片头/片尾同一套 UI（自动 5 秒倒计时 / 手动按钮）。
+- 切集要 `stopLiveChaptersPolling()` + `autoSkippedAds.clear()`，否则上一集的广告段串到新集。
+- 拖回广告段起点之前，要复位该段的「已自动跳过」标记。
+
+**章节 JSON 示例**：
+```json
+[
+  {"Name":"片头","MarkerType":"IntroStart","StartPositionTicks":0},
+  {"Name":"片头结束","MarkerType":"IntroEnd","StartPositionTicks":909015544},
+  {"Name":"广告","MarkerType":"CommercialStart","StartPositionTicks":2627189873},
+  {"Name":"广告结束","MarkerType":"CommercialEnd","StartPositionTicks":2655000000},
+  {"Name":"片尾","MarkerType":"CreditsStart","StartPositionTicks":26236915723}
+]
+```
+（单位 ticks：1 秒 = 10,000,000）
+
+
 ## 8. 音乐
 
 下文 `M` = `U/Music`。
