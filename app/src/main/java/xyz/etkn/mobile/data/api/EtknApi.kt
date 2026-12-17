@@ -558,13 +558,24 @@ class EtknApi(
      *
      * 3 秒超时兜底（弱网/异常 → false，宁可不轮询也别卡住播放）。
      */
-    suspend fun isLanByDiscovery(): Boolean =
-        kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+    suspend fun isLanByDiscovery(): Boolean {
+        val result = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
             runCatching {
                 val obj = get("/api/system/tv-discovery")
-                obj.strOrNull("MediaServerAddress")?.isNotBlank() == true
+                val addr = obj.strOrNull("MediaServerAddress").orEmpty()
+                val lan = addr.isNotBlank()
+                android.util.Log.i("ETKN-Skip", "tv-discovery MediaServerAddress='$addr' isLan=$lan")
+                lan
+            }.onFailure { e ->
+                android.util.Log.w("ETKN-Skip", "tv-discovery 探测异常: ${e.message}")
             }.getOrDefault(false)
-        } ?: false
+        }
+        if (result == null) {
+            android.util.Log.w("ETKN-Skip", "tv-discovery 探测超时(3s)")
+            return false
+        }
+        return result
+    }
 
     suspend fun similar(id: String): List<Item> =
         get(query("/api/tv/Items/${enc(id)}/Similar", "UserId" to s.userId, "Limit" to 20)).items()

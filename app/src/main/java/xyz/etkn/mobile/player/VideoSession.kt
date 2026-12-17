@@ -898,6 +898,7 @@ class VideoSession(
                     xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
                     // 2026-12-11 熔断：不清的话重试期间 tickCache 会把错位分片再写回去。
                     xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
+                    xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
                 }
                 Log.w(
                     TAG,

@@ -383,6 +383,9 @@ object VideoCache {
                         }
                     },
                 ).cache()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                runCatching { ds.close() }
+                throw e
             } catch (e: java.io.InterruptedIOException) {
                 runCatching { ds.close() }
                 break

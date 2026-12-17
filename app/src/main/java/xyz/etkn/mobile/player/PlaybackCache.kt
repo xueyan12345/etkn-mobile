@@ -927,6 +927,7 @@ object PlaybackCache {
         val target = next ?: return null
         if (target.itemId.isBlank() || target.url.isBlank()) return null
         if (dataSourceFactory == null) return null
+        if (nextComplete && nextEpisodeId == target.itemId) return null
         if (preloading.contains(target.itemId)) return null
 
         val job = workScope.launch {
@@ -992,7 +993,7 @@ object PlaybackCache {
 
                 val ds = dataSourceFactory.createDataSource()
                 var covered = 0L
-                runCatching {
+                try {
                     val spec = DataSpec.Builder()
                         .setUri(android.net.Uri.parse(target.url))
                         .setKey(target.itemId)     // 与播放时同一个 cache key
@@ -1066,6 +1067,14 @@ object PlaybackCache {
                             }
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    runCatching { ds.close() }
+                    throw e
+                } catch (t: Throwable) {
+                    android.util.Log.w(
+                        "ETKN-Cache",
+                        "preload read failed next=${target.itemId} covered=${covered / 1048576}MB: ${t.message}",
+                    )
                 }
                 runCatching { ds.close() }
 
