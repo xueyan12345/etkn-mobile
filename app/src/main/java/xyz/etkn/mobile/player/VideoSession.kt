@@ -857,10 +857,18 @@ class VideoSession(
                 val activeItem = item
                 if (activeItem != null) {
                     urlRefreshAttempts++
+                    if (isUnexpectedEof) {
+                        val sid = activeItem.id
+                        if (sid.isNotBlank()) {
+                            xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
+                            xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
+                            xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
+                        }
+                    }
                     val reason = if (isExpiredUrl) "直链过期(http=$httpCode)" else "上游提前断流(EOFException)"
                     Log.w(
                         TAG,
-                        "$reason，重新拉 playbackInfo 续播 " +
+                        "$reason，${if (isUnexpectedEof) "已清除该集缓存并熔断预加载，" else ""}重新拉 playbackInfo 续播 " +
                             "attempt=$urlRefreshAttempts at ${position / 1000}s",
                     )
                     scope.launch {
@@ -953,14 +961,15 @@ class VideoSession(
                  *  · 只有 IO_READ_POSITION_OUT_OF_RANGE 才清 —— 换核常见原因是解码器/格式
                  *    不支持，那种情况缓存本身是好的，删了等于白白丢进度。
                  */
-                if (error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE || isUnexpectedEof) {
                     val sid = item?.id
                     if (!sid.isNullOrBlank()) {
                         xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
                         // 2026-12-11 切到 mpv 后也不能再往 SimpleCache 写脏分片，
                         // 否则 mpv 重建时 hasCachedSpans 仍为 true，又被拽回 LocalProxy。
                         xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
-                        Log.w(TAG, "ENGINE_SWITCH 前清除错位缓存元数据并熔断预加载 sid=$sid")
+                        xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
+                        Log.w(TAG, "ENGINE_SWITCH 前清除错位/断流缓存元数据并熔断预加载 sid=$sid eof=$isUnexpectedEof")
                     }
                 }
                 val other = if (failed == Engine.Exo) Engine.Mpv else Engine.Exo
@@ -3042,6 +3051,12 @@ class VideoSession(
                     _ui.update { it.copy(error = msg) }
                     return@launch
                 }
+                Log.i(
+                    TAG,
+                    "playPrevious cur=${current.id}(ep=${current.indexNumber},name=${current.name}) " +
+                        "-> prev=${prev.id}(ep=${prev.indexNumber},name=${prev.name}) " +
+                        "index=$index size=${list.size} startIndex=${page.startIndex}",
+                )
                 load(prev.id, if (prev.userData.played) 0 else prev.positionMs, null, prev)
             } catch (error: Exception) {
                 _ui.update { it.copy(loading = false, error = error.message ?: "无法播放上一集") }
