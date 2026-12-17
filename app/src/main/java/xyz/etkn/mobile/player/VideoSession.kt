@@ -379,6 +379,8 @@ class VideoSession(
      * 处理：清掉这一集的缓存元数据后从原进度重试一次；再失败就交给原有换核逻辑。
      */
     private var rangeRetryAttempted = false
+    /** 清缓存直连重试后若紧接着遇 PARSING_CONTAINER_UNSUPPORTED（常见于上游瞬时截断/无容器头），延迟再试一次再切核。 */
+    private var rangeParseRetryAttempted = false
     /** 当前集资源总字节数（-1 = 未知）。 */
     private var currentLength: Long = -1L
     /**
@@ -924,6 +926,27 @@ class VideoSession(
                 return
             }
 
+            if (engine == Engine.Exo &&
+                error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED &&
+                rangeRetryAttempted && !rangeParseRetryAttempted &&
+                current != null
+            ) {
+                rangeParseRetryAttempted = true
+                Log.w(
+                    TAG,
+                    "Exo 清缓存直连重试后遇 PARSING_CONTAINER_UNSUPPORTED，延迟 800ms 再直连重试一次 " +
+                        "pos=${position / 1000}s",
+                )
+                val retrySource = current
+                main.postDelayed({
+                    if (!released && source === retrySource) {
+                        loadStartedAt = SystemClock.elapsedRealtime()
+                        playSource(retrySource, position)
+                    }
+                }, 800L)
+                return
+            }
+
             // One core gave up: the other plays the same source from the same place.
             val failed = engine
             /**
@@ -1417,6 +1440,7 @@ class VideoSession(
         urlRefreshAttempts = 0
         // 2026-12-06：换集/换源同样重置「越界重试」配额，避免上一集用掉后新集没机会重试
         rangeRetryAttempted = false
+        rangeParseRetryAttempted = false
         loadStartedAt = SystemClock.elapsedRealtime()
         // 2026-12-15：换集先清掉上一集的 LiveChapters（广告段不能串集）
         stopLiveChaptersPolling()
@@ -3197,17 +3221,8 @@ class VideoSession(
 
     private fun startLiveChaptersPolling() {
         liveChaptersJob?.cancel()
-        val sess = session
-        // 2026-12-15：字面量快速放行（内网 IP 零延迟）；域名走下面的动态探测
-        val literalLan = isLanServer(sess.server)
         resetLiveChaptersForItem()
         liveChaptersJob = scope.launch {
-            // 2026-12-15：动态判内网（域名登录时靠服务端 tv-discovery 判断本次请求是否来自内网）
-            val isLan = literalLan || api.isLanByDiscovery()
-            if (!isLan) {
-                android.util.Log.i("ETKN-Skip", "LiveChapters 跳过：外网或探测失败 ${sess.server}")
-                return@launch
-            }
             var failures = 0
             while (isActive) {
                 // 集/源在本轮循环中变了 → 交给新的 playSource 重启轮询
@@ -3244,7 +3259,7 @@ class VideoSession(
                     failures++
                     android.util.Log.d("ETKN-Skip", "LiveChapters 轮询失败#$failures: ${e.message}")
                 }
-                delay(15_000L)
+                delay(if (failures > 0) 20_000L else 15_000L)
             }
         }
     }
@@ -3278,15 +3293,16 @@ class VideoSession(
         val out = ArrayList<SkipSegment>(3)
         val introStart = chapters.firstOrNull { it.markerType == "IntroStart" }?.startTicks?.div(TICKS_PER_MS)
         val introEnd = chapters.firstOrNull { it.markerType == "IntroEnd" }?.startTicks?.div(TICKS_PER_MS)
-        if (introEnd != null && introEnd > (introStart ?: 0)) out += SkipSegment(SkipSegment.Kind.Intro, introStart ?: 0, introEnd)
-        /**
-         * 2026-12-15 **广告段**（对齐 TV 端 0.1.140 的 `commercial`）：
-         * `CommercialStart` → `CommercialEnd` 之间是广告，命中自动/按钮跳过跳到 `CommercialEnd`。
-         * 服务端 1.0.36 起在本地播放缓存里扫到广告指纹后通过 `LiveChapters` 实时推送这一段，
-         * 所以初始详情里的 `chapters` 可能没有，要由轮询补上（见 pollLiveChapters）。
-         *
-         * 相邻广告段间隔 ≤ 5000ms 合并（TV `ADJACENT_MERGE_GAP_MS`），避免逐段抖动。
-         */
+        var intro: SkipSegment? = if (introEnd != null && introEnd > (introStart ?: 0)) {
+            SkipSegment(SkipSegment.Kind.Intro, introStart ?: 0, introEnd)
+        } else {
+            null
+        }
+        val creditsStart = chapters.firstOrNull { it.markerType == "CreditsStart" }?.startTicks?.div(TICKS_PER_MS)
+            ?.takeIf { it > 0 }
+        val creditsEnd = if (durationMs > 0) durationMs else Long.MAX_VALUE
+        var credits: SkipSegment? = creditsStart?.let { SkipSegment(SkipSegment.Kind.Credits, it, creditsEnd) }
+
         val adRegions = ArrayList<SkipSegment>(2)
         var adStart: Long? = null
         for (c in chapters.sortedBy { it.startTicks }) {
@@ -3303,12 +3319,14 @@ class VideoSession(
             }
         }
         adStart?.let { s ->
-            // 只有开没有闭：到片尾为止都算广告
             val e = if (durationMs > 0) durationMs else Long.MAX_VALUE
             if (e > s) adRegions += SkipSegment(SkipSegment.Kind.Ad, s, e)
         }
+
+        val remainingAds = ArrayList<SkipSegment>(adRegions.size)
         if (adRegions.isNotEmpty()) {
-            val merged = ArrayList<SkipSegment>(2)
+            // 1) 相邻广告段间隔 ≤ 5000ms 合并（对齐 TV ADJACENT_MERGE_GAP_MS）
+            val merged = ArrayList<SkipSegment>(adRegions.size)
             merged += adRegions[0]
             for (i in 1 until adRegions.size) {
                 val prev = merged[merged.size - 1]
@@ -3317,13 +3335,56 @@ class VideoSession(
                     merged[merged.size - 1] = SkipSegment(SkipSegment.Kind.Ad, prev.startMs, maxOf(prev.endMs, cur.endMs))
                 } else merged += cur
             }
-            out += merged
+
+            // 2) 片头前后 ≤ 5000ms 的广告直接并入片头
+            for (ad in merged) {
+                val curIntro = intro
+                val nearIntro = curIntro != null &&
+                    ad.startMs <= curIntro.endMs + 5_000L &&
+                    ad.endMs >= curIntro.startMs - 5_000L
+                if (nearIntro && curIntro != null) {
+                    intro = SkipSegment(
+                        SkipSegment.Kind.Intro,
+                        minOf(curIntro.startMs, ad.startMs),
+                        maxOf(curIntro.endMs, ad.endMs),
+                    )
+                } else {
+                    remainingAds += ad
+                }
+            }
+
+            // 3) 尾部广告链并入片尾（对齐 TV SkipSegments.java）：
+            //    位于总时长 ≥ 55%（且片头结束 30s 后）、距 CreditsStart ≤ 150000ms 的广告，
+            //    及其前方间隔 ≤ 20000ms 的链式广告，统一合并进 Credits 拉到末尾。
+            val curCredits = credits
+            if (curCredits != null && durationMs > 0L && remainingAds.isNotEmpty()) {
+                val minStartByRatio = (durationMs * 55L) / 100L
+                val minStartByIntro = (intro?.endMs ?: 0L) + 30_000L
+                val tailMinStart = maxOf(minStartByRatio, minStartByIntro)
+                var mergedStart = curCredits.startMs
+                var changed = false
+                for (i in remainingAds.indices.reversed()) {
+                    val ad = remainingAds[i]
+                    val gapLimit = if (changed) 20_000L else 150_000L
+                    if (ad.startMs >= tailMinStart && ad.endMs >= mergedStart - gapLimit) {
+                        mergedStart = minOf(mergedStart, ad.startMs)
+                        changed = true
+                        remainingAds.removeAt(i)
+                    } else if (changed) {
+                        break
+                    }
+                }
+                if (changed) {
+                    credits = SkipSegment(SkipSegment.Kind.Credits, mergedStart, creditsEnd)
+                }
+            }
         }
-        val credits = chapters.firstOrNull { it.markerType == "CreditsStart" }?.startTicks?.div(TICKS_PER_MS)
-        if (credits != null && credits > 0) out += SkipSegment(SkipSegment.Kind.Credits, credits, if (durationMs > 0) durationMs else Long.MAX_VALUE)
+
+        intro?.let { out += it }
+        out += remainingAds
+        credits?.let { out += it }
         return out
     }
-
 
     /** Segment active at [positionMs] (pure; safe to call during composition). */
     fun segmentAt(positionMs: Long): SkipSegment? {

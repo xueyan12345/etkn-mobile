@@ -498,11 +498,16 @@ object PlayerFactory {
                 override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
                     val isFileUri = dataSpec.uri.scheme.equals("file", true)
                     val isLoopback = dataSpec.uri.host?.let { it == "127.0.0.1" || it == "localhost" } == true
+                    val isCachePlaceholder = dataSpec.uri.host.equals("cache.local", true)
+                    val curItemId = cacheItemId()
+                    val bypassCache = !isCachePlaceholder &&
+                        curItemId.isNotBlank() &&
+                        VideoCache.isPreloadDisabled(curItemId)
                     val cur = active
                     val wantKind = when {
                         isFileUri -> 1
-                        isLoopback -> 2   // 透传，不套缓存
-                        else -> 3          // 上游 → 带缓存
+                        isLoopback || bypassCache -> 2   // 透传直连上游，不套缓存
+                        else -> 3                        // 上游 → 带缓存
                     }
                     if (cur == null || kind != wantKind) {
                         runCatching { cur?.close() }
