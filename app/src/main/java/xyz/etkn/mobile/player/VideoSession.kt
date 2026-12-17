@@ -3024,12 +3024,22 @@ class VideoSession(
         subtitlePreference = null
         loadJob = scope.launch {
             try {
-                val page = api.episodePage(seriesId, current.seasonId, limit = 200)
+                val page = api.episodePage(seriesId, current.seasonId, anchorId = current.id, limit = 200)
                 val list = page.items
                 val index = list.indexOfFirst { it.id == current.id }
-                val prev = if (index > 0) list[index - 1] else null
+                val prev = when {
+                    index > 0 -> list[index - 1]
+                    index == 0 && page.startIndex > 0 -> {
+                        val backStart = (page.startIndex - 200).coerceAtLeast(0)
+                        val backLimit = page.startIndex - backStart
+                        api.episodePage(seriesId, current.seasonId, start = backStart, limit = backLimit).items.lastOrNull()
+                    }
+                    else -> null
+                }
                 if (prev == null) {
-                    _ui.update { it.copy(error = "已经是第一集") }
+                    val msg = if (index < 0) "未在剧集列表中找到当前集" else "已经是第一集"
+                    Log.w(TAG, "playPrevious no prev: item=${current.id} season=${current.seasonId} start=${page.startIndex} size=${list.size} total=${page.total} index=$index")
+                    _ui.update { it.copy(error = msg) }
                     return@launch
                 }
                 load(prev.id, if (prev.userData.played) 0 else prev.positionMs, null, prev)
