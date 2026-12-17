@@ -3039,8 +3039,8 @@ class VideoSession(
                 val prev = when {
                     index > 0 -> list[index - 1]
                     index == 0 && page.startIndex > 0 -> {
-                        val backStart = (page.startIndex - 200).coerceAtLeast(0)
-                        val backLimit = page.startIndex - backStart
+                        val backStart = (page.startIndex - 1).coerceAtLeast(0)
+                        val backLimit = 1
                         api.episodePage(seriesId, current.seasonId, start = backStart, limit = backLimit).items.lastOrNull()
                     }
                     else -> null

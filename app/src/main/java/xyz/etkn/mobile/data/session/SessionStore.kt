@@ -24,6 +24,7 @@ data class SavedAccount(
     val isAdmin: Boolean = false,
     val imageTag: String? = null,
     val lastUsed: Long = 0,
+    val lanServerUrl: String? = null,
 ) {
     val key: String get() = "$serverId|$userId"
 }
@@ -33,6 +34,7 @@ data class StoredSessions(
     val accounts: List<SavedAccount> = emptyList(),
     val activeKey: String? = null,
     val lastServer: String? = null,
+    val lastLanServer: String? = null,
     /**
      * 用户口径（2026-11-22）：冷启动默认登录哪个账号。
      * null = 沿用上次退出时的 activeKey（老行为）。

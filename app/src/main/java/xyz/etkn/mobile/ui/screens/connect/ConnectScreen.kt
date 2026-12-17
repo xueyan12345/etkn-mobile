@@ -110,7 +110,7 @@ private val IosDisabled = Color(0xFFC7C7CC)
 
 private sealed interface Step {
     data object Server : Step
-    data class Login(val server: ServerIdentity, val username: String = "") : Step
+    data class Login(val server: ServerIdentity, val username: String = "", val lanUrl: String? = null) : Step
 }
 
 @Composable
@@ -170,14 +170,16 @@ fun ConnectScreen(onDone: (() -> Unit)? = null, onCancel: (() -> Unit)? = null) 
                 when (current) {
                     Step.Server -> ServerStep(
                         initial = stored.lastServer.orEmpty(),
+                        initialLan = stored.lastLanServer.orEmpty(),
                         accounts = stored.accounts,
                         busy = busy,
                         error = error,
-                        onSubmit = { address ->
+                        onSubmit = { address, lanAddress ->
                             busy = true; error = null
                             scope.launch {
+                                val cleanLan = lanAddress.trim().takeIf { it.isNotEmpty() }
                                 runCatching { graph.sessions.resolveServer(address) }
-                                    .onSuccess { step = Step.Login(it) }
+                                    .onSuccess { step = Step.Login(it, lanUrl = cleanLan) }
                                     .onFailure { error = it.message ?: "连接失败" }
                                 busy = false
                             }
@@ -187,7 +189,11 @@ fun ConnectScreen(onDone: (() -> Unit)? = null, onCancel: (() -> Unit)? = null) 
                             scope.launch {
                                 val ok = runCatching { graph.sessions.switchTo(account) }.getOrDefault(false)
                                 if (ok) onDone?.invoke()
-                                else step = Step.Login(ServerIdentity(account.serverUrl, account.serverName, account.serverId), account.userName)
+                                else step = Step.Login(
+                                    ServerIdentity(account.serverUrl, account.serverName, account.serverId),
+                                    account.userName,
+                                    lanUrl = account.lanServerUrl,
+                                )
                                 busy = false
                             }
                         },
@@ -202,7 +208,7 @@ fun ConnectScreen(onDone: (() -> Unit)? = null, onCancel: (() -> Unit)? = null) 
                         onSubmit = { user, password ->
                             busy = true; error = null
                             scope.launch {
-                                runCatching { graph.sessions.login(current.server, user, password) }
+                                runCatching { graph.sessions.login(current.server, user, password, current.lanUrl) }
                                     .onSuccess { onDone?.invoke() }
                                     .onFailure { error = it.message ?: "登录失败" }
                                 busy = false
@@ -220,14 +226,16 @@ fun ConnectScreen(onDone: (() -> Unit)? = null, onCancel: (() -> Unit)? = null) 
 @Composable
 private fun ServerStep(
     initial: String,
+    initialLan: String,
     accounts: List<SavedAccount>,
     busy: Boolean,
     error: String?,
-    onSubmit: (String) -> Unit,
+    onSubmit: (String, String) -> Unit,
     onAccount: (SavedAccount) -> Unit,
     onForget: (SavedAccount) -> Unit,
 ) {
     var address by rememberSaveable(initial) { mutableStateOf(initial) }
+    var lanAddress by rememberSaveable(initialLan) { mutableStateOf(initialLan) }
     Column {
         if (accounts.isNotEmpty()) {
             IosGroupTitle("已保存的账号", first = true)
@@ -250,11 +258,21 @@ private fun ServerStep(
                 label = "地址",
                 value = address,
                 onValueChange = { address = it },
-                placeholder = "http://192.168.1.10:8097",
+                placeholder = "https://your-domain.com",
                 enabled = !busy,
                 keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Next,
+            )
+            IosFieldRow(
+                label = "内网地址",
+                value = lanAddress,
+                onValueChange = { lanAddress = it },
+                placeholder = "可选，如 http://192.168.1.10:8097",
+                enabled = !busy,
+                isLast = true,
+                keyboardType = KeyboardType.Uri,
                 imeAction = ImeAction.Go,
-                onImeAction = { if (address.isNotBlank()) onSubmit(address) },
+                onImeAction = { if (address.isNotBlank()) onSubmit(address, lanAddress) },
             )
         }
         if (error != null) {
@@ -271,7 +289,7 @@ private fun ServerStep(
                 label = "连接",
                 enabled = address.isNotBlank(),
                 busy = busy,
-                onClick = { onSubmit(address) },
+                onClick = { onSubmit(address, lanAddress) },
             )
         }
     }

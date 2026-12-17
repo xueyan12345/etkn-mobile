@@ -10,6 +10,7 @@ import xyz.etkn.mobile.data.net.await
 import xyz.etkn.mobile.data.net.int
 import xyz.etkn.mobile.data.net.str
 import java.net.URI
+import java.util.concurrent.TimeUnit
 
 class ProbeException(message: String) : Exception(message)
 
@@ -49,6 +50,30 @@ class ServerProbe(private val http: OkHttpClient, private val userAgent: String)
         }
         if (original.id.isEmpty() || original.id != media.id) throw ProbeException("媒体服务器身份不一致，请核对地址")
         return media
+    }
+
+    suspend fun isSameServerReachable(address: String, expectedServerId: String): Boolean {
+        val normalized = runCatching { normalize(address) }.getOrNull() ?: return false
+        val shortHttp = http.newBuilder()
+            .connectTimeout(1500, TimeUnit.MILLISECONDS)
+            .readTimeout(1500, TimeUnit.MILLISECONDS)
+            .callTimeout(2000, TimeUnit.MILLISECONDS)
+            .build()
+        return runCatching {
+            val request = Request.Builder()
+                .url("$normalized/api/tv/System/Info/Public")
+                .header("Accept", "application/json")
+                .header("User-Agent", userAgent)
+                .build()
+            shortHttp.newCall(request).await { response ->
+                if (response.code != 200) return@await false
+                val info = EtknJson.parseToJsonElement(response.body.string()) as? JsonObject
+                    ?: return@await false
+                if (info.str("ProductName") != "ETKN") return@await false
+                if (expectedServerId.isNotEmpty() && info.str("Id") != expectedServerId) return@await false
+                true
+            }
+        }.getOrDefault(false)
     }
 
     private suspend fun identify(address: String): ServerIdentity {

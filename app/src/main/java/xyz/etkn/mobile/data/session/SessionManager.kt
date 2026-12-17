@@ -45,6 +45,12 @@ class SessionManager(
 
     fun require(): ActiveSession = current ?: throw EtknException.AuthExpired()
 
+    private suspend fun pickBestServer(publicUrl: String, lanUrl: String?, serverId: String): String {
+        val candidate = lanUrl?.trim().takeUnless { it.isNullOrEmpty() } ?: return publicUrl
+        val normalized = runCatching { ServerProbe.normalize(candidate) }.getOrNull() ?: return publicUrl
+        return if (probe.isSameServerReachable(normalized, serverId)) normalized else publicUrl
+    }
+
     fun restore() {
         scope.launch {
             val saved = store.read()
@@ -56,8 +62,9 @@ class SessionManager(
                 _state.value = SessionState.SignedOut
                 return@launch
             }
+            val chosenUrl = pickBestServer(account.serverUrl, account.lanServerUrl, account.serverId)
             // Optimistic: show cached UI immediately, then verify the token in the background.
-            activate(account.serverUrl, account.serverId, account.serverName, token, account.toUserInfo())
+            activate(chosenUrl, account.serverId, account.serverName, token, account.toUserInfo())
             verify(account.key)
         }
     }
@@ -81,7 +88,9 @@ class SessionManager(
                         imageTag = me.imageTag,
                     ),
                 )
-                persist(active.server, active.serverId, active.serverName, active.token, me, remember)
+                val savedAccount = store.read().accounts.firstOrNull { it.key == key }
+                val publicUrl = savedAccount?.serverUrl ?: active.server
+                persist(publicUrl, active.serverId, active.serverName, active.token, me, remember, savedAccount?.lanServerUrl)
             } catch (expired: EtknException.AuthExpired) {
                 if (current?.key == key) expire()
             } catch (_: Exception) {
@@ -92,11 +101,13 @@ class SessionManager(
 
     suspend fun resolveServer(address: String): ServerIdentity = probe.resolve(address)
 
-    suspend fun login(server: ServerIdentity, username: String, password: String) {
-        val (token, user) = api.authenticate(server.url, username.trim(), password)
-        val remember = user.isAdmin && !user.privateAccount && runCatching { api.rememberAdmin(server.url, token) }.getOrDefault(false)
-        persist(server.url, server.id, server.name, token, user, remember)
-        activate(server.url, server.id, server.name, token, user)
+    suspend fun login(server: ServerIdentity, username: String, password: String, lanServerUrl: String? = null) {
+        val cleanLan = lanServerUrl?.trim()?.takeIf { it.isNotEmpty() }?.let { ServerProbe.normalize(it) }
+        val activeUrl = pickBestServer(server.url, cleanLan, server.id)
+        val (token, user) = api.authenticate(activeUrl, username.trim(), password)
+        val remember = user.isAdmin && !user.privateAccount && runCatching { api.rememberAdmin(activeUrl, token) }.getOrDefault(false)
+        persist(server.url, server.id, server.name, token, user, remember, cleanLan)
+        activate(activeUrl, server.id, server.name, token, user)
     }
 
     /** 用户口径（2026-11-22）：设/取消冷启动默认账号。key=null 表示恢复「跟随上次」。 */
@@ -105,14 +116,15 @@ class SessionManager(
     /** Switch to a stored account; returns false when it needs a password. */
     suspend fun switchTo(account: SavedAccount): Boolean {
         val token = memoryTokens[account.key] ?: account.sealedToken?.let(SecureBox::decrypt) ?: return false
+        val chosenUrl = pickBestServer(account.serverUrl, account.lanServerUrl, account.serverId)
         val me = try {
-            api.me(account.serverUrl, token)
+            api.me(chosenUrl, token)
         } catch (expired: EtknException.AuthExpired) {
             store.update { s -> s.copy(accounts = s.accounts.map { if (it.key == account.key) it.copy(sealedToken = null) else it }) }
             return false
         }
         if (me.id != account.userId) return false
-        activate(account.serverUrl, account.serverId, account.serverName, token, me)
+        activate(chosenUrl, account.serverId, account.serverName, token, me)
         store.update { it.copy(activeKey = account.key) }
         return true
     }
@@ -175,12 +187,13 @@ class SessionManager(
         token: String,
         user: UserInfo,
         rememberAdmin: Boolean,
+        lanServerUrl: String? = null,
     ) {
         val keepToken = !user.privateAccount && (!user.isAdmin || rememberAdmin)
         val key = "$serverId|${user.id}"
         if (user.privateAccount) {
             // Private accounts leave no trace on disk.
-            store.update { s -> s.copy(accounts = s.accounts.filterNot { it.key == key }, activeKey = null, lastServer = server) }
+            store.update { s -> s.copy(accounts = s.accounts.filterNot { it.key == key }, activeKey = null, lastServer = server, lastLanServer = lanServerUrl) }
             return
         }
         val sealed = if (keepToken) SecureBox.encrypt(token) else null
@@ -195,11 +208,13 @@ class SessionManager(
                 isAdmin = user.isAdmin,
                 imageTag = user.imageTag,
                 lastUsed = System.currentTimeMillis(),
+                lanServerUrl = lanServerUrl,
             )
             s.copy(
                 accounts = listOf(entry) + s.accounts.filterNot { it.key == key },
                 activeKey = if (keepToken) key else null,
                 lastServer = server,
+                lastLanServer = lanServerUrl,
             )
         }
     }
