@@ -51,7 +51,7 @@ class ResponseCache(private val dir: File) {
 
     private fun file(credentials: Credentials, path: String): File {
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest("${credentials.origin}\u0000${credentials.token}\u0000$path".toByteArray())
+            .digest("${credentials.token}\u0000$path".toByteArray())
         return File(dir, digest.joinToString("") { "%02x".format(it) } + ".json")
     }
 }

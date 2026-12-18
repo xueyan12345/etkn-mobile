@@ -283,6 +283,12 @@ class DiscoverStore {
 
     fun get(kind: DiscoverKind, id: String): DiscoverItem? = items[key(kind, id)]
 
+    /** 仅清列表与筛选缓存，不重置 allowed，避免重进/切域名时「探索」闪消失。 */
+    fun clearData() {
+        items.clear()
+        options.clear()
+    }
+
     fun clear() {
         items.clear()
         options.clear()

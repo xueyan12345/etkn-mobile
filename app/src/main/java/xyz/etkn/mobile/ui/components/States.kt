@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Inbox
@@ -34,7 +37,6 @@ import xyz.etkn.mobile.ui.theme.Motion
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 
@@ -73,7 +75,7 @@ fun LoadingState(modifier: Modifier = Modifier) {
     }
 }
 
-private const val SLOW_LOAD_MILLIS = 700L
+private const val SLOW_LOAD_MILLIS = 150L
 
 @Composable
 fun InlineLoading(modifier: Modifier = Modifier) {
@@ -119,29 +121,40 @@ fun MessageState(
      * ```
      * 整体更"轻"，不再抢视觉焦点。
      */
-    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 320.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             Icon(
                 icon, null,
-                Modifier.size(56.dp),
-                tint = Color(0xFF8A8A8E).copy(alpha = 0.42f),
+                Modifier.size(44.dp),
+                tint = Color(0xFF8A8A8E).copy(alpha = 0.65f),
             )
             Text(
                 message,
-                fontSize = 17.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFF8A8A8E),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center,
             )
             if (actionLabel != null && onAction != null) {
                 Text(
                     actionLabel,
-                    fontSize = 17.sp,
-                    color = Color(0xFF007AFF),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF007AFF))
                         .clickable(onClick = onAction)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
                 )
             }
         }

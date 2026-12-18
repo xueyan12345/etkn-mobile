@@ -153,8 +153,19 @@ fun MainShell(session: ActiveSession) {
 
     LaunchedEffect(session.key) {
         val discover = context.graph.discover
-        discover.clear()
-        launch { discover.allowed.value = runCatching { context.graph.api.canDiscover() }.getOrDefault(false) }
+        discover.clearData()
+        val prefs = context.getSharedPreferences("etkn_discover_prefs", android.content.Context.MODE_PRIVATE)
+        val cacheKey = "allowed_${session.key}"
+        if (prefs.contains(cacheKey)) {
+            discover.allowed.value = prefs.getBoolean(cacheKey, false)
+        }
+        launch {
+            runCatching { context.graph.api.canDiscover() }
+                .onSuccess { ok ->
+                    discover.allowed.value = ok
+                    prefs.edit().putBoolean(cacheKey, ok).apply()
+                }
+        }
         // 2026-12-13 用户口径：主题只保留浅色/深色，不再跟随服务器。
         // 这里不再拉取服务端主题模式（syncServerAppearance），避免旧值把界面拉成「跟随服务器」。
     }
