@@ -62,10 +62,19 @@ class SessionManager(
                 _state.value = SessionState.SignedOut
                 return@launch
             }
-            val chosenUrl = pickBestServer(account.serverUrl, account.lanServerUrl, account.serverId)
-            // Optimistic: show cached UI immediately, then verify the token in the background.
-            activate(chosenUrl, account.serverId, account.serverName, token, account.toUserInfo())
-            verify(account.key)
+            // 先立即用公网/已保存地址进入主界面，让首页直接读取现有 ResponseCache；
+            // 不再阻塞等待内网 IP 探测（外网环境下会白屏转圈 2 秒）。
+            activate(account.serverUrl, account.serverId, account.serverName, token, account.toUserInfo())
+            val gen = current?.generation
+            scope.launch {
+                val chosenUrl = pickBestServer(account.serverUrl, account.lanServerUrl, account.serverId)
+                val active = current
+                if (active != null && active.generation == gen && active.key == account.key && chosenUrl != active.server) {
+                    // ActiveSession.key 只由 serverId|userId 决定，更新 server 不会闪烁或重建首页。
+                    _state.value = SessionState.SignedIn(active.copy(server = chosenUrl))
+                }
+                verify(account.key)
+            }
         }
     }
 
