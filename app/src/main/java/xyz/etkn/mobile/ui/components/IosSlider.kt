@@ -60,15 +60,15 @@ fun IosSlider(
     steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
     height: Dp = 32.dp,
-    accent: Color = Color(0xFF007AFF),
+    accent: Color = Color(0xFF4F5D75),
 ) {
     // 2026-12-13 Canvas 的绘制 lambda 不是 @Composable，轨道色要在外面取。
     val trackColor = iosSeparatorColor()
     Box(modifier.fillMaxWidth().height(height)) {
         Canvas(Modifier.fillMaxSize()) {
             val cy = size.height / 2
-            val trackH = 4.dp.toPx()
-            val r = 2.dp.toPx()
+            val trackH = 3.dp.toPx()
+            val r = 1.5.dp.toPx()
             val inset = 12.dp.toPx()              // 两侧留出圆点半径
             val usable = (size.width - inset * 2).coerceAtLeast(1f)
             val span = valueRange.endInclusive - valueRange.start
@@ -135,7 +135,7 @@ fun IosSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
     height: Dp = 32.dp,
-    accent: Color = Color(0xFF007AFF),
+    accent: Color = Color(0xFF4F5D75),
     onValueChange: ((Float) -> Unit)? = null,
 ) {
     IosSlider(

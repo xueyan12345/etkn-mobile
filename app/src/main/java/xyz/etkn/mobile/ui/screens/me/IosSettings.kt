@@ -338,23 +338,25 @@ internal fun IosSwitchRow(
  */
 @Composable
 internal fun IosSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    val trackW = 51.dp
-    val trackH = 31.dp
-    val knob = 27.dp
+    val trackW = 52.dp
+    val trackH = 26.dp
+    val knobW = 30.dp
+    val knobH = 22.dp
+    val activeColor = if (iosDark()) Color(0xFF7E8FA6) else Color(0xFF4F5D75)
 
     Box(
         Modifier
             .size(trackW, trackH)
             .background(
-                if (checked) IOSGreen else iosSwitchOff(),
+                if (checked) activeColor else iosSwitchOff(),
                 RoundedCornerShape(trackH / 2),
             )
             .clickable(role = Role.Switch) { onChange(!checked) },
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(
-            Modifier.padding(2.dp).size(knob)
-                .background(Color.White, RoundedCornerShape(knob / 2)),
+            Modifier.padding(2.dp).size(knobW, knobH)
+                .background(Color.White, RoundedCornerShape(knobH / 2)),
         )
     }
 }

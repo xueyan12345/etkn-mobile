@@ -154,6 +154,16 @@ class MainActivity : ComponentActivity() {
          */
     }
 
+    override fun onResume() {
+        super.onResume()
+        preferFastestRefreshRate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        preferFastestRefreshRate()
+    }
+
     override fun onStop() {
         super.onStop()
     }
@@ -173,8 +183,13 @@ class MainActivity : ComponentActivity() {
         val fastest = display.supportedModes
             .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
             .maxByOrNull { it.refreshRate } ?: return
-        if (window.attributes.preferredDisplayModeId != fastest.modeId) {
-            window.attributes = window.attributes.apply { preferredDisplayModeId = fastest.modeId }
+        if (window.attributes.preferredDisplayModeId != fastest.modeId ||
+            window.attributes.preferredRefreshRate != fastest.refreshRate
+        ) {
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = fastest.modeId
+                preferredRefreshRate = fastest.refreshRate
+            }
         }
     }
 
