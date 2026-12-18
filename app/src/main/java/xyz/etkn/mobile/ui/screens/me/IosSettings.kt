@@ -144,6 +144,7 @@ internal fun IosGroupTitle(
     Text(
         text = text,
         fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
         color = iosSecondaryColor(),
         modifier = Modifier.padding(horizontal = horizontal + 16.dp, vertical = 0.dp)
             /**
@@ -450,7 +451,25 @@ internal fun IosEntryRow(
      * 竖向渐变，看起来有轻微立体感、不呆板。
      * 纯色在小尺寸下会显得"贴"在卡片上，渐变能把它"托"起来。
      */
-    val chipBrush = chipColor?.let { Brush.verticalGradient(listOf(it, it)) } ?: iosChipBrush(label)
+    /**
+     * 2026-12-18 用户口径：去掉高饱和彩虹色块，改为克制的低饱和淡底 + 单色图标；
+     * 仅「退出 / 删除」保留柔和红色。方块尺寸/圆角/图标大小全部不变。
+     */
+    val isDanger = label.contains("退出") || label.contains("删除")
+    val chipBg = if (chipColor != null) {
+        chipColor.copy(alpha = 0.12f)
+    } else if (isDanger) {
+        Color(0xFFE5484D).copy(alpha = 0.12f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    }
+    val iconTint = if (chipColor != null) {
+        chipColor
+    } else if (isDanger) {
+        Color(0xFFE5484D)
+    } else {
+        Color(0xFF4F5D75)
+    }
     // drawBehind 的 lambda 不是 @Composable 上下文，颜色必须先取出来
     val sepColor2 = iosSeparatorColor()
     Row(
@@ -514,14 +533,14 @@ internal fun IosEntryRow(
              * 小一号的方块 + 更细的矢量图标，比原来 36dp 大色块更"精致"。
              * 图标 17dp / 方块 30dp ≈ 57%，接近参考图的比例。
              */
-            Modifier.size(30.dp).background(chipBrush, RoundedCornerShape(8.dp)),
+            Modifier.size(30.dp).background(chipBg, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.material3.Icon(
                 imageVector = sfIconFor(label) ?: icon,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(17.dp),
+                tint = iconTint,
+                modifier = Modifier.size(18.dp),
             )
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {

@@ -119,8 +119,8 @@ fun CacheManagerScreen() {
             Row(
                 Modifier.fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFFF3B30))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFE5484D).copy(alpha = if (total > 0L && !busy) 0.12f else 0.06f))
                     .clickable(enabled = total > 0L && !busy) {
                         busy = true
                         scope.launch {
@@ -134,7 +134,12 @@ fun CacheManagerScreen() {
                     .padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.Center,
             ) {
-                Text("一键清理", fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                Text(
+                    "一键清理",
+                    fontSize = 16.sp,
+                    color = Color(0xFFE5484D).copy(alpha = if (total > 0L && !busy) 1f else 0.45f),
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
         Spacer(Modifier.height(24.dp))
