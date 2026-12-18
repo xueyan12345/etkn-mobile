@@ -125,16 +125,19 @@ class SessionManager(
     /** Switch to a stored account; returns false when it needs a password. */
     suspend fun switchTo(account: SavedAccount): Boolean {
         val token = memoryTokens[account.key] ?: account.sealedToken?.let(SecureBox::decrypt) ?: return false
-        val chosenUrl = pickBestServer(account.serverUrl, account.lanServerUrl, account.serverId)
-        val me = try {
-            api.me(chosenUrl, token)
-        } catch (expired: EtknException.AuthExpired) {
-            store.update { s -> s.copy(accounts = s.accounts.map { if (it.key == account.key) it.copy(sealedToken = null) else it }) }
-            return false
-        }
-        if (me.id != account.userId) return false
-        activate(chosenUrl, account.serverId, account.serverName, token, me)
+        // 与冷启动 restore() 一致：先立即用本地账号信息 + 现有 ResponseCache 秒切，
+        // 不再阻塞等待内网 IP 探测（最多 2s）和 api.me() 网络往返。
+        activate(account.serverUrl, account.serverId, account.serverName, token, account.toUserInfo())
         store.update { it.copy(activeKey = account.key) }
+        val gen = current?.generation
+        scope.launch {
+            val chosenUrl = pickBestServer(account.serverUrl, account.lanServerUrl, account.serverId)
+            val active = current
+            if (active != null && active.generation == gen && active.key == account.key && chosenUrl != active.server) {
+                _state.value = SessionState.SignedIn(active.copy(server = chosenUrl))
+            }
+            verify(account.key)
+        }
         return true
     }
 
