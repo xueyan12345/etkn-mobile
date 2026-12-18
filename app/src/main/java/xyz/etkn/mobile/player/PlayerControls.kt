@@ -656,7 +656,7 @@ internal fun Controls(
 private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
     val item = ui.item ?: return
     val images = xyz.etkn.mobile.ui.components.images()
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize()
             .background(Color.Black.copy(alpha = 0.62f))
             .clickable(
@@ -665,10 +665,12 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
             ) { onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
+        val compact = maxWidth < 520.dp
+        val maxCardHeight = if (compact) (maxHeight * 0.78f).coerceAtLeast(420.dp) else 560.dp
         Column(
             Modifier
                 .fillMaxWidth(0.94f)
-                .heightIn(max = 560.dp)
+                .heightIn(max = maxCardHeight)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF1C1C1E).copy(alpha = 0.96f))
                 .clickable(
@@ -678,15 +680,13 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
-            // ① 顶部：剧照 + 文字
-            Row(verticalAlignment = Alignment.Top) {
-                // 剧照（用本集缩略图；没有就退到系列图）
-                val shotUrl = remember(item.id) {
-                    runCatching { images.primary(item, 640) }.getOrNull()
-                }
+            // ① 顶部：剧照 + 文字（窄屏/竖屏改为上下堆叠，横屏/宽屏保持原样左右排布）
+            val shotUrl = remember(item.id) {
+                runCatching { images.primary(item, 640) }.getOrNull()
+            }
+            val thumb: @Composable (Modifier) -> Unit = { mod ->
                 Box(
-                    Modifier
-                        .width(200.dp)
+                    mod
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF222222)),
@@ -700,15 +700,16 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
                         )
                     }
                 }
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
+            }
+            val meta: @Composable (Modifier) -> Unit = { mod ->
+                Column(mod) {
                     // ② 剧名（最大字号）
                     Text(
                         item.seriesName ?: item.name,
                         color = Color.White,
-                        fontSize = 24.sp,
+                        fontSize = if (compact) 20.sp else 24.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 2,
+                        maxLines = if (compact) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     // ③ 集号 - 集标题（第二层，独立一行）
@@ -724,7 +725,7 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
                             listOfNotNull(code.takeIf { it.isNotEmpty() }, epTitle).joinToString(" - "),
                             color = Color.White.copy(alpha = 0.85f),
                             fontSize = 15.sp,
-                            maxLines = 2,
+                            maxLines = if (compact) 3 else 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -760,10 +761,22 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
                             item.genres.joinToString("/"),
                             color = Color.White.copy(alpha = 0.65f),
                             fontSize = 13.sp,
-                            maxLines = 1,
+                            maxLines = if (compact) 2 else 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+            }
+
+            if (compact) {
+                thumb(Modifier.fillMaxWidth())
+                Spacer(Modifier.height(14.dp))
+                meta(Modifier.fillMaxWidth())
+            } else {
+                Row(verticalAlignment = Alignment.Top) {
+                    thumb(Modifier.width(200.dp))
+                    Spacer(Modifier.width(16.dp))
+                    meta(Modifier.weight(1f))
                 }
             }
 
