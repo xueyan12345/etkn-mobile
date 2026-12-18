@@ -851,13 +851,13 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
         }
         Text(
             item.title,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             color = iosTextColor(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            // #360：与首页/媒体库页的 PosterCard 一致，居中显示
-            textAlign = TextAlign.Center,
+            // 2026-12-18：与首页 PosterCard 对齐，左对齐
+            textAlign = TextAlign.Start,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )
         val rating = formatRating(item.vote)
@@ -865,23 +865,18 @@ fun DiscoverCard(item: DiscoverItem, onClick: () -> Unit, modifier: Modifier = M
         if (rating != null || year != null) {
             val meta = buildAnnotatedString {
                 if (rating != null) {
-                    withStyle(
-                        SpanStyle(
-                            color = Color(0xFFFF9F0A),
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                    ) { append("★ $rating") }
+                    append("★ $rating")
                     if (year != null) append(" · ")
                 }
                 if (year != null) append(year)
             }
             Text(
                 meta,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 color = iosSecondaryColor(),
                 maxLines = 1,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 1.dp, bottom = 6.dp),
+                textAlign = TextAlign.Start,
+                modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 6.dp),
             )
         }
     }
