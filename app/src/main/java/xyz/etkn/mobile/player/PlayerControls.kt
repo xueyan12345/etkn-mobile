@@ -699,6 +699,163 @@ internal fun Controls(
 private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
     val item = ui.item ?: return
     val images = xyz.etkn.mobile.ui.components.images()
+    val shotUrl = remember(item.id) {
+        runCatching { images.primary(item, 640) }.getOrNull()
+    }
+    val code = buildString {
+        val season = item.parentIndexNumber
+        val ep = item.indexNumber
+        if (season != null && ep != null) append("S$season:E$ep")
+    }
+    val epTitle = item.name.takeIf { it.isNotBlank() && it != item.seriesName }
+    val rating = item.communityRating ?: item.tmdbRating ?: item.doubanRating
+    val date = item.premiereDate?.take(10)?.replace("-", "/")
+
+    val metaContent: @Composable (Boolean) -> Unit = { isCompact ->
+        // ② 剧名（最大字号）
+        Text(
+            item.seriesName ?: item.name,
+            color = Color.White,
+            fontSize = if (isCompact) 22.sp else 24.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = if (isCompact) Int.MAX_VALUE else 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        // ③ 集号 - 集标题（第二层，独立一行）
+        if (code.isNotEmpty() || epTitle != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                listOfNotNull(code.takeIf { it.isNotEmpty() }, epTitle).joinToString(" - "),
+                color = Color.White.copy(alpha = 0.88f),
+                fontSize = 15.sp,
+                maxLines = if (isCompact) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // ④ ★ + 评分 + 日期
+        if ((rating != null && rating > 0) || date != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (rating != null && rating > 0) {
+                    Text("★", color = Color(0xFFE53935), fontSize = 13.sp)
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        String.format(Locale.ROOT, "%.1f", rating),
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 13.sp,
+                    )
+                    if (date != null) Spacer(Modifier.width(10.dp))
+                }
+                if (date != null) {
+                    Text(
+                        date,
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+        }
+        // ⑤ 类型（纯文字斜杠分隔）
+        if (item.genres.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                item.genres.joinToString("/"),
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 13.sp,
+                maxLines = if (isCompact) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+
+    val bodyContent: @Composable (Boolean) -> Unit = { isCompact ->
+        // ⑥ 简介（完整显示）
+        item.overview?.takeIf { it.isNotBlank() }?.let { text ->
+            Spacer(Modifier.height(if (isCompact) 12.dp else 16.dp))
+            Text(
+                text,
+                color = Color.White.copy(alpha = 0.84f),
+                fontSize = 14.sp,
+                lineHeight = 22.sp,
+            )
+        }
+
+        // ⑦⑧ 演职人员
+        if (item.people.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "演职人员",
+                color = Color(0xFF8E8E93),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Normal,
+            )
+            Spacer(Modifier.height(10.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(item.people.take(20), key = { it.id + it.role + it.type }) { person ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.width(72.dp),
+                    ) {
+                        // 竖版圆角矩形人像卡（3:4）
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(3f / 4f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF2A2A2A)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val personUrl = remember(person.id, person.imageTag) {
+                                runCatching { images.person(person, 200) }.getOrNull()
+                            }
+                            if (personUrl != null) {
+                                xyz.etkn.mobile.ui.components.Artwork(
+                                    personUrl,
+                                    Modifier.fillMaxSize(),
+                                    person.name,
+                                    background = Color(0xFF2A2A2A),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.Person,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            person.name,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                        // 角色名：演员「饰 XXX」，导演「导演」
+                        val subtitle = when {
+                            person.type.equals("Director", true) -> "导演"
+                            person.role.isNotBlank() && !person.role.equals(person.name, true) ->
+                                person.role.trim().let { if (it.startsWith("饰")) it else "饰 $it" }
+                            else -> ""
+                        }
+                        if (subtitle.isNotEmpty()) {
+                            Text(
+                                subtitle,
+                                color = Color.White.copy(alpha = 0.5f),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .background(Color.Black.copy(alpha = 0.62f))
@@ -709,9 +866,8 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         val compact = maxWidth < 520.dp
-        val maxCardHeight = if (compact) (maxHeight * 0.78f).coerceAtLeast(420.dp) else 560.dp
-        val thumbWidth = if (compact) 112.dp else 200.dp
-        val headerGap = if (compact) 12.dp else 16.dp
+        val maxCardHeight = if (compact) (maxHeight * 0.82f).coerceAtLeast(440.dp) else 560.dp
+
         Column(
             Modifier
                 .fillMaxWidth(0.94f)
@@ -722,190 +878,74 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { }
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
-            // ① 顶部：左剧照 + 右文字（方案 1：竖屏/窄屏缩小左侧剧照至 112.dp，把宽度还给文字）
-            Row(verticalAlignment = Alignment.Top) {
-                // 剧照（用本集缩略图；没有就退到系列图）
-                val shotUrl = remember(item.id) {
-                    runCatching { images.primary(item, 640) }.getOrNull()
-                }
+            if (compact) {
+                // ① 方案 2（竖屏/窄屏）：顶部剧照铺底 + 平滑暗渐变，文字独占 100% 宽度
                 Box(
                     Modifier
-                        .width(thumbWidth)
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF222222)),
+                        .fillMaxWidth()
+                        .heightIn(min = 210.dp),
                 ) {
                     if (shotUrl != null) {
                         xyz.etkn.mobile.ui.components.Artwork(
                             shotUrl,
-                            Modifier.fillMaxSize(),
+                            Modifier.matchParentSize(),
                             item.name,
-                            background = Color(0xFF222222),
+                            contentScale = ContentScale.Crop,
+                            background = Color(0xFF1C1C1E),
                         )
                     }
-                }
-                Spacer(Modifier.width(headerGap))
-                Column(Modifier.weight(1f)) {
-                    // ② 剧名（最大字号）
-                    Text(
-                        item.seriesName ?: item.name,
-                        color = Color.White,
-                        fontSize = if (compact) 19.sp else 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = if (compact) 3 else 2,
-                        overflow = TextOverflow.Ellipsis,
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color(0xFF1C1C1E).copy(alpha = 0.14f),
+                                    0.38f to Color(0xFF1C1C1E).copy(alpha = 0.56f),
+                                    0.78f to Color(0xFF1C1C1E).copy(alpha = 0.92f),
+                                    1.0f to Color(0xFF1C1C1E).copy(alpha = 0.98f),
+                                ),
+                            ),
                     )
-                    // ③ 集号 - 集标题（第二层，独立一行）
-                    val code = buildString {
-                        val season = item.parentIndexNumber
-                        val ep = item.indexNumber
-                        if (season != null && ep != null) append("S$season:E$ep")
-                    }
-                    val epTitle = item.name.takeIf { it.isNotBlank() && it != item.seriesName }
-                    if (code.isNotEmpty() || epTitle != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            listOfNotNull(code.takeIf { it.isNotEmpty() }, epTitle).joinToString(" - "),
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = if (compact) 14.sp else 15.sp,
-                            maxLines = if (compact) 3 else 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    // ④ ★ + 评分 + 日期
-                    val rating = item.communityRating ?: item.tmdbRating ?: item.doubanRating
-                    val date = item.premiereDate?.take(10)?.replace("-", "/")
-                    if ((rating != null && rating > 0) || date != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (rating != null && rating > 0) {
-                                Text("★", color = Color(0xFFE53935), fontSize = 13.sp)
-                                Spacer(Modifier.width(3.dp))
-                                Text(
-                                    String.format(Locale.ROOT, "%.1f", rating),
-                                    color = Color.White.copy(alpha = 0.9f),
-                                    fontSize = 13.sp,
-                                )
-                                if (date != null) Spacer(Modifier.width(10.dp))
-                            }
-                            if (date != null) {
-                                Text(
-                                    date,
-                                    color = Color.White.copy(alpha = 0.6f),
-                                    fontSize = 13.sp,
-                                )
-                            }
-                        }
-                    }
-                    // ⑤ 类型（纯文字斜杠分隔）
-                    if (item.genres.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            item.genres.joinToString("/"),
-                            color = Color.White.copy(alpha = 0.65f),
-                            fontSize = 13.sp,
-                            maxLines = if (compact) 2 else 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomStart)
+                            .padding(start = 20.dp, end = 20.dp, top = 76.dp, bottom = 4.dp),
+                    ) {
+                        metaContent(true)
                     }
                 }
-            }
-
-            // ⑥ 简介（完整显示）
-            item.overview?.takeIf { it.isNotBlank() }?.let { text ->
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text,
-                    color = Color.White.copy(alpha = 0.82f),
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
-                )
-            }
-
-            // ⑦⑧ 演职人员
-            if (item.people.isNotEmpty()) {
-                Spacer(Modifier.height(18.dp))
-                /**
-                 * **分区标题改成 iOS 的分组小标题**（2026-11-30）。
-                 *
-                 * 用户原话：「我又发现了五个界面没有改成ios风格」「都是播放界面」
-                 *
-                 * 原来是 17sp 半粗白字（Material 的 section header），
-                 * iOS 的做法是用 13sp 灰色小字当分组标签 —— 不抢内容。
-                 */
-                Text(
-                    "演职人员",
-                    color = Color(0xFF8E8E93),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                )
-                Spacer(Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(item.people.take(20), key = { it.id + it.role + it.type }) { person ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.width(72.dp),
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
+                    bodyContent(true)
+                }
+            } else {
+                // ① 横屏/宽屏：完全保持原样左右排布（200.dp 剧照 + 右侧文字）
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(
+                            Modifier
+                                .width(200.dp)
+                                .aspectRatio(16f / 9f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF222222)),
                         ) {
-                            // 竖版圆角矩形人像卡（3:4）
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(3f / 4f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF2A2A2A)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val personUrl = remember(person.id, person.imageTag) {
-                                    runCatching { images.person(person, 200) }.getOrNull()
-                                }
-                                if (personUrl != null) {
-                                    xyz.etkn.mobile.ui.components.Artwork(
-                                        personUrl,
-                                        Modifier.fillMaxSize(),
-                                        person.name,
-                                        background = Color(0xFF2A2A2A),
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Rounded.Person,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.35f),
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                person.name,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
-                            // 角色名：演员「饰 XXX」，导演「导演」
-                            val subtitle = when {
-                                person.type.equals("Director", true) -> "导演"
-                                // 服务端 Role 已自带「饰 」前缀，直接用原文（否则「饰 饰 XXX」）
-                                person.role.isNotBlank() && !person.role.equals(person.name, true) ->
-                                    person.role.trim().let { if (it.startsWith("饰")) it else "饰 $it" }
-                                else -> ""
-                            }
-                            if (subtitle.isNotEmpty()) {
-                                Text(
-                                    subtitle,
-                                    color = Color.White.copy(alpha = 0.5f),
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
+                            if (shotUrl != null) {
+                                xyz.etkn.mobile.ui.components.Artwork(
+                                    shotUrl,
+                                    Modifier.fillMaxSize(),
+                                    item.name,
+                                    background = Color(0xFF222222),
                                 )
                             }
                         }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            metaContent(false)
+                        }
                     }
+                    bodyContent(false)
                 }
             }
         }
