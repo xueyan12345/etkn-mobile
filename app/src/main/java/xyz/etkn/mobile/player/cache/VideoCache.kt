@@ -196,6 +196,7 @@ object VideoCache {
     @Volatile private var preloadUrl: String = ""
     @Volatile private var preloadUpstream: DataSource.Factory? = null
     @Volatile private var preloadPosBytes: Long = 0L
+    @Volatile private var preloadGeneration: Long = 0L
 
     /**
      * 2026-12-14 **写入中的实时字节位置**（CacheWriter 的 ProgressListener 每 250ms 更新）。
@@ -272,11 +273,12 @@ object VideoCache {
         preloadPosBytes = posBytes
 
         if (preloadItemId != itemId) {
-            // 换集才重启
+            // 换集才重启，用世代号隔离旧协程
+            val gen = ++preloadGeneration
             preloadJob?.cancel()
             preloadItemId = itemId
-            preloadJob = scope.launch { preloadLoop(itemId, store, upstream) }
-            Log.i(TAG, "preload start item=$itemId target=${target / 1048576}MB")
+            preloadJob = scope.launch { preloadLoop(itemId, store, upstream, gen) }
+            Log.i(TAG, "preload start item=$itemId target=${target / 1048576}MB gen=$gen")
         }
     }
 
@@ -288,11 +290,12 @@ object VideoCache {
         itemId: String,
         store: SimpleCache,
         upstream: DataSource.Factory,
+        gen: Long,
     ) {
         var lastLog = 0L
         var stuck = 0
         var lastFrom = -1L
-        while (coroutineContext.isActive) {
+        while (coroutineContext.isActive && gen == preloadGeneration) {
             val target = preloadTargetBytes
             val posB = preloadPosBytes
             val url = preloadUrl
@@ -376,6 +379,7 @@ object VideoCache {
                     object : androidx.media3.datasource.cache.CacheWriter.ProgressListener {
                         private var lastAt = 0L
                         override fun onProgress(requestLength: Long, bytesCached: Long, newBytesCached: Long) {
+                            if (gen != preloadGeneration) return
                             val now = android.os.SystemClock.elapsedRealtime()
                             if (now - lastAt < 250L) return
                             lastAt = now
@@ -390,8 +394,12 @@ object VideoCache {
                 runCatching { ds.close() }
                 break
             } catch (t: Throwable) {
-                Log.w(TAG, "preload chunk failed at=${cached / 1048576}MB: ${t.message}")
                 runCatching { ds.close() }
+                if (gen != preloadGeneration) break
+                Log.w(
+                    TAG,
+                    "preload chunk failed at=${cached / 1048576}MB: ${t.javaClass.simpleName}: ${t.message}",
+                )
                 kotlinx.coroutines.delay(1_500)
                 continue
             }
@@ -401,11 +409,13 @@ object VideoCache {
     }
 
     fun stopPreload() {
+        preloadGeneration++
         preloadJob?.cancel()
         preloadJob = null
         preloadItemId = ""
         preloadTargetBytes = 0L
         preloadUrl = ""
+        preloadWroteBytes = 0L
     }
 
     /**
@@ -585,6 +595,7 @@ object VideoCache {
     }
 
     fun remove(itemId: String) {
+        if (preloadItemId == itemId) stopPreload()
         runCatching { cache?.removeResource(itemId) }
     }
 

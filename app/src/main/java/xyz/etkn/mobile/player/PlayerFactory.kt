@@ -452,7 +452,7 @@ object PlayerFactory {
          * 命中判定的 key 用 itemId（见 VideoCache 里的 CacheKeyFactory 说明）。
          */
         val cacheMaxBytes = (settings?.cacheDiskGb ?: 0).coerceIn(0, 200).toLong() * 1024L * 1024L * 1024L
-        val plainHttp = httpFactory(client, userAgent)
+        val plainHttp = ResolvedRedirects(httpFactory(client, userAgent))
         /**
          * 用户口径（2026-11-27）**本机代理地址必须透传，不能再套一层缓存**。
          *
@@ -541,7 +541,7 @@ object PlayerFactory {
                 private var kind = 0
             }
         }
-        val ordinary = DefaultMediaSourceFactory(ResolvedRedirects(data), BlurayMediaSourceFactory.baseLayerExtractors())
+        val ordinary = DefaultMediaSourceFactory(data, BlurayMediaSourceFactory.baseLayerExtractors())
         return BlurayMediaSourceFactory(ordinary, client, userAgent, data)
     }
 

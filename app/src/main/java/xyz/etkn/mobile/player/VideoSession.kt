@@ -338,7 +338,7 @@ class VideoSession(
      * 用户口径（2026-12-03）：从 30 秒改成 15 秒 —— 缓存铺得早一点，
      * 又不至于插在起播最需要带宽的那几秒。
      */
-    private val PRELOAD_DELAY_MS = 2_000L
+    private val PRELOAD_DELAY_MS = 5_000L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     /** Tracks of the current source as last reported (the player clears them on an error). */
     private var lastTracks: Tracks = Tracks.EMPTY
@@ -359,6 +359,16 @@ class VideoSession(
     private var previewKey = ""
     /** 当前集的实际播放地址（含 token，仅用于缓存下载）。 */
     private var currentUrl: String? = null
+
+    /** 复用的带 302 记忆的上游数据源工厂，避免每次 playSource 重建丢掉跳转记录。 */
+    private val resolvedHttpUpstream: androidx.media3.datasource.DataSource.Factory by lazy {
+        ResolvedRedirects(
+            xyz.etkn.mobile.player.cache.httpFactory(
+                graph.http.media,
+                graph.identity.userAgent,
+            ),
+        )
+    }
 
     /**
      * 2026-12-03（#369）**直链过期自动刷新的次数保护**（每集最多 2 次）。
@@ -633,10 +643,10 @@ class VideoSession(
                 val hasVideoTrack = tracks.groups.any { g ->
                     g.type == C.TRACK_TYPE_VIDEO && g.length > 0
                 }
-                if (!hasVideoTrack || (videoFormat != null && codec.isEmpty())) {
+                if (!tracks.isEmpty && (!hasVideoTrack || (videoFormat != null && codec.isEmpty()))) {
                     android.util.Log.i(TAG, "无视频轨道/编码未知（hasVideo=$hasVideoTrack codec=$codec）→ 需要 mpv")
                 }
-                if (autoSwitchAllowed && !userPickedEngineThisPlayback && !autoPickDone) {
+                if (!tracks.isEmpty && autoSwitchAllowed && !userPickedEngineThisPlayback && !autoPickDone) {
                     /**
                      * 用户口径（2026-11-27）**Exo 能不能解这个编码，由设备能力决定，不是猜的**。
                      *
@@ -990,12 +1000,11 @@ class VideoSession(
                 if (error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE || isUnexpectedEof) {
                     val sid = item?.id
                     if (!sid.isNullOrBlank()) {
+                        xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
                         xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
-                        // 2026-12-11 切到 mpv 后也不能再往 SimpleCache 写脏分片，
-                        // 否则 mpv 重建时 hasCachedSpans 仍为 true，又被拽回 LocalProxy。
-                        xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
+                        xyz.etkn.mobile.player.cache.VideoCache.recordPreloadFailure(sid)
                         xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
-                        Log.w(TAG, "ENGINE_SWITCH 前清除错位/断流缓存元数据并熔断预加载 sid=$sid eof=$isUnexpectedEof")
+                        Log.w(TAG, "ENGINE_SWITCH 前停预载、清除错位/断流缓存元数据并记失败次数 sid=$sid eof=$isUnexpectedEof")
                     }
                 }
                 val other = if (failed == Engine.Exo) Engine.Mpv else Engine.Exo
@@ -1968,14 +1977,7 @@ class VideoSession(
          */
         if (cacheMaxBytes > 0L) {
             xyz.etkn.mobile.player.cache.VideoCache.get(context, cacheMaxBytes)
-            xyz.etkn.mobile.player.cache.VideoCache.rememberUpstream(
-                ResolvedRedirects(
-                    xyz.etkn.mobile.player.cache.httpFactory(
-                        graph.http.media,
-                        graph.identity.userAgent,
-                    ),
-                ),
-            )
+            xyz.etkn.mobile.player.cache.VideoCache.rememberUpstream(resolvedHttpUpstream)
         }
         /**
          * 2026-12-09 **mpv 只有「非 AVI 且本地已有缓存分片」时才走 LocalProxy**。
