@@ -197,6 +197,7 @@ object VideoCache {
     @Volatile private var preloadUpstream: DataSource.Factory? = null
     @Volatile private var preloadPosBytes: Long = 0L
     @Volatile private var preloadGeneration: Long = 0L
+    @Volatile private var preloadTotalBytes: Long = -1L
 
     /**
      * 2026-12-14 **写入中的实时字节位置**（CacheWriter 的 ProgressListener 每 250ms 更新）。
@@ -271,6 +272,7 @@ object VideoCache {
         preloadUrl = url
         preloadTargetBytes = target
         preloadPosBytes = posBytes
+        preloadTotalBytes = totalBytes
 
         if (preloadItemId != itemId) {
             // 换集才重启，用世代号隔离旧协程
@@ -404,8 +406,14 @@ object VideoCache {
                         "err=${t.javaClass.simpleName} reason=$reason msg=${t.message}",
                 )
                 if (reason == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) {
+                    if (preloadTotalBytes > 0L) {
+                        repairContentLength(itemId, preloadTotalBytes)
+                    }
                     recordPreloadFailure(itemId)
-                    break
+                    runCatching { ds.close() }
+                    if (isPreloadDisabled(itemId)) break
+                    kotlinx.coroutines.delay(1_500)
+                    continue
                 }
                 kotlinx.coroutines.delay(1_500)
                 continue
@@ -422,6 +430,7 @@ object VideoCache {
         preloadItemId = ""
         preloadTargetBytes = 0L
         preloadUrl = ""
+        preloadTotalBytes = -1L
         preloadWroteBytes = 0L
     }
 
@@ -439,6 +448,35 @@ object VideoCache {
     }
 
     fun isPreloadDisabled(itemId: String): Boolean = disabledPreloadIds.contains(itemId)
+
+    /** 重新放行某一集的预加载与 SimpleCache 读写（切集/切网/重进播放器时调用）。 */
+    fun enablePreloadFor(itemId: String) {
+        if (itemId.isBlank()) return
+        disabledPreloadIds.remove(itemId)
+        preloadFailCounts.remove(itemId)
+    }
+
+    /**
+     * 原地修复被瞬时异常截断/毒化的 exo_len 元数据，不删除已落盘的缓存分片。
+     * 仅当 realSize > 0 且当前 exo_len 属于 (0, realSize) 异常偏小时才写入。
+     */
+    fun repairContentLength(itemId: String, realSize: Long): Boolean {
+        if (itemId.isBlank() || realSize <= 0L) return false
+        val store = cache ?: return false
+        return runCatching {
+            val cur = androidx.media3.datasource.cache.ContentMetadata.getContentLength(
+                store.getContentMetadata(itemId),
+            )
+            if (cur > 0L && cur >= realSize) return@runCatching false
+            val mutations = androidx.media3.datasource.cache.ContentMetadataMutations()
+            androidx.media3.datasource.cache.ContentMetadataMutations.setContentLength(mutations, realSize)
+            store.applyContentMetadataMutations(itemId, mutations)
+            Log.w(TAG, "repaired exo_len item=$itemId old=$cur new=$realSize")
+            true
+        }.onFailure { t ->
+            Log.w(TAG, "repairContentLength failed item=$itemId: ${t.javaClass.simpleName}: ${t.message}")
+        }.getOrDefault(false)
+    }
 
     /**
      * 2026-12-14 用户口径：**单次失败不许拉黑整集，连续 3 次才熔断**。

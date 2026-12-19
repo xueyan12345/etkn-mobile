@@ -389,6 +389,8 @@ class VideoSession(
      * 处理：清掉这一集的缓存元数据后从原进度重试一次；再失败就交给原有换核逻辑。
      */
     private var rangeRetryAttempted = false
+    /** 2026-12-19：被截断的 exo_len 原地修复只尝试一次。 */
+    private var rangeRepairAttempted = false
     /** 清缓存直连重试后若紧接着遇 PARSING_CONTAINER_UNSUPPORTED（常见于上游瞬时截断/无容器头），延迟再试一次再切核。 */
     private var rangeParseRetryAttempted = false
     /** 当前集资源总字节数（-1 = 未知）。 */
@@ -910,6 +912,36 @@ class VideoSession(
              * 这时不要急着换内核（换核也读同一份缓存），先清掉这集的缓存元数据
              * 再按当前进度重试一次；只重试一次，还失败就交给下面的换核逻辑。
              */
+            if (engine == Engine.Exo &&
+                error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE &&
+                current != null && !rangeRepairAttempted
+            ) {
+                val sid = item?.id
+                val cachedLen = if (!sid.isNullOrBlank()) {
+                    xyz.etkn.mobile.player.cache.VideoCache.cachedContentLength(sid)
+                } else {
+                    -1L
+                }
+                if (!sid.isNullOrBlank() && currentLength > 0L && cachedLen in 1L until currentLength) {
+                    rangeRepairAttempted = true
+                    xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
+                    val repaired = xyz.etkn.mobile.player.cache.VideoCache.repairContentLength(sid, currentLength)
+                    Log.w(
+                        TAG,
+                        "Exo 触发 IO_READ_POSITION_OUT_OF_RANGE，原地修复 exo_len 后保留缓存重试 " +
+                            "item=$sid pos=${position / 1000}s oldLen=$cachedLen realLen=$currentLength repaired=$repaired",
+                    )
+                    val retrySource = current
+                    main.post {
+                        if (!released && source === retrySource) {
+                            loadStartedAt = SystemClock.elapsedRealtime()
+                            playSource(retrySource, position)
+                        }
+                    }
+                    return
+                }
+            }
+
             if (engine == Engine.Exo &&
                 error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE &&
                 current != null && !rangeRetryAttempted
@@ -1464,6 +1496,8 @@ class VideoSession(
         // 2026-12-06：换集/换源同样重置「越界重试」配额，避免上一集用掉后新集没机会重试
         rangeRetryAttempted = false
         rangeParseRetryAttempted = false
+        rangeRepairAttempted = false
+        xyz.etkn.mobile.player.cache.VideoCache.enablePreloadFor(itemId)
         loadStartedAt = SystemClock.elapsedRealtime()
         // 2026-12-15：换集先清掉上一集的 LiveChapters（广告段不能串集）
         stopLiveChaptersPolling()
