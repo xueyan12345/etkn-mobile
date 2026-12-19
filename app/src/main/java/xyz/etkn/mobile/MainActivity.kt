@@ -365,7 +365,7 @@ private fun OsmSplashOverlay(isDark: Boolean) {
             colorFilter = ColorFilter.tint(logoTint),
             modifier = Modifier
                 .align(androidx.compose.ui.BiasAlignment(0f, -0.12f))
-                .size(114.dp),
+                .size(180.dp),
         )
         Text(
             text = "OSM",
