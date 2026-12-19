@@ -1,6 +1,7 @@
 package xyz.etkn.mobile.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -444,25 +445,67 @@ internal fun Controls(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .fillMaxWidth()
                     .padding(bottom = 2.dp)
                     // 用户口径（2026-11-23）：这一行可以点，弹出剧集简介浮层
                     .clickable { showInfo = true },
             ) {
-                val code = ui.subtitle   // 服务端给的就是 "S1:E34:标题" 这种形态
+                val code = ui.subtitle   // 可能是 "S1E20  标题" 或 "S1:E34:标题"
                 val line = when {
                     code.isEmpty() -> ui.title
                     code.startsWith("S") -> code
                     else -> ui.title
                 }
-                Text(
-                    line,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontSize = (16 * uiScale).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val epMatch = Regex("""^(S\d+[:：]?E\d+)(?:[\s:：\-]+(.*))?$""", RegexOption.IGNORE_CASE).find(line)
+                val epPrefix = epMatch?.groupValues?.getOrNull(1).orEmpty()
+                val epBody = if (epMatch != null) epMatch.groupValues.getOrElse(2) { "" } else line
+                if (epPrefix.isNotEmpty()) {
+                    // 集号前缀（如 S1E20 / S1:E34）固定不参与滚动
+                    Text(
+                        epPrefix,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = (16 * uiScale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    if (epBody.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            epBody,
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = (16 * uiScale).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    initialDelayMillis = 1500,
+                                    repeatDelayMillis = 2000,
+                                    velocity = 36.dp,
+                                ),
+                        )
+                    }
+                } else {
+                    Text(
+                        epBody,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = (16 * uiScale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                initialDelayMillis = 1500,
+                                repeatDelayMillis = 2000,
+                                velocity = 36.dp,
+                            ),
+                    )
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -667,6 +710,8 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
     ) {
         val compact = maxWidth < 520.dp
         val maxCardHeight = if (compact) (maxHeight * 0.78f).coerceAtLeast(420.dp) else 560.dp
+        val thumbWidth = if (compact) 112.dp else 200.dp
+        val headerGap = if (compact) 12.dp else 16.dp
         Column(
             Modifier
                 .fillMaxWidth(0.94f)
@@ -680,13 +725,15 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
-            // ① 顶部：剧照 + 文字（窄屏/竖屏改为上下堆叠，横屏/宽屏保持原样左右排布）
-            val shotUrl = remember(item.id) {
-                runCatching { images.primary(item, 640) }.getOrNull()
-            }
-            val thumb: @Composable (Modifier) -> Unit = { mod ->
+            // ① 顶部：左剧照 + 右文字（方案 1：竖屏/窄屏缩小左侧剧照至 112.dp，把宽度还给文字）
+            Row(verticalAlignment = Alignment.Top) {
+                // 剧照（用本集缩略图；没有就退到系列图）
+                val shotUrl = remember(item.id) {
+                    runCatching { images.primary(item, 640) }.getOrNull()
+                }
                 Box(
-                    mod
+                    Modifier
+                        .width(thumbWidth)
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF222222)),
@@ -700,14 +747,13 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
                         )
                     }
                 }
-            }
-            val meta: @Composable (Modifier) -> Unit = { mod ->
-                Column(mod) {
+                Spacer(Modifier.width(headerGap))
+                Column(Modifier.weight(1f)) {
                     // ② 剧名（最大字号）
                     Text(
                         item.seriesName ?: item.name,
                         color = Color.White,
-                        fontSize = if (compact) 20.sp else 24.sp,
+                        fontSize = if (compact) 19.sp else 24.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = if (compact) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
@@ -724,7 +770,7 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
                         Text(
                             listOfNotNull(code.takeIf { it.isNotEmpty() }, epTitle).joinToString(" - "),
                             color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 15.sp,
+                            fontSize = if (compact) 14.sp else 15.sp,
                             maxLines = if (compact) 3 else 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -765,18 +811,6 @@ private fun EpisodeInfoSheet(ui: VideoUi, onDismiss: () -> Unit) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-            }
-
-            if (compact) {
-                thumb(Modifier.fillMaxWidth())
-                Spacer(Modifier.height(14.dp))
-                meta(Modifier.fillMaxWidth())
-            } else {
-                Row(verticalAlignment = Alignment.Top) {
-                    thumb(Modifier.width(200.dp))
-                    Spacer(Modifier.width(16.dp))
-                    meta(Modifier.weight(1f))
                 }
             }
 
