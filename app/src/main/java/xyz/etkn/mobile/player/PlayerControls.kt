@@ -1,7 +1,7 @@
 package xyz.etkn.mobile.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,7 +69,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import java.text.SimpleDateFormat
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import android.content.Context
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -143,6 +145,8 @@ internal fun Controls(
     onSpeed: (Float) -> Unit,
     /** 用户口径（2026-11-23）：简介浮层打开状态上报，打开时不自动隐藏控制条。 */
     onInfoOpenChange: (Boolean) -> Unit = {},
+    /** 超长集标题滚动期间上报 true，阻止控制条在滚动完前自动隐藏。 */
+    onTitleScrollHoldChange: (Boolean) -> Unit = {},
     /**
      * 用户口径（2026-11-23）**OPPO 平板画布旋转时不能重复扣安全区**。
      *
@@ -459,8 +463,39 @@ internal fun Controls(
                 val epMatch = Regex("""^(S\d+[:：]?E\d+)(?:[\s:：\-]+(.*))?$""", RegexOption.IGNORE_CASE).find(line)
                 val epPrefix = epMatch?.groupValues?.getOrNull(1).orEmpty()
                 val epBody = if (epMatch != null) epMatch.groupValues.getOrElse(2) { "" } else line
+                val scrollState = rememberScrollState()
+                val density = LocalDensity.current
+
+                // 控制条隐藏/销毁时务必解除 hold，防止状态卡死
+                DisposableEffect(Unit) {
+                    onDispose { onTitleScrollHoldChange(false) }
+                }
+
+                // 仅在标题超出宽度时滚动一次，全程上报 hold 阻止控制条提前隐藏
+                LaunchedEffect(epBody, scrollState.maxValue) {
+                    scrollState.scrollTo(0)
+                    val maxScroll = scrollState.maxValue
+                    if (maxScroll <= 0) {
+                        onTitleScrollHoldChange(false)
+                        return@LaunchedEffect
+                    }
+                    onTitleScrollHoldChange(true)
+                    try {
+                        kotlinx.coroutines.delay(1500)
+                        val velocityPxPerSec = with(density) { 36.dp.toPx() }.coerceAtLeast(1f)
+                        val durationMs = ((maxScroll / velocityPxPerSec) * 1000f).toInt().coerceAtLeast(800)
+                        scrollState.animateScrollTo(
+                            value = maxScroll,
+                            animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
+                        )
+                        kotlinx.coroutines.delay(1200)
+                    } finally {
+                        onTitleScrollHoldChange(false)
+                    }
+                }
+
                 if (epPrefix.isNotEmpty()) {
-                    // 集号前缀（如 S1E20 / S1:E34）固定不参与滚动
+                    // 只固定第一个集号前缀（如 S1E20 / S01E20 / S1:E34），不参与滚动
                     Text(
                         epPrefix,
                         color = Color.White,
@@ -478,14 +513,10 @@ internal fun Controls(
                             fontSize = (16 * uiScale).sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier
                                 .weight(1f, fill = false)
-                                .basicMarquee(
-                                    iterations = Int.MAX_VALUE,
-                                    initialDelayMillis = 1500,
-                                    repeatDelayMillis = 2000,
-                                    velocity = 36.dp,
-                                ),
+                                .horizontalScroll(scrollState, enabled = false),
                         )
                     }
                 } else {
@@ -496,14 +527,10 @@ internal fun Controls(
                         fontSize = (16 * uiScale).sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .basicMarquee(
-                                iterations = Int.MAX_VALUE,
-                                initialDelayMillis = 1500,
-                                repeatDelayMillis = 2000,
-                                velocity = 36.dp,
-                            ),
+                            .horizontalScroll(scrollState, enabled = false),
                     )
                 }
             }

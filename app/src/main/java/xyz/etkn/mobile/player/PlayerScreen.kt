@@ -182,6 +182,9 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
     var lockShown by remember { mutableStateOf(false) }
     /** 用户口径（2026-11-23）：剧集简介浮层是否打开；打开时控制条不自动隐藏。 */
     var infoOpen by remember { mutableStateOf(false) }
+    /** 超长集标题滚动期间为 true，阻止控制条提前自动隐藏。 */
+    var titleScrollHold by remember { mutableStateOf(false) }
+    var titleScrollFinished by remember { mutableStateOf(false) }
     var resize by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf(Sheet.None) }
     // 用户口径（2026-11-23）：去掉重力感应横竖屏，改成「按视频宽高比自动判断」。
@@ -722,9 +725,11 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
      * 现在：控制条自动隐藏只在「没有打开任何弹层」时执行。
      * 简介浮层通过 [infoOpen] 上报自己的打开状态，打开期间不自动隐藏。
      */
-    LaunchedEffect(controls, lastInteraction, playing, sheet, infoOpen) {
-        if (controls && playing && sheet == Sheet.None && !infoOpen && !locked) {
-            delay(4_000)
+    LaunchedEffect(controls, lastInteraction, playing, sheet, infoOpen, titleScrollHold) {
+        if (!controls) {
+            titleScrollFinished = false
+        } else if (playing && sheet == Sheet.None && !infoOpen && !locked && !titleScrollHold) {
+            delay(if (titleScrollFinished) 1_000 else 4_000)
             controls = false
         }
     }
@@ -1300,6 +1305,10 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                     onPrevious = { session.playPrevious() },
                     onSpeed = { session.setSpeed(it) },
                     onInfoOpenChange = { infoOpen = it },
+                    onTitleScrollHoldChange = { holding ->
+                        if (titleScrollHold && !holding) titleScrollFinished = true
+                        titleScrollHold = holding
+                    },
                     // 用户口径（2026-11-23）平板画布旋转时，控件不再扣一遍安全区
                     // （旋转后竖屏的 inset 会变成左右大留白，把按钮挤到中间）
                     applyWindowInsets = !rotated,
