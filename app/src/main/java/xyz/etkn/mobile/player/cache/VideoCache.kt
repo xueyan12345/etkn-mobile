@@ -523,7 +523,7 @@ object VideoCache {
 
     fun isComplete(itemId: String, totalBytes: Long): Boolean {
         if (totalBytes <= 0) return false
-        return cachedBytesFrom(itemId, 0L, totalBytes) >= totalBytes - 1024 * 1024
+        return contiguousCachedBytesFrom(itemId, 0L, totalBytes) >= totalBytes
     }
 
     /**
