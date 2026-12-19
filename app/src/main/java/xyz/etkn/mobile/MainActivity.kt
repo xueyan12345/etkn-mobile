@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         openFrom(intent)
         // 2026-12-19：冷启动首帧底色跟随应用内浅色/深色主题（同步读镜像，不跟随系统日夜模式）。
         val initialIsDark = graph.settings.cachedIsDark()
-        val startBgColor = android.graphics.Color.parseColor(if (initialIsDark) "#0E1513" else "#F5FBF8")
+        val startBgColor = android.graphics.Color.parseColor(if (initialIsDark) "#0E1513" else "#F7F9FC")
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(startBgColor))
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !initialIsDark
@@ -345,7 +345,7 @@ fun EtknRoot(graph: AppGraph) {
 /** 风格 3 冷启动覆盖层：无框光晕 Logo + 宽字距 OSM 字标，严格跟随应用内浅色/深色主题。 */
 @Composable
 private fun OsmSplashOverlay(isDark: Boolean) {
-    val bgColor = if (isDark) Color(0xFF0E1513) else Color(0xFFF5FBF8)
+    val bgColor = if (isDark) Color(0xFF0E1513) else Color(0xFFF7F9FC)
     val logoTint = if (isDark) Color.White else Color(0xFF1F6396)
     val textColor = if (isDark) {
         Color(0xFFF0F5F3).copy(alpha = 0.60f)
