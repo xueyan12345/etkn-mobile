@@ -862,8 +862,10 @@ class VideoSession(
                     if (isUnexpectedEof) {
                         val sid = activeItem.id
                         if (sid.isNotBlank()) {
+                            // 先停掉在跑的预加载线程，避免重试窗口写回错位分片；单次抖动走连续失败计数而非永久拉黑。
+                            xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
                             xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
-                            xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
+                            xyz.etkn.mobile.player.cache.VideoCache.recordPreloadFailure(sid)
                             xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
                         }
                     }
@@ -905,9 +907,10 @@ class VideoSession(
                 rangeRetryAttempted = true
                 val sid = item?.id
                 if (!sid.isNullOrBlank()) {
+                    // 先停掉在跑的预加载线程，避免重试期间把错位分片写回去；单次偶发走 3 次失败熔断计数。
+                    xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
                     xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
-                    // 2026-12-11 熔断：不清的话重试期间 tickCache 会把错位分片再写回去。
-                    xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
+                    xyz.etkn.mobile.player.cache.VideoCache.recordPreloadFailure(sid)
                     xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
                 }
                 Log.w(
