@@ -8,19 +8,39 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.first
 import xyz.etkn.mobile.data.session.SessionState
@@ -56,6 +76,14 @@ class MainActivity : ComponentActivity() {
          */
         preferFastestRefreshRate()
         openFrom(intent)
+        // 2026-12-19：冷启动首帧底色跟随应用内浅色/深色主题（同步读镜像，不跟随系统日夜模式）。
+        val initialIsDark = graph.settings.cachedIsDark()
+        val startBgColor = android.graphics.Color.parseColor(if (initialIsDark) "#0E1513" else "#F5FBF8")
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(startBgColor))
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !initialIsDark
+            isAppearanceLightNavigationBars = !initialIsDark
+        }
         setContent { EtknRoot(graph) }
     }
 
@@ -235,13 +263,24 @@ fun EtknRoot(graph: AppGraph) {
     // Wait for the stored preferences (a few ms) so page size and theme never flash a default.
     val stored: Settings? by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
     val state by graph.sessions.state.collectAsStateWithLifecycle()
+    val initialIsDark = remember { graph.settings.cachedIsDark() }
+    var showSplash by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         val prefs = graph.settings.flow.first()
         graph.updates.setSource(prefs.updateSource)
         if (prefs.autoUpdate) graph.updates.autoCheck()
     }
-    val settings = stored ?: return
-    EtknTheme(settings) {
+    LaunchedEffect(stored?.themeMode) {
+        stored?.let { graph.settings.syncThemeMirror(it.themeMode) }
+    }
+    // settings 一就绪立刻淡出启动页，不做任何人工等待。
+    LaunchedEffect(stored != null) {
+        if (stored != null) showSplash = false
+    }
+    val settings = stored
+    Box(Modifier.fillMaxSize()) {
+      if (settings != null) {
+        EtknTheme(settings) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             /**
              * 用户口径（2026-11-26）**切换账号轮播图白闪的真正根因在这里**。
@@ -294,6 +333,56 @@ fun EtknRoot(graph: AppGraph) {
                 }
             }
             UpdatePrompt()
+        }
+      }
+      }
+      AnimatedVisibility(
+          visible = showSplash,
+          exit = fadeOut(animationSpec = tween(200)),
+      ) {
+          OsmSplashOverlay(isDark = stored?.themeMode?.isDark ?: initialIsDark)
+      }
+    }
+}
+
+/** 风格 3 冷启动覆盖层：无框光晕 Logo + 宽字距 OSM 字标，严格跟随应用内浅色/深色主题。 */
+@Composable
+private fun OsmSplashOverlay(isDark: Boolean) {
+    val bgColor = if (isDark) androidx.compose.ui.graphics.Color(0xFF0E1513) else androidx.compose.ui.graphics.Color(0xFFF5FBF8)
+    val glowColor = if (isDark) androidx.compose.ui.graphics.Color(0xFF3E8EBF).copy(alpha = 0.24f) else androidx.compose.ui.graphics.Color(0xFF4A8EC2).copy(alpha = 0.16f)
+    val logoTint = if (isDark) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF1F6396)
+    val textColor = if (isDark) androidx.compose.ui.graphics.Color(0xFFF0F5F3).copy(alpha = 0.90f) else androidx.compose.ui.graphics.Color(0xFF1B2A26).copy(alpha = 0.85f)
+
+    androidx.compose.foundation.layout.Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(260.dp)) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(glowColor, Color.Transparent),
+                ),
+            )
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.splash_logo_mark),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(logoTint),
+                modifier = Modifier.size(76.dp),
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            Text(
+                text = "OSM",
+                color = textColor,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 6.sp,
+            )
         }
     }
 }

@@ -1528,16 +1528,53 @@ class VideoSession(
                                 "late sources 丢弃：属于 $itemId，当前已切到 ${item?.id}",
                             )
                         } else if (late.sources.isNotEmpty()) {
+                            val firstSource = late.sources.first()
                             playSession = late.playSessionId
                             danmakuAvailable = late.danmakuAvailable
                             val url = runCatching {
-                                PlaybackAddress.resolve(late.sources.first(), session.server, session.token, session.userId)
+                                PlaybackAddress.resolve(firstSource, session.server, session.token, session.userId)
                             }.getOrNull()
                             if (url != null) PlaybackCache.rememberUrl(itemId, url)
                             // 2026-12-16：后台补拉到的源写回 this.source，
                             // 否则 seekTo 里 cur 恒为 null，Exo 不可拖动时自动切 MPV 的分支永远进不去。
-                            if (source == null) source = late.sources.first()
+                            if (source == null) source = firstSource
                             _ui.update { it.copy(sources = late.sources, sourceIndex = 0, sourcesItemId = itemId) }
+
+                            // 2026-12-19：补齐 currentUrl / currentLength / serverDurationMs 并登记 upstream，
+                            // 否则 tickCache() 会因 currentUrl == null 一直提前返回，导致网速为 0、缓冲条不涨。
+                            if (url != null) {
+                                currentUrl = url
+                                val realSize = firstSource.size ?: -1L
+                                if (realSize > 0L) currentLength = realSize
+                                val durMs = firstSource.runTimeTicks.takeIf { it > 0L }?.div(TICKS_PER_MS) ?: 0L
+                                if (durMs > 0L) serverDurationMs = durMs
+                                if (cacheMaxForProbe > 0L) {
+                                    xyz.etkn.mobile.player.cache.VideoCache.rememberUpstream(
+                                        ResolvedRedirects(
+                                            xyz.etkn.mobile.player.cache.httpFactory(
+                                                graph.http.media,
+                                                graph.identity.userAgent,
+                                            ),
+                                        ),
+                                    )
+                                }
+                                // 2026-12-19：若服务端真实长度大于 SimpleCache 当前已缓存字节数，说明磁盘里
+                                // 存的是旧版本残缺元数据（误判为 isCompleteCached）。此时不能继续死守
+                                // https://cache.local/<itemId> 占位地址，否则拖动越界会触发
+                                // ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE 并清空已缓存的数百 MB。
+                                // 直接切回 playSource() 保留现有分片并续下缺失部分。
+                                val cachedBytesNow = runCatching {
+                                    xyz.etkn.mobile.player.cache.VideoCache.totalCachedBytes(itemId)
+                                }.getOrDefault(0L)
+                                if (realSize > 0L && cachedBytesNow < realSize) {
+                                    val resumePos = (player?.currentPosition ?: startMs).coerceAtLeast(0L)
+                                    android.util.Log.w(
+                                        TAG,
+                                        "simple-cache 实测不完整：item=$itemId cached=$cachedBytesNow real=$realSize，切回真实地址续传 pos=${resumePos}ms",
+                                    )
+                                    playSource(firstSource, resumePos)
+                                }
+                            }
                         }
                         runCatching { loadNext(baseItem.id) }
                     }

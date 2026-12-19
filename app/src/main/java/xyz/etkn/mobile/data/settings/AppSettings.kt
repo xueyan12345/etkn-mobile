@@ -418,6 +418,21 @@ object HeroSnapshot {
 }
 
 class AppSettings(private val context: Context) {
+    private val themeMirrorPrefs
+        get() = context.getSharedPreferences("etkn_theme_mirror", Context.MODE_PRIVATE)
+
+    fun cachedIsDark(): Boolean = themeMirrorPrefs.getBoolean("is_dark", false)
+
+    private fun mirrorThemeMode(mode: ThemeMode) {
+        themeMirrorPrefs.edit().putBoolean("is_dark", mode.isDark).apply()
+    }
+
+    fun syncThemeMirror(mode: ThemeMode) {
+        if (themeMirrorPrefs.getBoolean("is_dark", false) != mode.isDark) {
+            mirrorThemeMode(mode)
+        }
+    }
+
     private object Keys {
         val theme = stringPreferencesKey("theme_mode")
         /**
@@ -548,7 +563,10 @@ class AppSettings(private val context: Context) {
         tgChannelId = this[Keys.tgChannelId].orEmpty(),
     )
 
-    suspend fun setTheme(mode: ThemeMode) = context.settingsDataStore.edit { it[Keys.theme] = mode.name }
+    suspend fun setTheme(mode: ThemeMode) {
+        mirrorThemeMode(mode)
+        context.settingsDataStore.edit { it[Keys.theme] = mode.name }
+    }
     suspend fun setColorSource(source: ColorSource) = context.settingsDataStore.edit { it[Keys.color] = source.name }
     suspend fun setDecoder(value: DecoderPreference) = context.settingsDataStore.edit { it[Keys.decoder] = value.name }
     suspend fun setEngine(value: PlayerEngine) = context.settingsDataStore.edit { it[Keys.engine] = value.name }
