@@ -12,15 +12,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
@@ -348,41 +345,38 @@ fun EtknRoot(graph: AppGraph) {
 /** 风格 3 冷启动覆盖层：无框光晕 Logo + 宽字距 OSM 字标，严格跟随应用内浅色/深色主题。 */
 @Composable
 private fun OsmSplashOverlay(isDark: Boolean) {
-    val bgColor = if (isDark) androidx.compose.ui.graphics.Color(0xFF0E1513) else androidx.compose.ui.graphics.Color(0xFFF5FBF8)
-    val glowColor = if (isDark) androidx.compose.ui.graphics.Color(0xFF3E8EBF).copy(alpha = 0.24f) else androidx.compose.ui.graphics.Color(0xFF4A8EC2).copy(alpha = 0.16f)
-    val logoTint = if (isDark) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF1F6396)
-    val textColor = if (isDark) androidx.compose.ui.graphics.Color(0xFFF0F5F3).copy(alpha = 0.90f) else androidx.compose.ui.graphics.Color(0xFF1B2A26).copy(alpha = 0.85f)
+    val bgColor = if (isDark) Color(0xFF0E1513) else Color(0xFFF5FBF8)
+    val logoTint = if (isDark) Color.White else Color(0xFF1F6396)
+    val textColor = if (isDark) {
+        Color(0xFFF0F5F3).copy(alpha = 0.60f)
+    } else {
+        Color(0xFF1B2A26).copy(alpha = 0.55f)
+    }
 
-    androidx.compose.foundation.layout.Box(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(bgColor),
-        contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(260.dp)) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glowColor, Color.Transparent),
-                ),
-            )
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.splash_logo_mark),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(logoTint),
-                modifier = Modifier.size(76.dp),
-            )
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = "OSM",
-                color = textColor,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 6.sp,
-            )
-        }
+        // 视觉重心略高于屏幕几何正中（约 44% 高度），大图标更饱满
+        Image(
+            painter = painterResource(id = R.drawable.splash_logo_mark),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(logoTint),
+            modifier = Modifier
+                .align(androidx.compose.ui.BiasAlignment(0f, -0.12f))
+                .size(114.dp),
+        )
+        Text(
+            text = "OSM",
+            color = textColor,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 5.sp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 42.dp),
+        )
     }
 }

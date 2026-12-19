@@ -916,17 +916,28 @@ class VideoSession(
             ) {
                 rangeRetryAttempted = true
                 val sid = item?.id
+                val cachedLen = if (!sid.isNullOrBlank()) {
+                    runCatching { xyz.etkn.mobile.player.cache.VideoCache.cachedContentLength(sid) }.getOrDefault(-1L)
+                } else {
+                    -1L
+                }
+                val cachedBytes = if (!sid.isNullOrBlank()) {
+                    runCatching { xyz.etkn.mobile.player.cache.VideoCache.totalCachedBytes(sid) }.getOrDefault(0L)
+                } else {
+                    0L
+                }
                 if (!sid.isNullOrBlank()) {
-                    // 先停掉在跑的预加载线程，避免重试期间把错位分片写回去；单次偶发走 3 次失败熔断计数。
+                    // 2026-12-19：PlayerFactory 已支持按 isPreloadDisabled(itemId) 自动旁路 SimpleCache 走 plainHttp。
+                    // 触发 IO_READ_POSITION_OUT_OF_RANGE 后，立即停掉预加载并置该集旁路直连，
+                    // 避免删掉几百 MB 有效缓存后又撞回同一份缓存元数据。
                     xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
-                    xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
-                    xyz.etkn.mobile.player.cache.VideoCache.recordPreloadFailure(sid)
+                    xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
                     xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
                 }
                 Log.w(
                     TAG,
-                    "Exo 触发 IO_READ_POSITION_OUT_OF_RANGE，清除该集缓存元数据后重试 " +
-                        "pos=${position / 1000}s",
+                    "Exo 触发 IO_READ_POSITION_OUT_OF_RANGE，旁路缓存改走直连重试 " +
+                        "item=$sid pos=${position / 1000}s cachedLen=$cachedLen cachedBytes=$cachedBytes",
                 )
                 val retrySource = current
                 main.post {

@@ -35,7 +35,18 @@ class ResolvedRedirects(private val upstream: DataSource.Factory) : DataSource.F
                     inner.close()
                 }
             }
-            val length = inner.open(dataSpec)
+            val length = try {
+                inner.open(dataSpec)
+            } catch (t: Throwable) {
+                val httpCode = (t as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val dsReason = (t as? androidx.media3.datasource.DataSourceException)?.reason
+                android.util.Log.w(
+                    "ETKN-Play",
+                    "http open failed pos=${dataSpec.position} len=${dataSpec.length} " +
+                        "host=${dataSpec.uri.host} http=$httpCode reason=$dsReason err=${t.javaClass.simpleName}",
+                )
+                throw t
+            }
             val landed = inner.uri
             val headers = inner.responseHeaders
             val acceptRanges = headers.entries.firstOrNull { it.key.equals("Accept-Ranges", true) }?.value?.firstOrNull()

@@ -396,10 +396,17 @@ object VideoCache {
             } catch (t: Throwable) {
                 runCatching { ds.close() }
                 if (gen != preloadGeneration) break
+                val reason = (t as? androidx.media3.datasource.DataSourceException)?.reason
+                val exoLen = runCatching { cachedContentLength(itemId) }.getOrDefault(-1L)
                 Log.w(
                     TAG,
-                    "preload chunk failed at=${cached / 1048576}MB: ${t.javaClass.simpleName}: ${t.message}",
+                    "preload chunk failed item=$itemId at=${cached / 1048576}MB want=$want exoLen=$exoLen " +
+                        "err=${t.javaClass.simpleName} reason=$reason msg=${t.message}",
                 )
+                if (reason == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) {
+                    recordPreloadFailure(itemId)
+                    break
+                }
                 kotlinx.coroutines.delay(1_500)
                 continue
             }
