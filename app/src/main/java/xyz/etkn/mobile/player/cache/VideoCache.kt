@@ -297,128 +297,135 @@ object VideoCache {
         var lastLog = 0L
         var stuck = 0
         var lastFrom = -1L
-        while (coroutineContext.isActive && gen == preloadGeneration) {
-            val target = preloadTargetBytes
-            val posB = preloadPosBytes
-            val url = preloadUrl
-            if (target <= 0 || url.isBlank()) {
-                kotlinx.coroutines.delay(500)
-                continue
-            }
-            // 只统计「从播放位置往后」已缓存了多少（不从 0 量，避免遇到洞恒为 0）
-            val span = (target - posB).coerceAtLeast(1L)
-            /**
-             * 2026-12-03（#362）**用「连续不断开」的算法，遇洞即停**。
-             * 用 `getCachedBytes` 会跳过空洞往后下，中间的洞永远补不回来。
-             */
-            val ahead = contiguousCachedBytesFrom(itemId, posB, span)
-            val cached = posB + ahead
-
-            /**
-             * 2026-12-14 **休眠死区 2MB → 256KB、间隔 2s → 400ms**。
-             *
-             * 原来是「差 2MB 就歇 2 秒」，播放位置每前进一点都补不上，
-             * 攒够一个大缺口才猛拉一大块 —— 用户看到「缓冲条突然出一大块」。
-             * 现在小缺口也立刻补，配合 1MB 分片就是平滑推进。
-             */
-            if (cached >= target - 256L * 1024) {
-                // 达到阈值 → 休眠（这就是「暂时不疯狂下载」）
-                if (android.os.SystemClock.elapsedRealtime() - lastLog > 15_000L) {
-                    lastLog = android.os.SystemClock.elapsedRealtime()
-                    Log.i(TAG, "preload hold item=$itemId cached=${ahead / 1048576}MB target=${(target - posB) / 1048576}MB")
-                }
-                kotlinx.coroutines.delay(400)
-                continue
-            }
-            // 无进展保护：连续多次起点不变就休眠，绝不死循环
-            if (cached == lastFrom) {
-                stuck++
-                if (stuck >= 3) {
-                    Log.w(TAG, "preload stuck item=$itemId at=${ahead / 1048576}MB，休眠")
-                    kotlinx.coroutines.delay(5_000)
-                    stuck = 0
-                    lastFrom = -1L
+        /** 2026-12-20：复用同一个 CacheDataSource，避免每轮 1MB 都新建一次。 */
+        var cachedDs: CacheDataSource? = null
+        try {
+            while (coroutineContext.isActive && gen == preloadGeneration) {
+                val target = preloadTargetBytes
+                val posB = preloadPosBytes
+                val url = preloadUrl
+                if (target <= 0 || url.isBlank()) {
+                    kotlinx.coroutines.delay(500)
                     continue
                 }
-            } else {
-                stuck = 0
-            }
-            lastFrom = cached
-
-            /**
-             * 2026-12-14 **8MB → 1MB**。
-             *
-             * 8MB 一轮意味着 SimpleCache 每 8MB 才多一个 span，
-             * 缓冲条是「跳着走」；1MB 让它高频连续落盘，视觉上丝滑推进。
-             * CacheWriter 内部 128KB 缓冲，下完立刻 close → 内存不累积。
-             */
-            val CHUNK = 1L * 1024 * 1024
-            val want = minOf(target - cached, CHUNK).coerceAtLeast(1L)
-            val ds = runCatching {
-                CacheDataSource.Factory()
-                    .setCache(store)
-                    .setUpstreamDataSourceFactory(upstream)
-                    .setCacheKeyFactory(keyFactory)
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                    .createDataSource() as CacheDataSource
-            }.getOrNull() ?: break
-
-            val spec = androidx.media3.datasource.DataSpec.Builder()
-                .setUri(android.net.Uri.parse(url))
-                .setKey(itemId)
-                .setPosition(cached)
-                .setLength(want)
-                .build()
-            try {
+                // 只统计「从播放位置往后」已缓存了多少（不从 0 量，避免遇到洞恒为 0）
+                val span = (target - posB).coerceAtLeast(1L)
                 /**
-                 * 2026-12-14 传 ProgressListener（250ms 节流）：
-                 * 写入过程中就把进度抛出去，UI 不用等整个分片写完才动。
+                 * 2026-12-03（#362）**用「连续不断开」的算法，遇洞即停**。
+                 * 用 `getCachedBytes` 会跳过空洞往后下，中间的洞永远补不回来。
                  */
-                androidx.media3.datasource.cache.CacheWriter(
-                    ds,
-                    spec,
-                    null,
-                    object : androidx.media3.datasource.cache.CacheWriter.ProgressListener {
-                        private var lastAt = 0L
-                        override fun onProgress(requestLength: Long, bytesCached: Long, newBytesCached: Long) {
-                            if (gen != preloadGeneration) return
-                            val now = android.os.SystemClock.elapsedRealtime()
-                            if (now - lastAt < 250L) return
-                            lastAt = now
-                            preloadWroteBytes = cached + bytesCached
-                        }
-                    },
-                ).cache()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                runCatching { ds.close() }
-                throw e
-            } catch (e: java.io.InterruptedIOException) {
-                runCatching { ds.close() }
-                break
-            } catch (t: Throwable) {
-                runCatching { ds.close() }
-                if (gen != preloadGeneration) break
-                val reason = (t as? androidx.media3.datasource.DataSourceException)?.reason
-                val exoLen = runCatching { cachedContentLength(itemId) }.getOrDefault(-1L)
-                Log.w(
-                    TAG,
-                    "preload chunk failed item=$itemId at=${cached / 1048576}MB want=$want exoLen=$exoLen " +
-                        "err=${t.javaClass.simpleName} reason=$reason msg=${t.message}",
-                )
-                if (reason == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) {
-                    if (preloadTotalBytes > 0L) {
-                        repairContentLength(itemId, preloadTotalBytes)
+                val ahead = contiguousCachedBytesFrom(itemId, posB, span)
+                val cached = posB + ahead
+
+                /**
+                 * 2026-12-14 **休眠死区 2MB → 256KB、间隔 2s → 400ms**。
+                 *
+                 * 原来是「差 2MB 就歇 2 秒」，播放位置每前进一点都补不上，
+                 * 攒够一个大缺口才猛拉一大块 —— 用户看到「缓冲条突然出一大块」。
+                 * 现在小缺口也立刻补，配合 1MB 分片就是平滑推进。
+                 */
+                if (cached >= target - 256L * 1024) {
+                    // 达到阈值 → 休眠（这就是「暂时不疯狂下载」）
+                    if (android.os.SystemClock.elapsedRealtime() - lastLog > 15_000L) {
+                        lastLog = android.os.SystemClock.elapsedRealtime()
+                        Log.i(TAG, "preload hold item=$itemId cached=${ahead / 1048576}MB target=${(target - posB) / 1048576}MB")
                     }
-                    recordPreloadFailure(itemId)
+                    kotlinx.coroutines.delay(400)
+                    continue
+                }
+                // 无进展保护：连续多次起点不变就休眠，绝不死循环
+                if (cached == lastFrom) {
+                    stuck++
+                    if (stuck >= 3) {
+                        Log.w(TAG, "preload stuck item=$itemId at=${ahead / 1048576}MB，休眠")
+                        kotlinx.coroutines.delay(5_000)
+                        stuck = 0
+                        lastFrom = -1L
+                        continue
+                    }
+                } else {
+                    stuck = 0
+                }
+                lastFrom = cached
+
+                /**
+                 * 2026-12-20 **1MB → 16MB**，并复用 CacheDataSource。
+                 *
+                 * 1MB 串行 Range 请求在蜂窝外网下往返开销过高（实测 115 仅 3~5 MB/s）。
+                 * 现有 ProgressListener 已按 250ms 节流回调，放大分片仍保持缓冲条平滑推进。
+                 */
+                val CHUNK = 16L * 1024 * 1024
+                val want = minOf(target - cached, CHUNK).coerceAtLeast(1L)
+                val ds = cachedDs ?: runCatching {
+                    CacheDataSource.Factory()
+                        .setCache(store)
+                        .setUpstreamDataSourceFactory(upstream)
+                        .setCacheKeyFactory(keyFactory)
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                        .createDataSource() as CacheDataSource
+                }.getOrNull()?.also { cachedDs = it } ?: break
+
+                val spec = androidx.media3.datasource.DataSpec.Builder()
+                    .setUri(android.net.Uri.parse(url))
+                    .setKey(itemId)
+                    .setPosition(cached)
+                    .setLength(want)
+                    .build()
+                try {
+                    /**
+                     * 2026-12-14 传 ProgressListener（250ms 节流）：
+                     * 写入过程中就把进度抛出去，UI 不用等整个分片写完才动。
+                     */
+                    androidx.media3.datasource.cache.CacheWriter(
+                        ds,
+                        spec,
+                        null,
+                        object : androidx.media3.datasource.cache.CacheWriter.ProgressListener {
+                            private var lastAt = 0L
+                            override fun onProgress(requestLength: Long, bytesCached: Long, newBytesCached: Long) {
+                                if (gen != preloadGeneration) return
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - lastAt < 250L) return
+                                lastAt = now
+                                preloadWroteBytes = cached + bytesCached
+                            }
+                        },
+                    ).cache()
+                } catch (e: kotlinx.coroutines.CancellationException) {
                     runCatching { ds.close() }
-                    if (isPreloadDisabled(itemId)) break
+                    cachedDs = null
+                    throw e
+                } catch (e: java.io.InterruptedIOException) {
+                    runCatching { ds.close() }
+                    cachedDs = null
+                    break
+                } catch (t: Throwable) {
+                    runCatching { ds.close() }
+                    cachedDs = null
+                    if (gen != preloadGeneration) break
+                    val reason = (t as? androidx.media3.datasource.DataSourceException)?.reason
+                    val exoLen = runCatching { cachedContentLength(itemId) }.getOrDefault(-1L)
+                    Log.w(
+                        TAG,
+                        "preload chunk failed item=$itemId at=${cached / 1048576}MB want=$want exoLen=$exoLen " +
+                            "err=${t.javaClass.simpleName} reason=$reason msg=${t.message}",
+                    )
+                    if (reason == androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) {
+                        if (preloadTotalBytes > 0L) {
+                            repairContentLength(itemId, preloadTotalBytes)
+                        }
+                        recordPreloadFailure(itemId)
+                        if (isPreloadDisabled(itemId)) break
+                        kotlinx.coroutines.delay(1_500)
+                        continue
+                    }
                     kotlinx.coroutines.delay(1_500)
                     continue
                 }
-                kotlinx.coroutines.delay(1_500)
-                continue
             }
-            runCatching { ds.close() }
+        } finally {
+            runCatching { cachedDs?.close() }
+            cachedDs = null
         }
         Log.i(TAG, "preload exit item=$itemId")
     }
