@@ -349,12 +349,12 @@ object VideoCache {
                 lastFrom = cached
 
                 /**
-                 * 2026-12-20 **1MB → 16MB**，并复用 CacheDataSource。
+                 * 2026-12-20 **16MB → 32MB**，并复用 CacheDataSource。
                  *
                  * 1MB 串行 Range 请求在蜂窝外网下往返开销过高（实测 115 仅 3~5 MB/s）。
                  * 现有 ProgressListener 已按 250ms 节流回调，放大分片仍保持缓冲条平滑推进。
                  */
-                val CHUNK = 16L * 1024 * 1024
+                val CHUNK = 32L * 1024 * 1024
                 val want = minOf(target - cached, CHUNK).coerceAtLeast(1L)
                 val ds = cachedDs ?: runCatching {
                     CacheDataSource.Factory()
