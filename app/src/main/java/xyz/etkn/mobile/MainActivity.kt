@@ -272,7 +272,12 @@ fun EtknRoot(graph: AppGraph) {
     }
     // settings 一就绪立刻淡出启动页，不做任何人工等待。
     LaunchedEffect(stored != null) {
-        if (stored != null) showSplash = false
+        if (stored != null) {
+            // 等首页完成两帧渲染、主线程短暂空闲后再开始淡出，避免 fadeOut 撞上冷启动首帧高峰。
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            showSplash = false
+        }
     }
     val settings = stored
     Box(Modifier.fillMaxSize()) {
@@ -335,7 +340,12 @@ fun EtknRoot(graph: AppGraph) {
       }
       AnimatedVisibility(
           visible = showSplash,
-          exit = fadeOut(animationSpec = tween(200)),
+          exit = androidx.compose.animation.fadeOut(
+              animationSpec = androidx.compose.animation.core.tween(
+                  durationMillis = 220,
+                  easing = androidx.compose.animation.core.FastOutSlowInEasing,
+              ),
+          ),
       ) {
           OsmSplashOverlay(isDark = stored?.themeMode?.isDark ?: initialIsDark)
       }
