@@ -5,6 +5,7 @@ import xyz.etkn.mobile.data.model.Item
 import xyz.etkn.mobile.data.model.MusicHome
 import xyz.etkn.mobile.data.model.UserData
 import java.io.File
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-27，#89）**音乐推荐页本地缓存**。
@@ -138,13 +139,13 @@ object MusicHomeCache {
         val recent = groups[1].split(ROW).mapNotNull(::decode)
         val frequent = groups[2].split(ROW).mapNotNull(::decode)
         if (latest.isEmpty() && recent.isEmpty() && frequent.isEmpty()) return null
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Music",
             "推荐页缓存命中：latest=${latest.size} recent=${recent.size} frequent=${frequent.size}",
         )
         MusicHome(latest = latest, recent = recent, frequent = frequent)
     }.getOrElse {
-        android.util.Log.w("ETKN-Music", "推荐页缓存读取失败", it)
+        AppLog.w("ETKN-Music", "推荐页缓存读取失败", it)
         null
     }
 
@@ -158,9 +159,9 @@ object MusicHomeCache {
             tmp.writeText(raw)
             if (f.exists()) f.delete()
             tmp.renameTo(f)
-            android.util.Log.i("ETKN-Music", "推荐页缓存已写盘（${raw.length / 1024}KB）")
+            AppLog.i("ETKN-Music", "推荐页缓存已写盘（${raw.length / 1024}KB）")
         }.onFailure {
-            android.util.Log.w("ETKN-Music", "推荐页缓存写入失败", it)
+            AppLog.w("ETKN-Music", "推荐页缓存写入失败", it)
         }
     }
 

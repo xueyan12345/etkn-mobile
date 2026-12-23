@@ -17,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.combine
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-27，#33）**首页分类精简并重排**。
@@ -177,7 +178,7 @@ class MusicRecommendedViewModel(private val graph: AppGraph, private val parentI
             val picked = kotlin.random.Random(seed).let { rnd -> pool.shuffled(rnd) }.take(50)
             daily = picked
             _state.value = Load.Ready(picked)
-            android.util.Log.i("ETKN-Music", "每日推荐：全库 ${pool.size} 首 → 今日抽 ${picked.size} 首")
+            AppLog.i("ETKN-Music", "每日推荐：全库 ${pool.size} 首 → 今日抽 ${picked.size} 首")
         }
     }
 
@@ -531,7 +532,7 @@ class MusicListViewModel(
                                 graph.app, parentId, tab, all,
                             )
                         }
-                        android.util.Log.i("ETKN-Music", "列表已刷新并落盘 ${all.size} 首")
+                        AppLog.i("ETKN-Music", "列表已刷新并落盘 ${all.size} 首")
                     }
                 }
             }

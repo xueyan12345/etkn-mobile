@@ -13,6 +13,7 @@ import coil3.request.crossfade
 import okio.Path.Companion.toOkioPath
 import kotlinx.coroutines.flow.first
 import xyz.etkn.mobile.data.diagnostics.Diagnostics
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 class EtknApp : Application(), SingletonImageLoader.Factory {
     lateinit var graph: AppGraph
@@ -73,9 +74,9 @@ class EtknApp : Application(), SingletonImageLoader.Factory {
              * `IllegalStateException: Not allowed to start service Intent`，
              * 这里打印出来就能立刻确认。
              */
-            android.util.Log.i("ETKN-App", "MusicService startService 返回：$r")
+            AppLog.i("ETKN-App", "MusicService startService 返回：$r")
         }.onFailure {
-            android.util.Log.w("ETKN-App", "MusicService 启动失败", it)
+            AppLog.w("ETKN-App", "MusicService 启动失败", it)
         }
         /**
          * 用户口径（2026-11-28，#180）**首页打开也要点亮控制中心卡片**。
@@ -133,8 +134,8 @@ class EtknApp : Application(), SingletonImageLoader.Factory {
              */
             val m = graph.music
             m.allowWakeAgain()
-            android.util.Log.i("ETKN-App", "音乐模块已就绪，已允许重新唤醒卡片")
-        }.onFailure { android.util.Log.w("ETKN-App", "提前初始化音乐模块失败", it) }
+            AppLog.i("ETKN-App", "音乐模块已就绪，已允许重新唤醒卡片")
+        }.onFailure { AppLog.w("ETKN-App", "提前初始化音乐模块失败", it) }
         /**
          * 用户口径（2026-11-26）**日志默认不记录，由开关控制**。
          *

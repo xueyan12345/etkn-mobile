@@ -1,6 +1,7 @@
 package xyz.etkn.mobile.player
 
 import android.os.Build
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-23）**画布旋转兜底只对特定机型开放**。
@@ -62,7 +63,7 @@ object CanvasRotationSupport {
         val matched = CANVAS_ROTATION_MODELS.any {
             it.equals(model, ignoreCase = true) || it.equals(device, ignoreCase = true)
         }
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Rotate",
             "device gate: model=$model device=$device canvasRotation=$matched",
         )

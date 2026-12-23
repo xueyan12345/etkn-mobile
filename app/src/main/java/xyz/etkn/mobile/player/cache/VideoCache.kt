@@ -1,6 +1,5 @@
 package xyz.etkn.mobile.player.cache
 
-import android.util.Log
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +17,7 @@ import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import java.io.File
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-27）**缓存只用 Exo 官方机制，不再自己写下载循环**。
@@ -121,10 +121,10 @@ object VideoCache {
             val dir = File(context.filesDir, "videocache")
             val created = runCatching {
                 SimpleCache(dir, LeastRecentlyUsedCacheEvictor(maxBytes))
-            }.onFailure { Log.e(TAG, "SimpleCache open failed", it) }.getOrNull() ?: return null
+            }.onFailure { AppLog.e(TAG, "SimpleCache open failed", it) }.getOrNull() ?: return null
             cache = created
             this.maxBytes = maxBytes
-            Log.i(TAG, "cache ready cap=${maxBytes / 1048576}MB keys=${runCatching { created.keys.size }.getOrDefault(0)}")
+            AppLog.i(TAG, "cache ready cap=${maxBytes / 1048576}MB keys=${runCatching { created.keys.size }.getOrDefault(0)}")
             return created
         }
     }
@@ -280,7 +280,7 @@ object VideoCache {
             preloadJob?.cancel()
             preloadItemId = itemId
             preloadJob = scope.launch { preloadLoop(itemId, store, upstream, gen) }
-            Log.i(TAG, "preload start item=$itemId target=${target / 1048576}MB gen=$gen")
+            AppLog.i(TAG, "preload start item=$itemId target=${target / 1048576}MB gen=$gen")
         }
     }
 
@@ -328,7 +328,7 @@ object VideoCache {
                     // 达到阈值 → 休眠（这就是「暂时不疯狂下载」）
                     if (android.os.SystemClock.elapsedRealtime() - lastLog > 15_000L) {
                         lastLog = android.os.SystemClock.elapsedRealtime()
-                        Log.i(TAG, "preload hold item=$itemId cached=${ahead / 1048576}MB target=${(target - posB) / 1048576}MB")
+                        AppLog.i(TAG, "preload hold item=$itemId cached=${ahead / 1048576}MB target=${(target - posB) / 1048576}MB")
                     }
                     kotlinx.coroutines.delay(400)
                     continue
@@ -337,7 +337,7 @@ object VideoCache {
                 if (cached == lastFrom) {
                     stuck++
                     if (stuck >= 3) {
-                        Log.w(TAG, "preload stuck item=$itemId at=${ahead / 1048576}MB，休眠")
+                        AppLog.w(TAG, "preload stuck item=$itemId at=${ahead / 1048576}MB，休眠")
                         kotlinx.coroutines.delay(5_000)
                         stuck = 0
                         lastFrom = -1L
@@ -405,7 +405,7 @@ object VideoCache {
                     if (gen != preloadGeneration) break
                     val reason = (t as? androidx.media3.datasource.DataSourceException)?.reason
                     val exoLen = runCatching { cachedContentLength(itemId) }.getOrDefault(-1L)
-                    Log.w(
+                    AppLog.w(
                         TAG,
                         "preload chunk failed item=$itemId at=${cached / 1048576}MB want=$want exoLen=$exoLen " +
                             "err=${t.javaClass.simpleName} reason=$reason msg=${t.message}",
@@ -427,7 +427,7 @@ object VideoCache {
             runCatching { cachedDs?.close() }
             cachedDs = null
         }
-        Log.i(TAG, "preload exit item=$itemId")
+        AppLog.i(TAG, "preload exit item=$itemId")
     }
 
     fun stopPreload() {
@@ -478,10 +478,10 @@ object VideoCache {
             val mutations = androidx.media3.datasource.cache.ContentMetadataMutations()
             androidx.media3.datasource.cache.ContentMetadataMutations.setContentLength(mutations, realSize)
             store.applyContentMetadataMutations(itemId, mutations)
-            Log.w(TAG, "repaired exo_len item=$itemId old=$cur new=$realSize")
+            AppLog.w(TAG, "repaired exo_len item=$itemId old=$cur new=$realSize")
             true
         }.onFailure { t ->
-            Log.w(TAG, "repairContentLength failed item=$itemId: ${t.javaClass.simpleName}: ${t.message}")
+            AppLog.w(TAG, "repairContentLength failed item=$itemId: ${t.javaClass.simpleName}: ${t.message}")
         }.getOrDefault(false)
     }
 
@@ -506,9 +506,9 @@ object VideoCache {
         val n = preloadFailCounts.merge(itemId, 1, Int::plus) ?: 1
         if (n >= PRELOAD_FAIL_LIMIT) {
             disablePreloadFor(itemId)
-            Log.w(TAG, "preload disabled after $n failures item=$itemId")
+            AppLog.w(TAG, "preload disabled after $n failures item=$itemId")
         } else {
-            Log.i(TAG, "preload failure $n/$PRELOAD_FAIL_LIMIT item=$itemId")
+            AppLog.i(TAG, "preload failure $n/$PRELOAD_FAIL_LIMIT item=$itemId")
         }
         return n
     }
@@ -656,7 +656,7 @@ object VideoCache {
             runCatching { cache?.release() }
             cache = null
             runCatching { File(context.filesDir, "videocache").deleteRecursively() }
-            Log.i(TAG, "cache cleared")
+            AppLog.i(TAG, "cache cleared")
         }
     }
 

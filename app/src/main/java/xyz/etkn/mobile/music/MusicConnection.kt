@@ -36,6 +36,7 @@ import xyz.etkn.mobile.data.model.UserData
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import xyz.etkn.mobile.data.session.SessionState
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 @Immutable
 data class MusicState(
@@ -186,13 +187,13 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                         bootAccountKey = next.key
                         runCatching { bootPrefs.edit().putString("last_account", next.key).apply() }
                         if (_remembered.value != null) {
-                            android.util.Log.i(
+                            AppLog.i(
                                 "ETKN-Music",
                                 "账号切换: 恢复 ${next.key} 的记忆（队列 ${_remembered.value?.queueIds?.size} 首）",
                             )
                             runCatching { restoreForResumption() }
                         } else {
-                            android.util.Log.i("ETKN-Music", "账号切换: ${next.key} 没有音乐记忆")
+                            AppLog.i("ETKN-Music", "账号切换: ${next.key} 没有音乐记忆")
                             publish()
                         }
                     }
@@ -334,7 +335,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * 现在放到 init 里（App 启动就执行），不等 Service。
          * 注意用 `runCatching` 兜住：恢复失败不能影响正常使用。
          */
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Music",
             "init: remembered=${_remembered.value?.let { "id=${it.itemId} queue=${it.queueIds.size} pos=${it.positionMs} src=${it.sourceId != null}" } ?: "null"}",
         )
@@ -366,16 +367,16 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 withTimeoutOrNull(15_000L) {
                     graph.sessions.state.first { it is SessionState.SignedIn }
                 }
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Music",
                     "登录态就绪（${graph.sessions.state.value.javaClass.simpleName}），开始恢复队列",
                 )
                 restoreForResumption()
             }.onFailure {
-                android.util.Log.w("ETKN-Music", "restore failed", it)
+                AppLog.w("ETKN-Music", "restore failed", it)
             }
         }
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Music",
             "init done: mediaItemCount=${_player?.mediaItemCount ?: -1} queue=${_state.value.queue.size}",
         )
@@ -394,7 +395,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      */
     fun flushMemory() {
         runCatching { saveMemory() }
-            .onFailure { android.util.Log.w("ETKN-Music", "flushMemory 失败", it) }
+            .onFailure { AppLog.w("ETKN-Music", "flushMemory 失败", it) }
     }
 
     private fun saveMemory() {
@@ -446,7 +447,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         val diskPos = prefs.getLong("m_pos", 0L)
         val diskId = prefs.getString("m_id", null)
         if (pos <= 500L && diskPos > 2_000L && diskId == item.id && !playedSinceBoot) {
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "saveMemory: 跳过（pos=$pos 太小，磁盘已记 ${diskPos}ms，本次会话未播放过）",
             )
@@ -470,7 +471,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 target > 2_000L &&
                 pos <= 500L
             ) {
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Music",
                     "saveMemory: 跳过（冷启动定位未完成 pos=$pos 目标=$target）",
                 )
@@ -485,7 +486,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         }
         val existing = _remembered.value?.positionMs ?: 0L
         if (pos <= 500L && existing > 2_000L && !playedSinceBoot) {
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "saveMemory: 跳过写入（pos=$pos 太小，已有记忆=${existing}ms）",
             )
@@ -531,7 +532,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         val diskQueueCount = diskIdsRaw?.split(SEP)?.count { it.isNotEmpty() } ?: 0
         val keepDiskQueue = !playedSinceBoot && diskQueueCount > s.queue.size
         if (keepDiskQueue) {
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "saveMemory: 保留磁盘队列（磁盘 $diskQueueCount 首 > 本次 ${s.queue.size} 首，未播放过）",
             )
@@ -569,7 +570,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         runCatching {
             session?.key?.let { bootPrefs.edit().putString("last_account", it).apply() }
         }
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Music",
             "saveMemory: id=${item.id} pos=$pos dur=$dur q=${s.queue.size} rawDur=${_player?.duration} ticks=${item.runTimeTicks}",
         )
@@ -656,7 +657,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 if (cachedBytes != lastDiagBytes || total0 != lastDiagTotal) {
                     lastDiagBytes = cachedBytes
                     lastDiagTotal = total0
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Music",
                         "缓存条 item=$itemId 已缓存=${cachedBytes / 1024}KB 总大小=${total0 / 1024}KB " +
                             "buffered=${buffered}ms dur=${durationMs}ms",
@@ -773,13 +774,13 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      */
     fun restoreForResumption() {
         // DIG: 冷启动"抽一下"定位 —— 打出调用栈，确认谁触发了恢复
-        android.util.Log.i("ETKN-Diag", "restoreForResumption ENTER\n" + android.util.Log.getStackTraceString(Throwable()))
-        android.util.Log.i(
+        AppLog.i("ETKN-Diag", "restoreForResumption ENTER\n" + AppLog.getStackTraceString(Throwable()))
+        AppLog.i(
             "ETKN-Music",
             "restore: remembered=${_remembered.value?.let { "id=${it.itemId} q=${it.queueIds.size} pos=${it.positionMs}" } ?: "NULL"}",
         )
         val memory = _remembered.value ?: run {
-            android.util.Log.w("ETKN-Music", "restore: 没有记忆，跳过")
+            AppLog.w("ETKN-Music", "restore: 没有记忆，跳过")
             return
         }
         /**
@@ -798,7 +799,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          */
         if (memory.itemId.isBlank()) return
         val p = player
-        android.util.Log.i("ETKN-Music", "restore: mediaItemCount=${p.mediaItemCount} q=${memory.queueIds.size}")
+        AppLog.i("ETKN-Music", "restore: mediaItemCount=${p.mediaItemCount} q=${memory.queueIds.size}")
         /**
          * 用户口径（#1）**即使已有占位 item，也必须解析真直链并 prepare**。
          *
@@ -865,7 +866,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
          * - 其余（就 1 首 / IDLE）→ 继续往下，走 `addMediaItems` 无感补全。
          */
         if (alreadyLoaded || (p.mediaItemCount > 1 && p.playbackState != Player.STATE_IDLE)) {
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "restore: 已有内容(state=${p.playbackState}, sameQueue=$alreadyLoaded)，只补队列状态",
             )
@@ -902,7 +903,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             val queueAlreadyOk = _state.value.queue.size == p.mediaItemCount
             val sourceAlreadyOk = _state.value.sourceId != null || memory.sourceId == null
             if (queueAlreadyOk && sourceAlreadyOk) {
-                android.util.Log.i("ETKN-Music", "restore: 队列与 sourceId 均已就绪，跳过重复 publish")
+                AppLog.i("ETKN-Music", "restore: 队列与 sourceId 均已就绪，跳过重复 publish")
                 return
             }
             publish()
@@ -1045,7 +1046,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     if (startIndex + 1 < list.size) {
                         p.addMediaItems(list.subList(startIndex + 1, list.size))
                     }
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Music",
                         "restore: 播放中无感补全队列 count=${p.mediaItemCount} idx=$startIndex",
                     )
@@ -1070,7 +1071,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              *  · 真正播放时（用户点播放键 / music.play）才 prepare ——
              *    那时 resolve() 会把占位 URL 换成真直链
              */
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "restore done: count=${p.mediaItemCount} idx=${p.currentMediaItemIndex}",
             )
@@ -1116,7 +1117,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
              */
             publish()
         }.onFailure {
-            android.util.Log.w("ETKN-Music", "restoreForResumption failed", it)
+            AppLog.w("ETKN-Music", "restoreForResumption failed", it)
         }
     }
 
@@ -1220,7 +1221,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      */
     fun resumeRemembered() {
         // DIG: 同上，打出调用栈
-        android.util.Log.i("ETKN-Diag", "resumeRemembered ENTER\n" + android.util.Log.getStackTraceString(Throwable()))
+        AppLog.i("ETKN-Diag", "resumeRemembered ENTER\n" + AppLog.getStackTraceString(Throwable()))
         /**
          * 用户主动要求播放 → 标记下来，让「唤醒卡片」那段不要把它暂停掉。
          * 见 `userTouchedPlayback` 的注释（#184 用户实测「播一下就停」）。
@@ -1325,7 +1326,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     cur.playbackState == Player.STATE_READY ||
                     cur.playbackState == Player.STATE_BUFFERING)
             if (alreadyOnIt) {
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Music",
                     "resumeRemembered: 当前已在播同一首(${memory.itemId})，" +
                         "跳过 setMediaItems 重建（state=${cur?.playbackState} isPlaying=${cur?.isPlaying}）",
@@ -1502,7 +1503,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                             }
                         }
                     }
-                }.onFailure { android.util.Log.w("ETKN-Artwork", "封面补存失败 id=$itemId", it) }
+                }.onFailure { AppLog.w("ETKN-Artwork", "封面补存失败 id=$itemId", it) }
                 downloadingArt.remove(itemId)
             }
         }
@@ -1675,7 +1676,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
  */
                     if (age > 800L) {
                         wakePauseCancelled = true
-                        android.util.Log.i(
+                        AppLog.i(
                             "ETKN-Music",
                             "检测到用户接管播放（窗龄=${age}ms）→ 取消唤醒的暂停",
                         )
@@ -1702,7 +1703,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 try {
                     WifiExitGuard.onPlaybackChanged(context.applicationContext, isPlaying)
                 } catch (t: Throwable) {
-                    android.util.Log.w("ETKN-WifiExit", "onPlaybackChanged 异常", t)
+                    AppLog.w("ETKN-WifiExit", "onPlaybackChanged 异常", t)
                 }
             }
 
@@ -1772,9 +1773,9 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             }?.session
         }?.also {
             session = it
-            android.util.Log.i("ETKN-Music", "resolve: 等待登录态恢复成功，继续解析")
+            AppLog.i("ETKN-Music", "resolve: 等待登录态恢复成功，继续解析")
         } ?: throw IllegalStateException("未登录")
-        android.util.Log.i("ETKN-Music", "resolve 回源 id=$id")
+        AppLog.i("ETKN-Music", "resolve 回源 id=$id")
         /**
          * 2026-12-09 **刚连上 CarLife Wi-Fi 时短暂无网不要直接失败**。
          *
@@ -1807,7 +1808,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             cacheStore.isCached(cacheKeyNow, 0L, Long.MAX_VALUE)
         }.getOrDefault(false)
         if (fullyCached && resolved[id] == null) {
-            android.util.Log.i("ETKN-Music", "resolve 命中完整本地缓存，零等待直接起播 id=$id")
+            AppLog.i("ETKN-Music", "resolve 命中完整本地缓存，零等待直接起播 id=$id")
             graph.scope.launch {
                 runCatching {
                     val bgInfo = graph.api.playbackInfo(id, audio = true)
@@ -1845,7 +1846,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     if (!isTransientNetworkError(e)) throw e
                     lastErr = e
                 }
-                android.util.Log.w(
+                AppLog.w(
                     "ETKN-Music",
                     "resolve 网络未就绪(${attempt + 1}/6) id=$id: " +
                         "${lastErr?.cause?.message ?: lastErr?.message}",
@@ -1855,7 +1856,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             if (info == null && lastErr != null) {
                 val cachedBytes = cacheStore?.getCachedBytes(cacheKeyNow, 0L, Long.MAX_VALUE) ?: 0L
                 if (cachedBytes > 0L) {
-                    android.util.Log.w(
+                    AppLog.w(
                         "ETKN-Music",
                         "resolve 断网但命中本地缓存(${cachedBytes}B)，离线续播 id=$id",
                     )
@@ -1977,14 +1978,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
 
         /** ① 队列空：直接单曲起播。 */
         if (p.mediaItemCount == 0) {
-            android.util.Log.i("ETKN-Diag", "playInsertNext: 队列空 → 单曲起播 ${track.id}")
+            AppLog.i("ETKN-Diag", "playInsertNext: 队列空 → 单曲起播 ${track.id}")
             play(listOf(track), 0, null)
             return
         }
 
         /** ② 点的就是当前这首：不插，确保在播。 */
         if (p.currentMediaItem?.mediaId == track.id) {
-            android.util.Log.i("ETKN-Diag", "playInsertNext: 已是当前曲 → 只 play ${track.id}")
+            AppLog.i("ETKN-Diag", "playInsertNext: 已是当前曲 → 只 play ${track.id}")
             if (p.playbackState == Player.STATE_IDLE) runCatching { p.prepare() }
             p.play()
             return
@@ -1993,7 +1994,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         /** ③ 插到当前曲下一首并切过去。 */
         val curIdx = p.currentMediaItemIndex.coerceIn(0, p.mediaItemCount - 1)
         val insertIdx = (curIdx + 1).coerceAtMost(p.mediaItemCount)
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Diag",
             "playInsertNext: 插队 count=${p.mediaItemCount} cur=$curIdx insert=$insertIdx id=${track.id}",
         )
@@ -2046,10 +2047,10 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         val start = index.coerceIn(0, tracks.lastIndex)
         val urls = graph.sessions.current?.let(graph::images)
         // DIG: 记录这一次 setMediaItems 是谁要的、装了几首
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Diag",
             "play() setMediaItems tracks=${tracks.size} start=$start ctx=$contextKey stateBefore=${p.playbackState} isPlayingBefore=${p.isPlaying}\n" +
-                android.util.Log.getStackTraceString(Throwable()),
+                AppLog.getStackTraceString(Throwable()),
         )
         /**
          * 2026-12-03（#359）**调用 `setMediaItems` 的瞬间二次判重，禁止重建相同队列**。
@@ -2074,7 +2075,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         if (sameQueueOnAir) {
             val cur = p.currentPosition
             val near = kotlin.math.abs(cur - startPositionMs) <= 2_000L
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "play(): 队列已在播放器里且同一首，跳过重建 " +
                     "(cur=$cur target=$startPositionMs near=$near state=${p.playbackState})",
@@ -2500,10 +2501,10 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 }
                 val p = _player
                 if (p == null) {
-                    android.util.Log.i("ETKN-Music", "重新唤醒卡片：等播放器超时，跳过")
+                    AppLog.i("ETKN-Music", "重新唤醒卡片：等播放器超时，跳过")
                     return@launch
                 }
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Music",
                     "重新唤醒卡片：开始等待（等了${waited}ms state=${p.playbackState} count=${p.mediaItemCount}）",
                 )
@@ -2513,7 +2514,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     waited += 150L
                 }
                 if (p.mediaItemCount == 0) {
-                    android.util.Log.i("ETKN-Music", "重新唤醒卡片：等队列超时，跳过")
+                    AppLog.i("ETKN-Music", "重新唤醒卡片：等队列超时，跳过")
                     return@launch
                 }
                 /** ③ 等 READY（最多 8 秒）。 */
@@ -2522,7 +2523,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                     waited += 150L
                 }
                 if (p.playbackState != Player.STATE_READY) {
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Music",
                         "重新唤醒卡片：等 READY 超时(state=${p.playbackState})，跳过",
                     )
@@ -2530,7 +2531,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 }
                 /** 用户已经在听了 → 绝对不要打断。 */
                 if (p.isPlaying) {
-                    android.util.Log.i("ETKN-Music", "重新唤醒卡片：正在播放，跳过")
+                    AppLog.i("ETKN-Music", "重新唤醒卡片：正在播放，跳过")
                     return@launch
                 }
                 /**
@@ -2544,7 +2545,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                  * 的初始化和其它路径的判断都依赖它。
                  */
                 wakeForCard = true
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Music",
                     "重新唤醒卡片：已停用静音轻播（#340），仅置位 wakeForCard",
                 )
@@ -2656,7 +2657,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         graph.scope.launch {
             try {
                 var raw = LyricsCache.read(itemId)
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Lyric",
                     "② 缓存 item=$itemId hit=${!raw.isNullOrBlank()} len=${raw?.length ?: 0}",
                 )
@@ -2701,14 +2702,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                             raw = runCatching { graph.api.lyrics(itemId, sid) }.getOrDefault("")
                         }
                     }
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Lyric",
                         "③ 回源 item=$itemId sourceId=$sourceId bytes=${raw.length}",
                     )
                     if (raw.isNotBlank()) LyricsCache.write(itemId, raw)
                 }
                 if (raw.isNullOrBlank()) {
-                    android.util.Log.i("ETKN-Music", "歌词：$itemId 空，跳过")
+                    AppLog.i("ETKN-Music", "歌词：$itemId 空，跳过")
                     return@launch
                 }
                 val parsed = Lyrics.parse(raw)
@@ -2719,14 +2720,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 val lines = parsed.lines
                     .filter { it.text.isNotBlank() }
                     .map { it.timeMs to it.text }
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Lyric",
                     "④ 解析 item=$itemId lines=${lines.size} synced=${parsed.synced} " +
                         "首行=${lines.firstOrNull()?.second?.take(15)}",
                 )
                 publishLyrics(itemId, lines)
             } catch (t: Throwable) {
-                android.util.Log.w("ETKN-Music", "歌词加载失败 $itemId", t)
+                AppLog.w("ETKN-Music", "歌词加载失败 $itemId", t)
             } finally {
                 lyricLoadingFor = null
             }
@@ -2819,11 +2820,11 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         runCatching {
             val token = LyricsBridge.platformToken
             if (token == null) {
-                android.util.Log.w("ETKN-CarLyric", "平台回读跳过：platformToken 为 null")
+                AppLog.w("ETKN-CarLyric", "平台回读跳过：platformToken 为 null")
                 return@runCatching
             }
             val ctx = LyricsBridge.appContext ?: run {
-                android.util.Log.w("ETKN-CarLyric", "平台回读跳过：appContext 为 null")
+                AppLog.w("ETKN-CarLyric", "平台回读跳过：appContext 为 null")
                 return@runCatching
             }
             val ctrl = android.media.session.MediaController(ctx, token)
@@ -2845,7 +2846,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 }
             }, 300L)
         }.onFailure {
-            android.util.Log.w("ETKN-CarLyric", "平台回读失败", it)
+            AppLog.w("ETKN-CarLyric", "平台回读失败", it)
         }
     }
 
@@ -2857,14 +2858,14 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      */
     private fun dumpPlatformMetadata(tag: String, md: android.media.MediaMetadata?) {
         if (md == null) {
-            android.util.Log.w("ETKN-CarLyric", "平台[$tag] metadata=null")
+            AppLog.w("ETKN-CarLyric", "平台[$tag] metadata=null")
             return
         }
         val keys = runCatching { md.keySet().toList() }.getOrDefault(emptyList())
         val lyricKeys = keys.filter {
             it.contains("LYRIC", ignoreCase = true) || it == "lyricInfo"
         }
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-CarLyric",
             "平台[$tag] 共${keys.size}键 lyricKeys=$lyricKeys " +
                 "LRC长度=${runCatching { md.getString("ucar.media.metadata.LYRICS_WHOLE")?.length }.getOrNull()} " +
@@ -2873,7 +2874,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 "title=${runCatching { md.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) }.getOrNull()}",
         )
         // 完整键名列表只打一次，方便核对到底透传了哪些
-        android.util.Log.i("ETKN-CarLyric", "平台[$tag] 全部键=$keys")
+        AppLog.i("ETKN-CarLyric", "平台[$tag] 全部键=$keys")
     }
 
     /**
@@ -3084,12 +3085,12 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 base.albumTitle?.toString()?.takeIf { it.isNotBlank() }?.let { put("album", it) }
             }
             out.putString("lyricInfo", info.toString())
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-CarLyric",
                 "写入 LYRICS_WHOLE: ${whole.length} 字符 / ${lyricLines.size} 行 / 首行=${whole.take(30)}",
             )
         } else {
-            android.util.Log.w(
+            AppLog.w(
                 "ETKN-CarLyric",
                 "跳过 LYRICS_WHOLE: len=${whole.length}（空或超 24000），不写负状态",
             )
@@ -3303,7 +3304,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             runCatching {
                 val after = runCatching { p.getMediaItemAt(idx) }.getOrNull()
                 val afterExtras = after?.mediaMetadata?.extras
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-CarLyric",
                     "推送校验（整首一次） text=${text.take(16)} " +
                         "beforeKeys=${newMeta.extras?.keySet()?.size ?: 0} " +
@@ -3313,7 +3314,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                         "token=${LyricsBridge.platformToken != null}",
                 )
             }
-            android.util.Log.i("ETKN-Music", "歌词行已推送：${text.take(20)}")
+            AppLog.i("ETKN-Music", "歌词行已推送：${text.take(20)}")
         }
     }
 
@@ -3386,7 +3387,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         if (p.mediaItemCount == 0) {
             p.stop()
             _state.value = _state.value.copy(current = null, queue = emptyList(), index = -1, isPlaying = false)
-            android.util.Log.i("ETKN-Music", "removeAt: 队列已空 → 停止播放")
+            AppLog.i("ETKN-Music", "removeAt: 队列已空 → 停止播放")
         }
     }
 
@@ -3432,7 +3433,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
             prefs.edit().putLong("m_pos", keep.second).apply()
             /** 内存里的记忆也一起更新，否则下次 saveMemory 又用旧值。 */
             _remembered.value = _remembered.value?.copy(positionMs = keep.second)
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "stop: 保留进度 id=${keep.first} pos=${keep.second}（不写0）",
             )
@@ -3539,7 +3540,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                  * ⑤ 推送    → 当前行内容 + 会话是否接受了
                  * ```
                  */
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Lyric",
                     "① 换歌 item=${cur.id} sourceId=$sid（首次加载歌词）",
                 )
@@ -3577,7 +3578,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                  */
                 if (lyricPushedFor != cur.id || lastLyricIndex < 0) {
                     lastLyricIndex = -1
-                    android.util.Log.i("ETKN-Lyric", "⑤ 换歌/首次，重推歌词 item=${cur.id}")
+                    AppLog.i("ETKN-Lyric", "⑤ 换歌/首次，重推歌词 item=${cur.id}")
                 }
             }
         }
@@ -3726,7 +3727,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 return
             }
             prefetchingId = nextId
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "开始预载下一首 $nextId（pos=$pos/$dur buffered=$buffered bytes=$bytes/$totalBytes）",
             )
@@ -3734,9 +3735,9 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
                 runCatching { prefetchTrack(nextId) }
                     .onSuccess {
                         prefetchedIds += nextId
-                        android.util.Log.i("ETKN-Music", "预载完成 $nextId")
+                        AppLog.i("ETKN-Music", "预载完成 $nextId")
                     }
-                    .onFailure { android.util.Log.w("ETKN-Music", "预载失败 $nextId", it) }
+                    .onFailure { AppLog.w("ETKN-Music", "预载失败 $nextId", it) }
                 prefetchingId = null
             }
         }
@@ -3790,7 +3791,7 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
         val cur = p?.currentMediaItem?.mediaId
         val idx = p?.currentMediaItemIndex ?: -1
         val total = p?.mediaItemCount ?: 0
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Music",
             "气泡 $line | cur=$cur idx=$idx/$total next=$nextId " +
                 "prefetching=${prefetchingId} done=${prefetchedIds.size}",

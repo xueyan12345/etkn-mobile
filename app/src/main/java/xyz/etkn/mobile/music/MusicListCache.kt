@@ -4,6 +4,7 @@ import android.content.Context
 import xyz.etkn.mobile.data.model.Item
 import xyz.etkn.mobile.data.model.UserData
 import java.io.File
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-27，#19/#23/#88）**歌曲列表本地缓存**。
@@ -159,20 +160,20 @@ object MusicListCache {
     fun read(context: Context, libraryId: String, tab: String): List<Item> = runCatching {
         val f = fileOf(context, libraryId, tab)
         if (!f.exists()) {
-            android.util.Log.i("ETKN-Music", "列表缓存: 文件不存在（${f.name}）")
+            AppLog.i("ETKN-Music", "列表缓存: 文件不存在（${f.name}）")
             return emptyList()
         }
         val raw = f.readText()
         if (raw.isBlank()) return emptyList()
         val list = raw.split(ROW).mapNotNull(::decode)
         val days = (System.currentTimeMillis() - f.lastModified()) / 86_400_000L
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Music",
             "列表缓存命中 ${list.size} 首（${days} 天前写入，${raw.length / 1024}KB）",
         )
         list
     }.getOrElse {
-        android.util.Log.w("ETKN-Music", "列表缓存读取失败", it)
+        AppLog.w("ETKN-Music", "列表缓存读取失败", it)
         emptyList()
     }
 
@@ -190,12 +191,12 @@ object MusicListCache {
             tmp.writeText(raw)
             if (f.exists()) f.delete()
             tmp.renameTo(f)
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "列表缓存已写盘 ${items.size} 首（${raw.length / 1024}KB）",
             )
         }.onFailure {
-            android.util.Log.w("ETKN-Music", "列表缓存写入失败（libraryId=$libraryId tab=$tab）", it)
+            AppLog.w("ETKN-Music", "列表缓存写入失败（libraryId=$libraryId tab=$tab）", it)
         }
     }
 

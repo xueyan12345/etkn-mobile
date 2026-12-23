@@ -26,6 +26,7 @@ import xyz.etkn.mobile.ui.common.userMessage
 import kotlin.random.Random
 import xyz.etkn.mobile.data.api.LibraryQuery
 import xyz.etkn.mobile.data.settings.HeroPool
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 @Immutable
 data class LatestShelf(val library: Item, val items: List<Item>)
@@ -127,7 +128,7 @@ class HomeViewModel(
             graph.sessions.state.collect { state ->
                 val key = (state as? xyz.etkn.mobile.data.session.SessionState.SignedIn)?.session?.key
                 if (key != null && key != seenKey) {
-                    android.util.Log.i("ETKN-Hero", "账号切换: $seenKey -> $key，立刻刷新")
+                    AppLog.i("ETKN-Hero", "账号切换: $seenKey -> $key，立刻刷新")
                     seenKey = key
                     /* 账号已变 → 首屏那批和定稿标记全部作废，允许主路径重新出图 */
                     heroPublished = false
@@ -281,7 +282,7 @@ class HomeViewModel(
              * 用户要的是「别等」，不是「宁可空着」。所以这里改回「有多少先给多少」。
              */
             val useHero = hero.ifEmpty { keepOld }
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Hero",
                 "showCached: snapshot=${fromSnapshot.size} hero=${hero.size} " +
                     "enough=$enough keepOld=${keepOld.size} use=${useHero.size} " +
@@ -350,7 +351,7 @@ class HomeViewModel(
                      * 也不把错的片子钉在第 0 页。
                      */
                     if (cached.resume.isEmpty()) {
-                        android.util.Log.i(
+                        AppLog.i(
                             "ETKN-Hero",
                             "showCached: cached.resume 为空，跳过发布，等网络数据",
                         )
@@ -768,7 +769,7 @@ class HomeViewModel(
                     }.getOrDefault(emptyList())
                     val have = picked.map { it.id }.toSet()
                     val merged = picked + extra.filter { it.id !in have }
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Hero",
                         "hero 补足: picked=${picked.size} extra=${extra.size} final=${merged.size}/${HERO_SIZE}",
                     )
@@ -793,7 +794,7 @@ class HomeViewModel(
                     if (picked.size >= HERO_SIZE) {
                         publishHero(picked)
                     } else {
-                        android.util.Log.i(
+                        AppLog.i(
                             "ETKN-Hero",
                             "兜底分支不足 ${HERO_SIZE} 个（${picked.size}），跳过不发布",
                         )
@@ -1012,7 +1013,7 @@ class HomeViewModel(
                     resumeIds.isEmpty() ||
                     currentFirst in resumeIds
                 if (firstIsValid) {
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Hero",
                         "主路径跳过图：本账号($accountKey)已定稿",
                     )
@@ -1021,7 +1022,7 @@ class HomeViewModel(
                     lastShuffleAt = System.currentTimeMillis()
                     skipRoll = true
                 } else {
-                    android.util.Log.w(
+                    AppLog.w(
                         "ETKN-Hero",
                         "定稿的第0页($currentFirst)不在继续播放列表(${resumeIds.size} 部)里 → 强制重摇",
                     )
@@ -1032,7 +1033,7 @@ class HomeViewModel(
 
         /* 下拉刷新且已有轮播 → 不摇号、不换图（但也要让池子照常重建） */
         if (!skipRoll && manual && heroPublished) {
-            android.util.Log.i("ETKN-Hero", "下拉刷新：轮播保持不动")
+            AppLog.i("ETKN-Hero", "下拉刷新：轮播保持不动")
             skipRoll = true
         }
 
@@ -1060,7 +1061,7 @@ class HomeViewModel(
         val now = System.currentTimeMillis()
         /* 下拉刷新是用户明确要求换一批，不受防抖限制 */
         if (!skipRoll && !manual && accountKey == lastShuffleKey && now - lastShuffleAt < 3_000L) {
-            android.util.Log.i("ETKN-Hero", "摇号防抖跳过（${now - lastShuffleAt}ms 内重复触发）")
+            AppLog.i("ETKN-Hero", "摇号防抖跳过（${now - lastShuffleAt}ms 内重复触发）")
             skipRoll = true
         }
         /**
@@ -1120,7 +1121,7 @@ class HomeViewModel(
              * 这样每次打开画面稳定不动，但每次打开内容都是新的
              *（因为每次都是新摇号，而不是沿用上次的结果）。
              */
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Hero",
                 "池子重建完成: $count 条（账号 $accountKey）—— 本次不重摇，留给下次",
             )
@@ -1299,20 +1300,20 @@ class HomeViewModel(
              * 中间任何 load 重复触发都不会把它清掉。
              */
             if (!force && key != null && gFinalizedKey == key) {
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Hero",
                     "丢弃（本账号已定稿·进程级）size=${items.size} src=$src first=${items.firstOrNull()?.id}",
                 )
                 return
             }
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Hero",
                 "闸门放行 key=$key gFinal=$gFinalizedKey src=$src first=${items.firstOrNull()?.id}",
             )
 
             /* 首屏那批如果已经顶不掉了（主路径已经定稿），也别覆盖 */
             if (!force && src == HeroSrc.FIRST && heroSrc == HeroSrc.FINAL) {
-                android.util.Log.i("ETKN-Hero", "首屏批晚到，丢弃（主路径已定稿）")
+                AppLog.i("ETKN-Hero", "首屏批晚到，丢弃（主路径已定稿）")
                 return
             }
 
@@ -1324,7 +1325,7 @@ class HomeViewModel(
                 gFinalizedKey = key
             }
         }
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Hero",
             "发布轮播 size=${items.size} account=$key src=${heroSrc} force=$force " +
                 "first=${(items.firstOrNull()?.id ?: "")}",

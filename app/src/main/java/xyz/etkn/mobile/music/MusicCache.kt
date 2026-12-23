@@ -1,12 +1,12 @@
 package xyz.etkn.mobile.music
 
-import android.util.Log
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import java.io.File
 import kotlinx.coroutines.launch
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-27，#39）**音乐用一套独立的磁盘缓存**。
@@ -70,11 +70,11 @@ object MusicCache {
             val dir = File(context.filesDir, "musiccache")
             val maxBytes = maxMb.coerceIn(256, 20480).toLong() * 1024L * 1024L
             val created = runCatching { SimpleCache(dir, LeastRecentlyUsedCacheEvictor(maxBytes)) }
-                .onFailure { Log.e(TAG, "SimpleCache open failed", it) }
+                .onFailure { AppLog.e(TAG, "SimpleCache open failed", it) }
                 .getOrNull() ?: return null
             cache = created
             currentBytes = runCatching { created.cacheSpace }.getOrDefault(0L)
-            Log.i(TAG, "cache ready keys=${runCatching { created.keys.size }.getOrDefault(0)}")
+            AppLog.i(TAG, "cache ready keys=${runCatching { created.keys.size }.getOrDefault(0)}")
             return created
         }
     }

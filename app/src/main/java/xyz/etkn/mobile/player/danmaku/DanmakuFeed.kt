@@ -9,6 +9,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import xyz.etkn.mobile.data.api.EtknApi
 import java.util.TreeMap
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * Loads danmaku for one play session in 120 s windows around the playhead (TV contract): the
@@ -64,7 +65,7 @@ class DanmakuFeed(
             player.playbackState == Player.STATE_ENDED
         if (pausedOrStopped) {
             if (request != null) {
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Danmaku",
                     "cancel target=$wanted reason=paused state=${player.playbackState} playWhenReady=${player.playWhenReady}",
                 )
@@ -79,7 +80,7 @@ class DanmakuFeed(
             base = current
             retryAt = 0
             if (request != null && !firstLoad && (wanted < base || wanted > base + WINDOW)) {
-                android.util.Log.i("ETKN-Danmaku", "cancel target=$wanted reason=window_shift base=$base")
+                AppLog.i("ETKN-Danmaku", "cancel target=$wanted reason=window_shift base=$base")
                 request?.cancel()
                 request = null
             }
@@ -97,17 +98,17 @@ class DanmakuFeed(
         wanted = target
         var job: Job? = null
         job = scope.launch {
-            android.util.Log.i("ETKN-Danmaku", "fetch item=$itemId target=$target base=$base firstLoad=$firstLoad")
+            AppLog.i("ETKN-Danmaku", "fetch item=$itemId target=$target base=$base firstLoad=$firstLoad")
             val page = runCatching { api.danmaku(itemId, playSession, target) }
             if (closed || request !== job) return@launch
             request = null
             val result = page.getOrElse {
-                android.util.Log.i("ETKN-Danmaku", "fail target=$target err=${it.javaClass.simpleName}: ${it.message}")
+                AppLog.i("ETKN-Danmaku", "fail target=$target err=${it.javaClass.simpleName}: ${it.message}")
                 if (primary) notice("弹幕拉取失败，稍后自动重试")
                 retryAt = SystemClock.elapsedRealtime() + RETRY_MS
                 return@launch
             }
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Danmaku",
                 "result target=$target enabled=${result.enabled} status=${result.status} cues=${result.cues.size}",
             )

@@ -80,6 +80,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.width
 import xyz.etkn.mobile.ui.screens.me.iosDark
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 2026-12-14 用户口径：**内置浏览器（MADREEL）**。
@@ -212,7 +213,7 @@ fun MadreelWebScreen(
                 proxyPass = appSettings.webProxyPass,
             )
             shareState[u] = r.state
-            android.util.Log.i("ETKN-Sniff", "115 校验 ${r.state} $u ${r.reason}")
+            AppLog.i("ETKN-Sniff", "115 校验 ${r.state} $u ${r.reason}")
         }
     }
     var showPanel by remember { mutableStateOf(false) }
@@ -566,7 +567,7 @@ fun MadreelWebScreen(
                                 super.onPageStarted(view, u, favicon)
                                 loading = true
                                 canGoBack = view?.canGoBack() == true
-                                android.util.Log.i("ETKN-Jump", "onPageStarted url=$u")
+                                AppLog.i("ETKN-Jump", "onPageStarted url=$u")
                             }
 
                             /**
@@ -576,7 +577,7 @@ fun MadreelWebScreen(
                             override fun onPageCommitVisible(view: WebView?, u: String?) {
                                 super.onPageCommitVisible(view, u)
                                 veilVisible = false
-                                android.util.Log.i("ETKN-Jump", "onPageCommitVisible url=$u")
+                                AppLog.i("ETKN-Jump", "onPageCommitVisible url=$u")
                             }
 
                             override fun onPageFinished(view: WebView?, u: String?) {
@@ -596,7 +597,7 @@ fun MadreelWebScreen(
                                  * 2026-12-14 全程日志（用户要求「一条 ETKN-Jump 都没有」要能查）：
                                  * 页面加载完成时记下真实地址，便于确认是否真的打开了 `/r/{key}`。
                                  */
-                                android.util.Log.i("ETKN-Jump", "onPageFinished url=$u canGoBack=${view?.canGoBack()}")
+                                AppLog.i("ETKN-Jump", "onPageFinished url=$u canGoBack=${view?.canGoBack()}")
                             }
 
                             /** 站内跳转（含单页路由 pushState）也要同步后退能力。 */
@@ -672,7 +673,7 @@ fun MadreelWebScreen(
             LaunchedEffect(webView, proxyReady) {
                 val wv = webView ?: return@LaunchedEffect
                 if (!proxyReady) return@LaunchedEffect
-                android.util.Log.i("ETKN-Jump", "loadUrl start=$currentUrl")
+                AppLog.i("ETKN-Jump", "loadUrl start=$currentUrl")
                 wv.loadUrl(currentUrl)
             }
             androidx.compose.animation.AnimatedVisibility(

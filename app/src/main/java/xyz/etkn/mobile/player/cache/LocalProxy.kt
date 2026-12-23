@@ -1,6 +1,5 @@
 package xyz.etkn.mobile.player.cache
 
-import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -12,6 +11,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-27）**给 mpv 用的极薄本机代理，底层是官方 SimpleCache**。
@@ -68,7 +68,7 @@ object LocalProxy {
             val socket = runCatching {
                 ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
             }.onFailure {
-                Log.e(TAG, "proxy start failed: ${it.javaClass.simpleName} ${it.message}")
+                AppLog.e(TAG, "proxy start failed: ${it.javaClass.simpleName} ${it.message}")
             }.getOrNull() ?: return 0
             server = socket
             port = socket.localPort
@@ -81,16 +81,16 @@ object LocalProxy {
                             handle(conn)
                         } catch (e: java.net.SocketException) {
                             // 播放器 seek 时会主动断开，正常现象
-                            Log.d(TAG, "proxy client gone: ${e.message}")
+                            AppLog.d(TAG, "proxy client gone: ${e.message}")
                         } catch (e: java.io.IOException) {
-                            Log.d(TAG, "proxy io: ${e.message}")
+                            AppLog.d(TAG, "proxy io: ${e.message}")
                         } catch (t: Throwable) {
-                            Log.w(TAG, "proxy handle", t)
+                            AppLog.w(TAG, "proxy handle", t)
                         }
                     }
                 }
             }
-            Log.i(TAG, "proxy listening 127.0.0.1:$port")
+            AppLog.i(TAG, "proxy listening 127.0.0.1:$port")
             return port
         }
     }

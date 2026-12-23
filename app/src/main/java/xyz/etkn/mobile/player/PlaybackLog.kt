@@ -1,9 +1,9 @@
 package xyz.etkn.mobile.player
 
-import android.util.Log
 import androidx.media3.common.Format
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * The few player facts worth keeping in the exported log: which decoder handles which format,
@@ -31,15 +31,15 @@ internal class PlaybackLog : AnalyticsListener {
         info("audio underrun buffer=${bufferSizeMs}ms")
 
     override fun onVideoCodecError(eventTime: AnalyticsListener.EventTime, videoCodecError: Exception) {
-        Log.e(TAG, "video codec error", videoCodecError)
+        AppLog.e(TAG, "video codec error", videoCodecError)
     }
 
     override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: Exception) {
-        Log.e(TAG, "audio codec error", audioCodecError)
+        AppLog.e(TAG, "audio codec error", audioCodecError)
     }
 
     override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
-        Log.e(TAG, "audio sink error", audioSinkError)
+        AppLog.e(TAG, "audio sink error", audioSinkError)
     }
 
     /**
@@ -69,7 +69,7 @@ internal class PlaybackLog : AnalyticsListener {
     }
 
     private fun info(message: String) {
-        Log.i(TAG, message)
+        AppLog.i(TAG, message)
     }
 
     private companion object {

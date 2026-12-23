@@ -19,6 +19,7 @@ import xyz.etkn.mobile.data.settings.Settings
 import java.io.File
 import java.io.RandomAccessFile
 import okhttp3.OkHttpClient
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-23）磁盘缓存 + 预加载。**按播放进度向前推进的滑动窗口 + 串行流水线。**
@@ -167,7 +168,7 @@ object PlaybackCache {
          * 现在这里补一条日志，把两个标志的真实值打出来，方便一眼定位断在哪一环；
          * 同时 currentComplete 的判定改由 tickCache 直接写（见 VideoSession）。
          */
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Cache",
             "isNextReady=$ready currentComplete=$currentComplete nextComplete=$nextComplete next=$nextEpisodeId",
         )
@@ -561,7 +562,7 @@ object PlaybackCache {
 
         // 已经够了（已下到的右边界 ≥ 目标终点）→ 本轮什么都不用做
         if (haveEnd >= targetEnd) {
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Cache",
                 "window item=$itemId pos=${positionMs / 1000}s total=${total / 1048576}MB " +
                     "have=${haveEnd / 1048576}MB target=${targetEnd / 1048576}MB skip=covered",
@@ -605,7 +606,7 @@ object PlaybackCache {
          *  · 这一轮实际下到哪（covered）
          *  · 是不是已完成（done）
          */
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Cache",
             "window item=$itemId pos=${positionMs / 1000}s " +
                 "total=${if (total == Long.MAX_VALUE) "unknown" else "${total / 1024 / 1024}MB"} " +
@@ -655,7 +656,7 @@ object PlaybackCache {
                 part.length() >= (total * 99 / 100)
             if (total != Long.MAX_VALUE && part.isFile && bigEnough && part.length() > 0) {
                 val renamed = runCatching { part.renameTo(target) }.getOrDefault(false)
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Cache",
                     "整集完成 → 转正 item=$itemId size=${part.length()} total=$total renamed=$renamed",
                 )
@@ -783,7 +784,7 @@ object PlaybackCache {
         }
         if (enough) {
             nextComplete = true
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Cache",
                 "next-ready item=$nextId have=${have / 1024 / 1024}MB " +
                     "need=${(introFloorBytes ?: (quotaBytes / 2)) / 1024 / 1024}MB",
@@ -873,7 +874,7 @@ object PlaybackCache {
                 runCatching { source.close() }
             }
         }.onFailure {
-            android.util.Log.w(
+            AppLog.w(
                 "ETKN-Cache",
                 "download failed from=$from until=$until url=${url.take(90)} err=${it.message}",
             )
@@ -1071,7 +1072,7 @@ object PlaybackCache {
                     runCatching { ds.close() }
                     throw e
                 } catch (t: Throwable) {
-                    android.util.Log.w(
+                    AppLog.w(
                         "ETKN-Cache",
                         "preload read failed next=${target.itemId} covered=${covered / 1048576}MB: ${t.message}",
                     )
@@ -1079,7 +1080,7 @@ object PlaybackCache {
                 runCatching { ds.close() }
 
                 val ready = covered >= (needBytes * 8 / 10)   // 铺到八成就算可用
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Cache",
                     "preload next=${target.itemId} covered=${covered / 1048576}MB " +
                         "need=${needBytes / 1048576}MB ready=$ready",
@@ -1097,7 +1098,7 @@ object PlaybackCache {
                     nextComplete = true
                 }
             } catch (t: Throwable) {
-                android.util.Log.w("ETKN-Cache", "preload failed", t)
+                AppLog.w("ETKN-Cache", "preload failed", t)
             } finally {
                 preloading.remove(target.itemId)
             }
@@ -1160,7 +1161,7 @@ object PlaybackCache {
                     nextLength, n.introEndMs, n.durationMs,
                 )
             } catch (t: Throwable) {
-                android.util.Log.w("ETKN-Cache", "pipeline failed: ${t.message}")
+                AppLog.w("ETKN-Cache", "pipeline failed: ${t.message}")
             } finally {
                 writing.remove(key)
             }
@@ -1229,13 +1230,13 @@ object PlaybackCache {
                 val enough = cached >= PRELOAD_MIN_BYTES
                 if (enough) {
                     nextComplete = true
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Cache",
                         "preload ready item=$episodeId cached=${cached / 1048576}MB " +
                             "need=${PRELOAD_MIN_BYTES / 1048576}MB",
                     )
                 } else {
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Cache",
                         "preload NOT ready item=$episodeId cached=${cached / 1048576}MB " +
                             "need=${PRELOAD_MIN_BYTES / 1048576}MB（不点亮气泡）",
@@ -1309,7 +1310,7 @@ object PlaybackCache {
                     val freed = dir.listFiles()?.sumOf { it.length() } ?: 0L
                     if (freed > 0) {
                         dir.listFiles()?.forEach { runCatching { it.delete() } }
-                        android.util.Log.i(
+                        AppLog.i(
                             "ETKN-Cache",
                             "purged legacy cache ${freed / 1048576}MB (moved to block cache)",
                         )

@@ -1,7 +1,7 @@
 package xyz.etkn.mobile.player.bluray
 
 import android.net.Uri
-import android.util.Log
+
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -34,6 +34,7 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.util.Locale
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * MediaItem tag from the server's media source: [disc] when it is a Blu-ray image (`Container`
@@ -292,7 +293,7 @@ class BlurayMediaSourceFactory(
                 dvPicture = if (dolbyVision) picture!!.index else -1
                 dvEnhancement = if (dolbyVision) enhancement!!.index else -1
                 if (first) {
-                    Log.i(LOG_TAG, "disc title ${session.durationUs / 1_000_000}s playlist=${session.playlist} tracks: " + descriptions.joinToString(" | ") {
+                    AppLog.i(LOG_TAG, "disc title ${session.durationUs / 1_000_000}s playlist=${session.playlist} tracks: " + descriptions.joinToString(" | ") {
                         "${it.pid}:${it.mime}" + (if (it.width > 0) " ${it.width}x${it.height}" else "") +
                             (if (it.channels > 0) " ${it.channels}ch ${it.sampleRate}Hz" else "") +
                             " init=${it.initialization.size}" + (if (it.type == C.TRACK_TYPE_VIDEO && it !== picture) " skipped" else "")

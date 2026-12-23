@@ -1,8 +1,9 @@
 package xyz.etkn.mobile.music
 
 import android.content.Context
-import android.util.Log
+
 import java.io.File
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-27，#128）**歌词要缓存，不要每次重拉**。
@@ -67,21 +68,21 @@ object LyricsCache {
             } else {
                 text
             }
-        }.onFailure { Log.w(TAG, "读歌词缓存失败 $itemId", it) }.getOrNull()
+        }.onFailure { AppLog.w(TAG, "读歌词缓存失败 $itemId", it) }.getOrNull()
     }
 
     fun write(itemId: String, text: String) {
         if (text.isBlank()) return
         val f = fileOf(itemId) ?: return
         runCatching { f.writeText(text) }
-            .onFailure { Log.w(TAG, "写歌词缓存失败 $itemId", it) }
+            .onFailure { AppLog.w(TAG, "写歌词缓存失败 $itemId", it) }
     }
 
     /** 「清空音乐缓存」时顺带清掉，让用户可以手动重拉。 */
     fun clear() {
         val ctx = app ?: return
         runCatching { File(ctx.filesDir, DIR).deleteRecursively() }
-            .onFailure { Log.w(TAG, "清空歌词缓存失败", it) }
+            .onFailure { AppLog.w(TAG, "清空歌词缓存失败", it) }
     }
 
     /** 当前缓存条数（设置页显示用）。 */

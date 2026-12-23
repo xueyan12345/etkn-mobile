@@ -79,6 +79,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 internal val Speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
 private val ResizeModes = listOf(
@@ -419,7 +420,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                  * · `manualOrientation` —— 用户手动转过，自动逻辑让位
                  */
                 if (myGen != orientationGen || portrait != wantPortrait || manualOrientation) {
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Rotate",
                         "verify(round=$round) 过期丢弃 gen=$myGen/$orientationGen " +
                             "portrait=$portrait want=$wantPortrait manual=$manualOrientation",
@@ -458,7 +459,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                     android.content.res.Configuration.ORIENTATION_LANDSCAPE -> "L"
                     else -> "?"
                 }
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Rotate",
                     "round=$round want=${if (wantPortrait) "P" else "L"} " +
                         "real=$realText ok=$ok gate=$needsCanvasRotation canvasRotate=$forceRotate",
@@ -495,7 +496,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
             android.content.res.Configuration.ORIENTATION_LANDSCAPE -> "L"
             else -> "?"
         }
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Rotate",
             "enter auto: manual=$manualOrientation activity=${act != null} real=$realText " +
                 "smallestDp=${localConfig.smallestScreenWidthDp}",
@@ -614,7 +615,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                 val h = videoSize.height
                 if (w <= 0 || h <= 0) return
                 val wantPortrait = h > w
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Rotate",
                     "video-size: ${w}x$h portrait=$wantPortrait currentPortrait=$portrait",
                 )
@@ -646,7 +647,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
          * `onVideoSizeChanged` 按真实解码尺寸决定。
          */
         if (ui.sourcesItemId != ui.item?.id) {
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Rotate",
                 "server-size 跳过：sources 属于 ${ui.sourcesItemId}，当前集 ${ui.item?.id}（等待真实尺寸）",
             )
@@ -656,7 +657,7 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
         val v = ui.sources.getOrNull(ui.sourceIndex)?.video
         val w = v?.width ?: 0
         val h = v?.height ?: 0
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Rotate",
             "server-size: ${w}x$h portrait=${h > w} currentPortrait=$portrait",
         )
@@ -1332,9 +1333,9 @@ fun PlayerScreen(session: VideoSession, inPip: Boolean, onBack: () -> Unit, onPi
                          * 说明要么点击没触发，要么触发了但提前 return。
                          * 这里先打一条，确认点击是否真的到达。
                          */
-                        android.util.Log.i("ETKN-Play", "点击内核按钮（当前=${engineToggleLabel}）")
+                        AppLog.i("ETKN-Play", "点击内核按钮（当前=${engineToggleLabel}）")
                         runCatching { session.toggleEngine() }
-                            .onFailure { android.util.Log.w("ETKN-Play", "toggleEngine 失败: ${it.message}") }
+                            .onFailure { AppLog.w("ETKN-Play", "toggleEngine 失败: ${it.message}") }
                         touch()
                     },
                     onToggleDanmaku = {

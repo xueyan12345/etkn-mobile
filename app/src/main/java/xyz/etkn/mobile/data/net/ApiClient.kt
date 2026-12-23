@@ -19,6 +19,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 sealed class EtknException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class AuthExpired : EtknException("登录已过期，请重新登录")
@@ -67,7 +68,7 @@ class ApiClient(
          * READ_MISS  该读盘但盘上没有（第一次进来 / 之前没写成功）
          * STORE      请求成功并已落盘
          * ```
-         * 日志走 `Log.i("ETKN-Cache", ...)`，Diagnostics 按 PID 全量抓，
+         * 日志走 `AppLog.i("ETKN-Cache", ...)`，Diagnostics 按 PID 全量抓，
          * 导出日志就能看到完整链路，不用再靠猜。
          *
          * **只记录路径前缀，不含 token/参数**（合规要求：不记凭证）。
@@ -76,7 +77,7 @@ class ApiClient(
         val shortPath = path.substringBefore('?').takeLast(60)
         if (mode == ResponseCache.Mode.Read) {
             val text = cache.read(credentials, path)
-            android.util.Log.i(cacheTag, if (text == null) "READ_MISS $shortPath" else "READ_HIT  $shortPath")
+            AppLog.i(cacheTag, if (text == null) "READ_MISS $shortPath" else "READ_HIT  $shortPath")
             if (text == null) throw EtknException.Network(IOException("not cached"))
             return decode(text, 200, path)
         }
@@ -100,7 +101,7 @@ class ApiClient(
             parse(response, path) { text ->
                 if (mode == ResponseCache.Mode.Store) {
                     cache.write(credentials, path, text)
-                    android.util.Log.i("ETKN-Cache", "STORE     ${path.substringBefore('?').takeLast(60)}")
+                    AppLog.i("ETKN-Cache", "STORE     ${path.substringBefore('?').takeLast(60)}")
                 }
             }
         }

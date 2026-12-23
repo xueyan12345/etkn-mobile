@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import xyz.etkn.mobile.data.net.ResponseCache
 import kotlinx.coroutines.withContext
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 @Immutable
 data class DetailData(
@@ -638,7 +639,7 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                 }
                 // A newer episode was picked while this one loaded.
                 if (requested != id) return@launch
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Detail",
                     "load $requested 耗时 ${System.currentTimeMillis() - loadStart}ms",
                 )
@@ -901,7 +902,7 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                     notice = null
                 }
                 .onFailure { error ->
-                    android.util.Log.w("ETKN-Detail", "mutate failed: ${error.message}")
+                    AppLog.w("ETKN-Detail", "mutate failed: ${error.message}")
                     notice = error.message ?: "操作失败"
                 }
             busy = false

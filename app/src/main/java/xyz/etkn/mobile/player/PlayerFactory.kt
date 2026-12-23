@@ -17,6 +17,7 @@ import xyz.etkn.mobile.player.bluray.BlurayMediaSourceFactory
 import xyz.etkn.mobile.player.cache.VideoCache
 import xyz.etkn.mobile.player.cache.httpFactory
 import java.util.Locale
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * Single place that assembles ExoPlayer for video and music.
@@ -309,7 +310,7 @@ object PlayerFactory {
             .setTargetBufferBytes(MEMORY_BUFFER_BYTES)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Play",
             "loadControl min=8s max=${bufferedMaxMs / 1000}s memBuffer=${MEMORY_BUFFER_BYTES / 1048576}MB " +
                 "(磁盘缓存阈值 ${settings?.cacheMemoryMb ?: -1}MB / ${settings?.cacheMemorySeconds ?: -1}s)",

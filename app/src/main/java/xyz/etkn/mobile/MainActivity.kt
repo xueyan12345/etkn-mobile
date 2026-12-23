@@ -54,6 +54,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -152,17 +153,17 @@ class MainActivity : ComponentActivity() {
          */
         runCatching {
             if (!xyz.etkn.mobile.music.MusicService.alive) {
-                android.util.Log.i("ETKN-App", "onStart 发现 MusicService 不在 → 重新拉起")
+                AppLog.i("ETKN-App", "onStart 发现 MusicService 不在 → 重新拉起")
                 startService(
                     Intent(this, xyz.etkn.mobile.music.MusicService::class.java),
                 )
             }
-        }.onFailure { android.util.Log.w("ETKN-App", "onStart 补拉 MusicService 失败", it) }
+        }.onFailure { AppLog.w("ETKN-App", "onStart 补拉 MusicService 失败", it) }
 
         runCatching {
             graph.music.allowWakeAgain()
-            android.util.Log.i("ETKN-App", "MainActivity.onStart → 允许唤醒卡片")
-        }.onFailure { android.util.Log.w("ETKN-App", "onStart 唤醒失败", it) }
+            AppLog.i("ETKN-App", "MainActivity.onStart → 允许唤醒卡片")
+        }.onFailure { AppLog.w("ETKN-App", "onStart 唤醒失败", it) }
 
         /**
          * 用户口径（2026-11-28，#201）**删掉每秒巡检**。
@@ -230,7 +231,7 @@ class MainActivity : ComponentActivity() {
          *   ② 走了 launcher Intent（MAIN/LAUNCHER）→ extras 全丢，只有 action
          *   ③ 走了别的组件 → component 不同
          */
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Open",
             "openFrom: action=${intent.action} data=${intent.data} " +
                 "comp=${intent.component} flags=0x${Integer.toHexString(intent.flags)} " +

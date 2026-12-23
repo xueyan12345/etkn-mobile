@@ -20,6 +20,7 @@ import xyz.etkn.mobile.graph
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import xyz.etkn.mobile.R
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 音乐播放服务：托管一个 MediaSession，让播放能在后台继续，
@@ -438,7 +439,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                             androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS,
                             androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
                             -> {
-                                android.util.Log.i("ETKN-Music", "视频占用中 → 拦下音乐命令 cmd=$playerCommands")
+                                AppLog.i("ETKN-Music", "视频占用中 → 拦下音乐命令 cmd=$playerCommands")
                                 return androidx.media3.session.SessionResult.RESULT_ERROR_NOT_SUPPORTED
                             }
                         }
@@ -511,7 +512,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                      * 保证暂停/播放/切歌行为与线上一致，不受诊断影响。
                      */
                     runCatching {
-                        android.util.Log.i(
+                        AppLog.i(
                             "ETKN-Cmd",
                             "raw=${playerCommands} hex=0x${playerCommands.toString(16)} " +
                                 "playing=${graph.music.player.isPlaying} " +
@@ -621,7 +622,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                                 // 冷启动只有占位曲目 / 队列为空：恢复完整队列与上次进度
                                 graph.music.resumeRemembered()
                             }
-                            android.util.Log.i(
+                            AppLog.i(
                                 "ETKN-Music",
                                 "未在播收到切歌命令 cmd=$playerCommands → 唤醒继续播放",
                             )
@@ -1063,12 +1064,12 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                  *
                  * 这样冷启动全程不会再有"占位 URL 加载失败"的错误一闪。
                  */
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Music",
                     "Session 建立后预装 MediaItem（只设元数据，不 prepare）：${mem.name} count=${player.mediaItemCount}",
                 )
             }
-        }.onFailure { android.util.Log.w("ETKN-Music", "预装 MediaItem 失败", it) }
+        }.onFailure { AppLog.w("ETKN-Music", "预装 MediaItem 失败", it) }
 
         /**
          * 用户口径（#174）**服务一起来就把媒体卡片建出来**，不等播放。
@@ -1114,7 +1115,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         }.getOrDefault(false).let { on ->
             if (on) {
                 runCatching { WifiExitGuard.start(applicationContext) }
-                android.util.Log.i("ETKN-WifiExit", "Service 侧监听已启动=$on")
+                AppLog.i("ETKN-WifiExit", "Service 侧监听已启动=$on")
             }
         }
     }
@@ -1132,7 +1133,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
      * 同时写一份到外部私有目录 `car_browse.log`，用 `adb pull` 或文件管理直接看。
      */
     private fun carLog(msg: String) {
-        android.util.Log.i("ETKN-Car", msg)
+        AppLog.i("ETKN-Car", msg)
         runCatching {
             val f = java.io.File(getExternalFilesDir(null), "car_browse.log")
             f.appendText(
@@ -1531,7 +1532,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     "playlists" -> graph.api.playlistItems("", limit)
                     else -> {
                         val p = graph.api.musicList("", tab, "", 0, limit)
-                        android.util.Log.i(
+                        AppLog.i(
                             "ETKN-Car",
                             "拉取 $tab: items=${p.items.size} folders=${p.folders.size} total=${p.total}",
                         )
@@ -2183,9 +2184,9 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             startForeground(CARD_ID, builder.build())
             if (!cardBuilt) {
                 cardBuilt = true
-                android.util.Log.i("ETKN-Music", "媒体卡片已建立（带 session token）：$title / $artist")
+                AppLog.i("ETKN-Music", "媒体卡片已建立（带 session token）：$title / $artist")
             }
-        }.onFailure { android.util.Log.w("ETKN-Music", "媒体卡片建立失败", it) }
+        }.onFailure { AppLog.w("ETKN-Music", "媒体卡片建立失败", it) }
     }
 
     /**
@@ -2200,7 +2201,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         val music = applicationContext.graph.music
         val remembered = music.remembered.value
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Music",
             "onPlaybackResumption: item=${remembered?.itemId} name=${remembered?.name}",
         )
@@ -2285,7 +2286,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
 
         /** ① 硬判断：正在播就彻底放手。 */
         if (player.isPlaying && player.mediaItemCount > 0) {
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "onStartCommand: 正在播(${player.currentMediaItemIndex})，放手给 Media3，key=$pressed",
             )
@@ -2362,13 +2363,13 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 不能用 onStartCommand 无差别接管 —— 那条路必然自激。
          */
         if (pressed == null) {
-            android.util.Log.i("ETKN-Music", "onStartCommand: 无 keyCode，放手给 Media3")
+            AppLog.i("ETKN-Music", "onStartCommand: 无 keyCode，放手给 Media3")
             return super.onStartCommand(intent, flags, startId)
         }
 
         /** ③ 暂停键就是暂停，不要播。 */
         if (pressed == KeyEvent.KEYCODE_MEDIA_PAUSE || pressed == KeyEvent.KEYCODE_MEDIA_STOP) {
-            android.util.Log.i("ETKN-Music", "onStartCommand: 暂停键，忽略启动")
+            AppLog.i("ETKN-Music", "onStartCommand: 暂停键，忽略启动")
             return super.onStartCommand(intent, flags, startId)
         }
 
@@ -2384,18 +2385,18 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          */
         val now = System.currentTimeMillis()
         if (now - lastKeyStartAt < 2_000L) {
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "onStartCommand: 2 秒内重复触发(距上次 ${now - lastKeyStartAt}ms)，忽略",
             )
             return super.onStartCommand(intent, flags, startId)
         }
         lastKeyStartAt = now
-        android.util.Log.i("ETKN-Music", "onStartCommand: 未在播 + key=$pressed → 开始播放")
+        AppLog.i("ETKN-Music", "onStartCommand: 未在播 + key=$pressed → 开始播放")
         // DIG: 记录按下播放时播放器的真实状态
         runCatching {
             val dp = applicationContext.graph.music.player
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Diag",
                 "onStartCommand 开始播放分支 count=${dp.mediaItemCount} state=${dp.playbackState} isPlaying=${dp.isPlaying} idx=${dp.currentMediaItemIndex}",
             )
@@ -2422,7 +2423,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             if (dp.mediaItemCount > 0 && !dp.playWhenReady) {
                 dp.prepare()
                 dp.play()
-                android.util.Log.i("ETKN-Music", "onStartCommand: 已立即同步 prepare+play 消除状态闪烁")
+                AppLog.i("ETKN-Music", "onStartCommand: 已立即同步 prepare+play 消除状态闪烁")
             }
         }
         applicationContext.graph.scope.launch {
@@ -2495,7 +2496,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                      * 因为 `onCreate` 里已经预装了 MediaItem（恢复蓝牙唤醒那段），
                      * 播放器里是有内容的，直接 `play()` 就能出声。
                      */
-                    android.util.Log.w(
+                    AppLog.w(
                         "ETKN-Music",
                         "onStartCommand: 没拿到记忆队列，改为直接播放已装载的曲目",
                     )
@@ -2515,7 +2516,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                                 kotlinx.coroutines.delay(200L)
                                 waited += 200L
                             }
-                            android.util.Log.i(
+                            AppLog.i(
                                 "ETKN-Music",
                                 "兜底播放：等待 ${waited}ms 后 state=${p.playbackState} " +
                                     "isPlaying=${p.isPlaying} pos=${p.currentPosition}ms",
@@ -2555,7 +2556,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                             p0.playbackState == Player.STATE_READY ||
                             p0.playbackState == Player.STATE_BUFFERING)
                     if (alreadyRunning) {
-                        android.util.Log.i(
+                        AppLog.i(
                             "ETKN-Music",
                             "onStartCommand: 已有队列在跑(count=${p0.mediaItemCount} state=${p0.playbackState})，" +
                                 "跳过 resumeRemembered，避免二次重建",
@@ -2578,7 +2579,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                         if (ready) {
                             runCatching { p0.play() }
                         } else {
-                            android.util.Log.i(
+                            AppLog.i(
                                 "ETKN-Music",
                                 "onStartCommand: 队列未就绪，跳过空 play()，交给 resumeRemembered 一次装好",
                             )
@@ -2601,7 +2602,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
                     waited += 100L
                 }
                 val nowPlaying = applicationContext.graph.music.player.isPlaying
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Music",
                     "onStartCommand: 播放触发完成 isPlaying=$nowPlaying " +
                         "state=${applicationContext.graph.music.player.playbackState} 等了${waited}ms",
@@ -2636,7 +2637,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 不释放会话对象（交给 Service 销毁时的 onDestroy 统一处理），
          * 不清队列、不动续播记忆 —— 所以不会重演「一次有一次没有」。
          */
-        android.util.Log.i("ETKN-Music", "onTaskRemoved: 任务被划掉 → 停止播放并结束服务")
+        AppLog.i("ETKN-Music", "onTaskRemoved: 任务被划掉 → 停止播放并结束服务")
         runCatching { graph.music.stop() }
         stopSelf()
     }
@@ -2691,7 +2692,7 @@ object MediaButtonHint {
     fun remember(code: Int) {
         keyCode = code
         at = System.currentTimeMillis()
-        android.util.Log.i("ETKN-Music", "MediaButtonHint: 记住 key=$code")
+        AppLog.i("ETKN-Music", "MediaButtonHint: 记住 key=$code")
     }
 
     /** Service 起来时调用；**只认 10 秒内**的事件，避免误判。 */
@@ -2734,13 +2735,13 @@ class EtknMediaButtonReceiver : android.content.BroadcastReceiver() {
         val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
         event?.let {
             MediaButtonHint.remember(it.keyCode)
-            android.util.Log.i("ETKN-Music", "Receiver: 收到媒体键 ${it.keyCode}")
+            AppLog.i("ETKN-Music", "Receiver: 收到媒体键 ${it.keyCode}")
         }
         /** 继续交给 Media3 的标准 Receiver（它负责拉起 Service / 转发 Session）。 */
         runCatching {
             androidx.media3.session.MediaButtonReceiver().onReceive(context, intent)
         }.onFailure {
-            android.util.Log.w("ETKN-Music", "转发给 Media3 MediaButtonReceiver 失败", it)
+            AppLog.w("ETKN-Music", "转发给 Media3 MediaButtonReceiver 失败", it)
         }
     }
 }

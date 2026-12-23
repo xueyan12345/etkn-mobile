@@ -3,8 +3,9 @@ package xyz.etkn.mobile.player.mpv
 import `is`.xyz.mpv.Utils
 import android.content.Context
 import android.system.Os
-import android.util.Log
+
 import java.io.File
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * Files libmpv reads from its config directory: the CA bundle for HTTPS and a CJK subtitle font.
@@ -42,8 +43,8 @@ internal object MpvAssets {
         synchronized(this) {
             if (ready) return
             val app = context.applicationContext
-            runCatching { Utils.copyAssets(app) }.onFailure { Log.e(TAG, "mpv assets", it) }
-            runCatching { linkFont(File(app.filesDir, "mpv-fonts")) }.onFailure { Log.e(TAG, "subtitle font", it) }
+            runCatching { Utils.copyAssets(app) }.onFailure { AppLog.e(TAG, "mpv assets", it) }
+            runCatching { linkFont(File(app.filesDir, "mpv-fonts")) }.onFailure { AppLog.e(TAG, "subtitle font", it) }
             ready = true
         }
     }

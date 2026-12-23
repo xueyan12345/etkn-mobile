@@ -23,6 +23,7 @@ import coil3.request.ImageRequest
 import xyz.etkn.mobile.data.api.ImageUrls
 import xyz.etkn.mobile.ui.theme.Etkn
 import androidx.compose.ui.graphics.Brush
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /** Artwork URL builder for the signed-in account (null while signed out). */
 val LocalImages = staticCompositionLocalOf<ImageUrls?> { null }
@@ -158,15 +159,15 @@ fun Artwork(
                 onSuccess = { st ->
                     onRatio?.let { cb ->
                         val img = st.result.image
-                        android.util.Log.i(
+                        AppLog.i(
                             "ETKN-Ratio",
                             "onSuccess img=${img.width}x${img.height} cb=${cb.hashCode()}",
                         )
                         if (img.width > 0 && img.height > 0) cb(img.width.toFloat() / img.height.toFloat())
-                    } ?: android.util.Log.i("ETKN-Ratio", "onSuccess but onRatio==null")
+                    } ?: AppLog.i("ETKN-Ratio", "onSuccess but onRatio==null")
                 },
                 onError = { err ->
-                    android.util.Log.w("ETKN-Hero", "Artwork onError url=$url", err.result.throwable)
+                    AppLog.w("ETKN-Hero", "Artwork onError url=$url", err.result.throwable)
                     onError?.invoke()
                 },
                 contentDescription = contentDescription,

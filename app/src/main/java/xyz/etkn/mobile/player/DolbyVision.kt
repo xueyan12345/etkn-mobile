@@ -5,12 +5,13 @@ import android.hardware.display.DisplayManager
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.os.Build
-import android.util.Log
+
 import android.view.Display
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import xyz.etkn.mobile.player.bluray.BlurayNative
 import java.util.Locale
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * Dolby Vision profile 7 (dual layer: UHD Blu-ray and its remuxes) → profile 8.1 while playing.
@@ -38,7 +39,7 @@ internal object DolbyVision {
         val decoder = profile8Decoder()
         val display = displaySupportsDolbyVision(context)
         convertProfile7 = decoder != null && display && BlurayNative.loaded
-        Log.i(TAG, "dolby vision p7->p8.1 ${if (convertProfile7) "on" else "off"} decoder=${decoder ?: "none"} display=$display")
+        AppLog.i(TAG, "dolby vision p7->p8.1 ${if (convertProfile7) "on" else "off"} decoder=${decoder ?: "none"} display=$display")
     }
 
     private fun profile8Decoder(): String? = runCatching {

@@ -103,16 +103,26 @@ object Diagnostics {
     @Volatile private var sessionFile: File? = null
 
     private val writeLock = Any()
+    private val stampFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    }
 
-    /** 直接写入当前会话日志文件（不依赖 logcat，适配 Android 17 / 荣耀系统）。 */
-    fun record(tag: String, msg: String) {
-        val file = sessionFile ?: return
+    /** 兼容 2 参数调用 */
+    fun record(tag: String, msg: String) = record('I', tag, msg, null)
+
+    /** 直接写入当前会话日志文件（标准 threadtime,year 格式，不依赖 logcat）。 */
+    fun record(level: Char, tag: String, msg: String, tr: Throwable? = null) {
         if (!enabled) return
+        val file = sessionFile ?: return
         runCatching {
-            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+            val stamp = stampFmt.get()!!.format(Date())
+            val pid = Process.myPid()
+            val tid = Process.myTid()
+            val line = "$stamp $pid $tid $level $tag: $msg\n"
+            val stack = if (tr != null) Log.getStackTraceString(tr).trimEnd() + "\n" else ""
             synchronized(writeLock) {
                 if (file.length() < 8L * 1024 * 1024) {
-                    file.appendText("$stamp [$tag] $msg\n")
+                    file.appendText(line + stack)
                 }
             }
         }
@@ -242,6 +252,8 @@ object Diagnostics {
                         for (line in lines) {
                             val isOlderStamped = DAY.matches(line.take(10)) && line.length >= 23 && line.take(23) < from
                             if (isOlderStamped) continue
+                            val isAppTag = ETKN_TAG_LINE.containsMatchIn(line)
+                            if (isAppTag) continue
                             synchronized(writeLock) {
                                 out.write(line)
                                 out.write("\n")
@@ -523,6 +535,7 @@ object Diagnostics {
     private fun directory(context: Context) = File(context.filesDir, "logs").apply { mkdirs() }
 
     private val DAY = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    private val ETKN_TAG_LINE = Regex("\\s[VDIWEF]\\s+ETKN[^:]*:")
     private val WATCHED = setOf(
         "video/hevc", "video/dolby-vision", "video/avc", "video/av01", "video/x-vnd.on2.vp9",
         "audio/vnd.dts", "audio/vnd.dts.hd", "audio/true-hd", "audio/eac3", "audio/eac3-joc", "audio/ac4",

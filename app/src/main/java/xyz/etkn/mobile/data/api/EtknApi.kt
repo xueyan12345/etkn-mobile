@@ -54,6 +54,7 @@ import xyz.etkn.mobile.data.session.ActiveSession
 import xyz.etkn.mobile.player.danmaku.DanmakuPage
 import xyz.etkn.mobile.player.danmaku.DanmakuTimeline
 import xyz.etkn.mobile.data.discover.SharedMusicItem
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /** Sort keys exposed by the TV poster wall; ratings are separate server fields. */
 enum class SortKey(val wire: String, val label: String) {
@@ -564,14 +565,14 @@ class EtknApi(
                 val obj = get("/api/system/tv-discovery")
                 val addr = obj.strOrNull("MediaServerAddress").orEmpty()
                 val lan = addr.isNotBlank()
-                android.util.Log.i("ETKN-Skip", "tv-discovery MediaServerAddress='$addr' isLan=$lan")
+                AppLog.i("ETKN-Skip", "tv-discovery MediaServerAddress='$addr' isLan=$lan")
                 lan
             }.onFailure { e ->
-                android.util.Log.w("ETKN-Skip", "tv-discovery 探测异常: ${e.message}")
+                AppLog.w("ETKN-Skip", "tv-discovery 探测异常: ${e.message}")
             }.getOrDefault(false)
         }
         if (result == null) {
-            android.util.Log.w("ETKN-Skip", "tv-discovery 探测超时(3s)")
+            AppLog.w("ETKN-Skip", "tv-discovery 探测超时(3s)")
             return false
         }
         return result

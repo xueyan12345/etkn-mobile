@@ -1,7 +1,7 @@
 package xyz.etkn.mobile.player.bluray
 
 import android.net.Uri
-import android.util.Log
+
 import androidx.annotation.Keep
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -12,6 +12,7 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * Bounded random access to the original ISO over HTTP Range requests, in 1 MiB chunks with a
@@ -76,10 +77,10 @@ internal class BlurayInput(private val http: OkHttpClient, private val uri: Uri,
                 }
                 val current = response!!
                 // Host and status only: the address itself may carry signed credentials.
-                Log.d("ETKN-Disc", "range $at -> HTTP ${current.code} ${current.request.url.host} ${current.header("Content-Range").orEmpty()}")
+                AppLog.d("ETKN-Disc", "range $at -> HTTP ${current.code} ${current.request.url.host} ${current.header("Content-Range").orEmpty()}")
                 val match = CONTENT_RANGE.matchEntire(current.header("Content-Range").orEmpty())
                 if (current.code != 206 || match == null || match.groupValues[1].toLong() != at) {
-                    Log.e("ETKN-Disc", "range $at -> HTTP ${current.code} ${current.request.url.host} ${current.header("Content-Range").orEmpty()}")
+                    AppLog.e("ETKN-Disc", "range $at -> HTTP ${current.code} ${current.request.url.host} ${current.header("Content-Range").orEmpty()}")
                     throw IOException("原盘服务器不支持 Range 随机读取（HTTP ${current.code}）")
                 }
                 size = match.groupValues[3].toLong()

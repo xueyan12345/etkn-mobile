@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import xyz.etkn.mobile.graph
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * 用户口径（2026-11-27，#74/#77）**离开指定 WiFi 且当时正在放歌 → 彻底关闭 App**。
@@ -132,7 +133,7 @@ object WifiExitGuard {
                     kotlinx.coroutines.delay(800)
                     val now = currentSsid(context.applicationContext)
                     if (!now.isNullOrBlank()) {
-                        android.util.Log.i("ETKN-WifiExit", "连上 WiFi「$now」→ 记入候选")
+                        AppLog.i("ETKN-WifiExit", "连上 WiFi「$now」→ 记入候选")
                         runCatching {
                             context.applicationContext.graph.settings.rememberWifi(now)
                         }
@@ -175,8 +176,8 @@ object WifiExitGuard {
          */
         callback = cb
         runCatching { cm.registerNetworkCallback(request, cb) }
-            .onSuccess { android.util.Log.i("ETKN-WifiExit", "✅ WiFi 回调已注册") }
-            .onFailure { android.util.Log.w("ETKN-WifiExit", "!! 注册 WiFi 回调失败", it) }
+            .onSuccess { AppLog.i("ETKN-WifiExit", "✅ WiFi 回调已注册") }
+            .onFailure { AppLog.w("ETKN-WifiExit", "!! 注册 WiFi 回调失败", it) }
         /**
          * ③ WifiManager 广播：`SUPPLICANT_STATE_CHANGED_ACTION`。
          *
@@ -191,7 +192,7 @@ object WifiExitGuard {
                     val error = intent?.getIntExtra(
                         WifiManager.EXTRA_SUPPLICANT_ERROR, -1,
                     ) ?: -1
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-WifiExit",
                         "SUPPLICANT 状态变化 error=$error → 判定是否已离开",
                     )
@@ -200,8 +201,8 @@ object WifiExitGuard {
             }
             context.applicationContext.registerReceiver(receiver, filter)
             supplicantReceiver = receiver
-            android.util.Log.i("ETKN-WifiExit", "✅ WifiManager 广播已注册")
-        }.onFailure { android.util.Log.w("ETKN-WifiExit", "注册 WifiManager 广播失败", it) }
+            AppLog.i("ETKN-WifiExit", "✅ WifiManager 广播已注册")
+        }.onFailure { AppLog.w("ETKN-WifiExit", "注册 WifiManager 广播失败", it) }
 
         scope.launch { syncArmed(context.applicationContext) }
     }
@@ -244,17 +245,17 @@ object WifiExitGuard {
          * 用户实测「WiFi 断掉，关闭 APP 不好使」→ 加日志把每一步的判定都打出来，
          * 才知道是「监听没注册」还是「SSID 读不到」还是「没上膛」。
          */
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-WifiExit",
             "onPlaybackChanged: playing=$playing job=${job != null}",
         )
         val scope = job ?: run {
-            android.util.Log.w("ETKN-WifiExit", "!! 监听未启动（job == null）→ 开关可能没打开或 App 没重启")
+            AppLog.w("ETKN-WifiExit", "!! 监听未启动（job == null）→ 开关可能没打开或 App 没重启")
             return
         }
         scope.launch {
             val s = context.graph.settings.flow.first()
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-WifiExit",
                 "判定: enabled=${s.wifiExitEnabled} target=「${s.wifiExitSsid}」armed=${s.wifiExitArmed}",
             )
@@ -275,18 +276,18 @@ object WifiExitGuard {
              * `playing` 参数保留在签名里（调用方还在传），但不参与判定。
              */
             val now = currentSsid(context)
-            android.util.Log.i("ETKN-WifiExit", "当前 SSID=「$now」playing=$playing（已不参与判定）")
+            AppLog.i("ETKN-WifiExit", "当前 SSID=「$now」playing=$playing（已不参与判定）")
             if (now == null) {
-                android.util.Log.w(
+                AppLog.w(
                     "ETKN-WifiExit",
                     "!! 读不到 SSID —— 检查①位置权限是否授予 ②手机定位开关是否打开",
                 )
             } else if (now == s.wifiExitSsid && !s.wifiExitArmed) {
                 context.graph.settings.setWifiExitArmed(true)
-                android.util.Log.i("ETKN-WifiExit", "✅ 已上膛：连着「$now」（不再要求放歌）")
+                AppLog.i("ETKN-WifiExit", "✅ 已上膛：连着「$now」（不再要求放歌）")
             } else if (now != s.wifiExitSsid && s.wifiExitArmed) {
                 context.graph.settings.setWifiExitArmed(false)
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-WifiExit",
                     "当前 WiFi「$now」≠ 目标「${s.wifiExitSsid}」，解除上膛",
                 )
@@ -305,7 +306,7 @@ object WifiExitGuard {
          *
          * 原代码这里是：
          * ```kotlin
-         * if (!s.wifiExitArmed) { Log.i(..., "未上膛（这次没放歌），不退出"); return }
+         * if (!s.wifiExitArmed) { AppLog.i(..., "未上膛（这次没放歌），不退出"); return }
          * ```
          * 配合「必须放歌才上膛」，效果就是「不放歌时断 WiFi 不退出」。
          * 现在只要开了开关、设了目标 WiFi、确实离开了那个 WiFi，就退出。
@@ -346,7 +347,7 @@ object WifiExitGuard {
          * 不再依赖播放状态 —— 两个要求都满足。
          */
         if (!s.wifiExitArmed) {
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-WifiExit",
                 "WiFi 断开但 armed=false（没在目标「${s.wifiExitSsid}」上待过）→ 不退出",
             )
@@ -378,18 +379,18 @@ object WifiExitGuard {
         val now = currentSsid(context)
         if (now != null && now != s.wifiExitSsid) {
             context.graph.settings.setWifiExitArmed(false)
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-WifiExit",
                 "当前在「$now」（非目标「${s.wifiExitSsid}」）→ 不管，清 armed 不退出",
             )
             return
         }
         if (now != null && now == s.wifiExitSsid) {
-            android.util.Log.i("ETKN-WifiExit", "onLost 但仍在「$now」，忽略")
+            AppLog.i("ETKN-WifiExit", "onLost 但仍在「$now」，忽略")
             return
         }
         exiting = true
-        android.util.Log.i("ETKN-WifiExit", "离开「${s.wifiExitSsid}」（当前=$now）且已上膛 → 清理后退出")
+        AppLog.i("ETKN-WifiExit", "离开「${s.wifiExitSsid}」（当前=$now）且已上膛 → 清理后退出")
         context.graph.settings.setWifiExitArmed(false)
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -432,7 +433,7 @@ object WifiExitGuard {
                 runCatching { context.graph.music.flushMemory() }
             }
             delay(120)
-            android.util.Log.i("ETKN-WifiExit", "进度已落盘 → 再清理会话")
+            AppLog.i("ETKN-WifiExit", "进度已落盘 → 再清理会话")
             /**
              * ③ 释放会话 —— 系统收掉卡片。
              *
@@ -449,10 +450,10 @@ object WifiExitGuard {
             runCatching { context.stopService(android.content.Intent(context, MusicService::class.java)) }
             delay(300)
         } catch (t: Throwable) {
-            android.util.Log.w("ETKN-WifiExit", "清理过程异常（仍然退出）", t)
+            AppLog.w("ETKN-WifiExit", "清理过程异常（仍然退出）", t)
         }
         /** ⑤ 彻底结束进程。 */
-        android.util.Log.i("ETKN-WifiExit", "清理完成 → killProcess")
+        AppLog.i("ETKN-WifiExit", "清理完成 → killProcess")
         android.os.Process.killProcess(android.os.Process.myPid())
     }
 
@@ -481,7 +482,7 @@ object WifiExitGuard {
         val should = (now == s.wifiExitSsid)
         if (should != s.wifiExitArmed) {
             context.graph.settings.setWifiExitArmed(should)
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-WifiExit",
                 "WiFi 变化校准：「$now」目标「${s.wifiExitSsid}」→ armed=$should",
             )
@@ -512,18 +513,18 @@ object WifiExitGuard {
         if (!s.wifiExitEnabled || s.wifiExitSsid.isBlank()) return
         val now = currentSsid(context)
         if (now == null) {
-            android.util.Log.w("ETKN-WifiExit", "启动校准：读不到 SSID，保持原状态 armed=${s.wifiExitArmed}")
+            AppLog.w("ETKN-WifiExit", "启动校准：读不到 SSID，保持原状态 armed=${s.wifiExitArmed}")
             return
         }
         val should = (now == s.wifiExitSsid)
         if (should != s.wifiExitArmed) {
             context.graph.settings.setWifiExitArmed(should)
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-WifiExit",
                 "启动校准：当前「$now」目标「${s.wifiExitSsid}」→ armed=$should",
             )
         } else {
-            android.util.Log.i("ETKN-WifiExit", "启动校准：状态已正确 armed=$should（「$now」）")
+            AppLog.i("ETKN-WifiExit", "启动校准：状态已正确 armed=$should（「$now」）")
         }
     }
 
@@ -587,7 +588,7 @@ object WifiExitGuard {
                     if (!name.isNullOrEmpty() && !name.startsWith("<")) out += name
                 }
             }
-            android.util.Log.i("ETKN-WifiExit", "① configuredNetworks → ${out.size} 个: $out")
+            AppLog.i("ETKN-WifiExit", "① configuredNetworks → ${out.size} 个: $out")
 
             /**
              * ③ 扫描结果里的网络（通常比 ① 覆盖更广，因为扫描不受
@@ -600,7 +601,7 @@ object WifiExitGuard {
                     if (!name.isNullOrEmpty() && !name.startsWith("<")) out += name
                 }
             }
-            android.util.Log.i("ETKN-WifiExit", "③ scanResults 后 → ${out.size} 个: $out")
+            AppLog.i("ETKN-WifiExit", "③ scanResults 后 → ${out.size} 个: $out")
         }
 
         /**
@@ -616,14 +617,14 @@ object WifiExitGuard {
          */
         if (granted && wm != null) {
             runCatching { wm.startScan() }
-                .onFailure { android.util.Log.w("ETKN-WifiExit", "startScan 失败（可能被限频）", it) }
+                .onFailure { AppLog.w("ETKN-WifiExit", "startScan 失败（可能被限频）", it) }
             runCatching {
                 wm.scanResults?.forEach { r ->
                     val name = r.SSID?.trim()?.removeSurrounding("\"")
                     if (!name.isNullOrEmpty() && !name.startsWith("<")) out += name
                 }
             }
-            android.util.Log.i("ETKN-WifiExit", "② startScan+scanResults → ${out.size} 个")
+            AppLog.i("ETKN-WifiExit", "② startScan+scanResults → ${out.size} 个")
         }
 
         /**
@@ -650,15 +651,15 @@ object WifiExitGuard {
                     val name = m.groupValues[1].trim()
                     if (name.isNotEmpty() && !name.startsWith("<")) out += name
                 }
-                android.util.Log.i("ETKN-WifiExit", "② 配置文件读到 → ${out.size} 个")
+                AppLog.i("ETKN-WifiExit", "② 配置文件读到 → ${out.size} 个")
             } else {
-                android.util.Log.i("ETKN-WifiExit", "配置文件不可读（系统权限，正常）")
+                AppLog.i("ETKN-WifiExit", "配置文件不可读（系统权限，正常）")
             }
         }
 
         /** ④ 当前连接的一定要有。 */
         currentSsid(context)?.let { out += it }
-        android.util.Log.i("ETKN-WifiExit", "final savedSsids(${out.size}): $out")
+        AppLog.i("ETKN-WifiExit", "final savedSsids(${out.size}): $out")
         return out.toList().sorted()
     }
 }
@@ -766,18 +767,18 @@ object MusicSessionHolder {
              */
             if (p.isPlaying) p.pause()
             p.playWhenReady = false
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Music",
                 "视频进入前台 → 音乐交出媒体键（wasPlaying=${p.isPlaying}, playWhenReady=false）",
             )
-        }.onFailure { android.util.Log.w("ETKN-Music", "让出媒体键失败", it) }
+        }.onFailure { AppLog.w("ETKN-Music", "让出媒体键失败", it) }
     }
 
     /** 视频结束：解除占用标记（不自动恢复播放，播放状态由用户决定）。 */
     fun resumeFromVideo() {
         if (!videoHolding) return
         videoHolding = false
-        android.util.Log.i("ETKN-Music", "视频结束 → 媒体键归还音乐")
+        AppLog.i("ETKN-Music", "视频结束 → 媒体键归还音乐")
     }
 
     /** 视频是否正占用媒体键（`MusicService` 的 `onPlayerCommandRequest` 用它判断）。 */

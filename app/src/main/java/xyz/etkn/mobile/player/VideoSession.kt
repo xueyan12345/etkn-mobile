@@ -3,7 +3,7 @@ package xyz.etkn.mobile.player
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
-import android.util.Log
+
 import androidx.compose.runtime.Immutable
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -62,6 +62,7 @@ import xyz.etkn.mobile.player.mpv.MpvPlayer
 import xyz.etkn.mobile.ui.common.userMessage
 import java.util.Locale
 import java.io.File
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 @Immutable
 data class TrackOption(
@@ -553,7 +554,7 @@ class VideoSession(
                          * 保证用户手动拖进度条、快进快退仍是精确到帧。
                          */
                         (player as? ExoPlayer)?.setSeekParameters(SeekParameters.EXACT)
-                        Log.i(TAG, "ready on ${engine?.label} after ${SystemClock.elapsedRealtime() - loadStartedAt} ms")
+                        AppLog.i(TAG, "ready on ${engine?.label} after ${SystemClock.elapsedRealtime() - loadStartedAt} ms")
                         report("")
                     }
                 }
@@ -636,15 +637,15 @@ class VideoSession(
                         tr == C.COLOR_TRANSFER_HLG
                 }
                 if (dv5 != _isDvProfile5.value) {
-                    android.util.Log.i(TAG, "DV profile5=$dv5（Exo 颜色正确 / mpv 偏绿）")
+                    AppLog.i(TAG, "DV profile5=$dv5（Exo 颜色正确 / mpv 偏绿）")
                     _isDvProfile5.value = dv5
                 }
                 if (dv != _isDolbyVision.value) {
-                    android.util.Log.i(TAG, "dolby-vision=$dv → ${if (dv) "SurfaceView（优先出画）" else "TextureView"}")
+                    AppLog.i(TAG, "dolby-vision=$dv → ${if (dv) "SurfaceView（优先出画）" else "TextureView"}")
                     _isDolbyVision.value = dv
                 }
                 if (hdr != _isHdr.value) {
-                    android.util.Log.i(TAG, "hdr=$hdr（BT2020/PQ/HLG）")
+                    AppLog.i(TAG, "hdr=$hdr（BT2020/PQ/HLG）")
                     _isHdr.value = hdr
                 }
                 /**
@@ -672,7 +673,7 @@ class VideoSession(
                     g.type == C.TRACK_TYPE_VIDEO && g.length > 0
                 }
                 if (!tracks.isEmpty && (!hasVideoTrack || (videoFormat != null && codec.isEmpty()))) {
-                    android.util.Log.i(TAG, "无视频轨道/编码未知（hasVideo=$hasVideoTrack codec=$codec）→ 需要 mpv")
+                    AppLog.i(TAG, "无视频轨道/编码未知（hasVideo=$hasVideoTrack codec=$codec）→ 需要 mpv")
                 }
                 if (!tracks.isEmpty && autoSwitchAllowed && !userPickedEngineThisPlayback && !autoPickDone) {
                     /**
@@ -716,7 +717,7 @@ class VideoSession(
                     val shouldWaitForDvInfo = hdr && !dv && looksLikeDvCompatible && dvSettleTicks < 2
                     if (shouldWaitForDvInfo) {
                         dvSettleTicks++
-                        android.util.Log.i(
+                        AppLog.i(
                             TAG,
                             "自动选核暂缓（第 ${dvSettleTicks} 次）：hdr=true 但未见 DV 标识，" +
                                 "codec=$codec，等轨道信息稳定",
@@ -786,7 +787,7 @@ class VideoSession(
                             else -> Engine.Exo
                         }
                         autoPickDone = true
-                        android.util.Log.i(
+                        AppLog.i(
                             TAG,
                             "自动选核 → ${want.label}（dv5=$dv5 hdr=$hdr dv=$dv codec=$codec hasVideo=$hasVideoTrack）",
                         )
@@ -817,9 +818,9 @@ class VideoSession(
                          */
                             if (cur != null && !released) {
                                 runCatching { playSource(cur, pos) }
-                                    .onFailure { android.util.Log.e(TAG, "自动选核重建失败", it) }
+                                    .onFailure { AppLog.e(TAG, "自动选核重建失败", it) }
                             } else {
-                                android.util.Log.w(TAG, "自动选核跳过重建：source=${cur != null} released=$released")
+                                AppLog.w(TAG, "自动选核跳过重建：source=${cur != null} released=$released")
                             }
                         }
                     }
@@ -847,7 +848,7 @@ class VideoSession(
              * 这里把「哪个内核 / 什么错误码 / 卡在几分几秒 / 有无缓存」写进 logcat，
              * 用户导出日志（设置 → 关于 → 导出日志）后可以直接定位。
              */
-            Log.e(
+            AppLog.e(
                 TAG,
                 "PLAYBACK_ERROR engine=${engine?.label} code=${error.errorCodeName} " +
                     "pos=${position / 1000}s dur=${(player?.duration ?: 0L) / 1000}s " +
@@ -861,7 +862,7 @@ class VideoSession(
                     "error engine=${engine?.label} code=${error.errorCodeName} msg=${error.message} cause=${error.cause}",
                 )
             }
-            Log.e(TAG, "playback error on ${engine?.label} ${error.errorCodeName}", error)
+            AppLog.e(TAG, "playback error on ${engine?.label} ${error.errorCodeName}", error)
             if (engine == Engine.Exo && recoverAudio(error)) return
             /**
              * 2026-12-03（#369）**直链过期（403/410）→ 重新拉直链续播，不换内核**。
@@ -914,7 +915,7 @@ class VideoSession(
                         }
                     }
                     val reason = if (isExpiredUrl) "直链过期(http=$httpCode)" else "上游提前断流(EOFException)"
-                    Log.w(
+                    AppLog.w(
                         TAG,
                         "$reason，${if (isUnexpectedEof) "已清除该集缓存并熔断预加载，" else ""}重新拉 playbackInfo 续播 " +
                             "attempt=$urlRefreshAttempts at ${position / 1000}s",
@@ -958,7 +959,7 @@ class VideoSession(
                     rangeRepairAttempted = true
                     xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
                     val repaired = xyz.etkn.mobile.player.cache.VideoCache.repairContentLength(sid, currentLength)
-                    Log.w(
+                    AppLog.w(
                         TAG,
                         "Exo 触发 IO_READ_POSITION_OUT_OF_RANGE，原地修复 exo_len 后保留缓存重试 " +
                             "item=$sid pos=${position / 1000}s oldLen=$cachedLen realLen=$currentLength repaired=$repaired",
@@ -998,7 +999,7 @@ class VideoSession(
                     xyz.etkn.mobile.player.cache.VideoCache.disablePreloadFor(sid)
                     xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
                 }
-                Log.w(
+                AppLog.w(
                     TAG,
                     "Exo 触发 IO_READ_POSITION_OUT_OF_RANGE，旁路缓存改走直连重试 " +
                         "item=$sid pos=${position / 1000}s cachedLen=$cachedLen cachedBytes=$cachedBytes",
@@ -1020,7 +1021,7 @@ class VideoSession(
                 current != null
             ) {
                 rangeParseRetryAttempted = true
-                Log.w(
+                AppLog.w(
                     TAG,
                     "Exo 清缓存直连重试后遇 PARSING_CONTAINER_UNSUPPORTED，延迟 800ms 再直连重试一次 " +
                         "pos=${position / 1000}s",
@@ -1079,12 +1080,12 @@ class VideoSession(
                         xyz.etkn.mobile.player.cache.VideoCache.remove(sid)
                         xyz.etkn.mobile.player.cache.VideoCache.recordPreloadFailure(sid)
                         xyz.etkn.mobile.player.cache.VideoCache.resetWrittenBytes()
-                        Log.w(TAG, "ENGINE_SWITCH 前停预载、清除错位/断流缓存元数据并记失败次数 sid=$sid eof=$isUnexpectedEof")
+                        AppLog.w(TAG, "ENGINE_SWITCH 前停预载、清除错位/断流缓存元数据并记失败次数 sid=$sid eof=$isUnexpectedEof")
                     }
                 }
                 val other = if (failed == Engine.Exo) Engine.Mpv else Engine.Exo
                 forcedEngine = other
-                Log.i(
+                AppLog.i(
                     TAG,
                     "ENGINE_SWITCH ${failed.label} -> ${other.label} " +
                         "code=${error.errorCodeName} resumeAt=${position / 1000}s",
@@ -1138,7 +1139,7 @@ class VideoSession(
         val pos = player?.currentPosition ?: 0L
         forcedEngine = null          // 清掉自动切换留下的锁定，回到设置优先
         val wanted = engineFor(cur, disc = false)
-        android.util.Log.i(TAG, "设置变更 → 重选内核=${wanted.label}（从 ${pos / 1000}s 续播）")
+        AppLog.i(TAG, "设置变更 → 重选内核=${wanted.label}（从 ${pos / 1000}s 续播）")
         main.post {
             if (!released && source === cur) playSource(cur, pos)
         }
@@ -1188,7 +1189,7 @@ class VideoSession(
         }
         val cur = source
         val pos = player?.currentPosition ?: 0L
-        android.util.Log.i(
+        AppLog.i(
             TAG,
             "手动切换内核 → ${target.label}（仅本次播放，从 ${pos / 1000}s 续播）" +
                 " src=${cur != null} released=$released forced=$forcedEngine",
@@ -1212,9 +1213,9 @@ class VideoSession(
             // 2026-12-06：重置起播计时起点，让 `ready after Xms` 只统计这次内核的耗时
             loadStartedAt = SystemClock.elapsedRealtime()
             runCatching { playSource(cur, pos) }
-                .onFailure { android.util.Log.e(TAG, "切换内核重建失败", it) }
+                .onFailure { AppLog.e(TAG, "切换内核重建失败", it) }
         } else {
-            android.util.Log.w(TAG, "切换内核被跳过：source=${cur != null} released=$released")
+            AppLog.w(TAG, "切换内核被跳过：source=${cur != null} released=$released")
         }
         return if (target == PlayerEngine.Exo) "Exo" else "mpv"
     }
@@ -1328,7 +1329,7 @@ class VideoSession(
                  */
                 val remembered = item?.id?.let { EngineMemory.lookup(context, it) }
                 val fromServer = engineFromServerStreams(chosen)
-                android.util.Log.i(
+                AppLog.i(
                     TAG,
                     "engineFor: remembered=$remembered server=$fromServer streams=${chosen.streams.size} " +
                         "video=${chosen.streams.firstOrNull { it.type.equals("Video", true) }?.codec}",
@@ -1369,7 +1370,7 @@ class VideoSession(
             videoRange = video.videoRange,
             colorTransfer = video.colorTransfer,
         )
-        android.util.Log.i(
+        AppLog.i(
             TAG,
             "服务器预判 → ${choice.engine}（${choice.reason} codec=${video.codec} " +
                 "dv=${video.extendedVideoType} range=${video.videoRange}）",
@@ -1379,7 +1380,6 @@ class VideoSession(
             CodecPolicy.Engine.Mpv -> Engine.Mpv
         }
     }
-
 
     /** Swaps cores only when the wanted one differs; an mpv that cannot start falls back to ExoPlayer. */
     /**
@@ -1433,7 +1433,7 @@ class VideoSession(
                     ) as Player
                     )
             }
-                .onFailure { Log.e(TAG, "mpv unavailable", it) }
+                .onFailure { AppLog.e(TAG, "mpv unavailable", it) }
                 .getOrNull()
                 ?: (Engine.Exo to videoPlayer())
         } else {
@@ -1444,7 +1444,7 @@ class VideoSession(
         // 2026-12-05（字幕大小 / 位置）：新建的 mpv 立即套用用户偏好，不用等下一次拖动
         if (next is MpvPlayer) {
             runCatching { next.setSubtitleStyle(_ui.value.subtitleScale, _ui.value.subtitleBottomPct) }
-                .onFailure { Log.e(TAG, "应用字幕样式失败", it) }
+                .onFailure { AppLog.e(TAG, "应用字幕样式失败", it) }
         }
         next.setPlaybackSpeed(speed)
         next.addListener(listener)
@@ -1589,7 +1589,7 @@ class VideoSession(
         if (simpleComplete && !offline && localFile == null && !rememberedMpv && simpleEngine == Engine.Exo) {
             val baseItem = (handoff?.item ?: known ?: detail.await())?.takeIf { it.id == itemId }
             if (baseItem != null) {
-                android.util.Log.i(
+                AppLog.i(
                     TAG,
                     "cache-first(simple) after ${SystemClock.elapsedRealtime() - loadStartedAt} ms " +
                         "bytes=${xyz.etkn.mobile.player.cache.VideoCache.totalCachedBytes(itemId)}",
@@ -1606,7 +1606,7 @@ class VideoSession(
                          * （否则 `server-size` 会按旧集尺寸改方向）。
                          */
                         if (item?.id != itemId) {
-                            android.util.Log.i(
+                            AppLog.i(
                                 "ETKN-Rotate",
                                 "late sources 丢弃：属于 $itemId，当前已切到 ${item?.id}",
                             )
@@ -1651,7 +1651,7 @@ class VideoSession(
                                 }.getOrDefault(0L)
                                 if (realSize > 0L && cachedBytesNow < realSize) {
                                     val resumePos = (player?.currentPosition ?: startMs).coerceAtLeast(0L)
-                                    android.util.Log.w(
+                                    AppLog.w(
                                         TAG,
                                         "simple-cache 实测不完整：item=$itemId cached=$cachedBytesNow real=$realSize，切回真实地址续传 pos=${resumePos}ms",
                                     )
@@ -1668,7 +1668,7 @@ class VideoSession(
         if (localFile != null && !offline) {
             val baseItem = (handoff?.item ?: known ?: detail.await())?.takeIf { it.id == itemId }
             if (baseItem != null) {
-                android.util.Log.i(
+                AppLog.i(
                     TAG,
                     "cache-first after ${SystemClock.elapsedRealtime() - loadStartedAt} ms " +
                         "size=${localFile.length()}",
@@ -1687,7 +1687,7 @@ class VideoSession(
                          * （否则 `server-size` 会按旧集尺寸改方向）。
                          */
                         if (item?.id != itemId) {
-                            android.util.Log.i(
+                            AppLog.i(
                                 "ETKN-Rotate",
                                 "late sources 丢弃：属于 $itemId，当前已切到 ${item?.id}",
                             )
@@ -1714,7 +1714,7 @@ class VideoSession(
         if (info.sources.isEmpty()) throw IllegalStateException("暂无可播放版本")
         val index = sourceId?.let { id -> info.sources.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: 0
         val base = (handoff?.item ?: known)?.takeIf { it.id == itemId } ?: detail.await() ?: throw IllegalStateException("无法读取条目")
-        Log.i(TAG, "playback info after ${SystemClock.elapsedRealtime() - loadStartedAt} ms (prefetched=${handoff != null})")
+        AppLog.i(TAG, "playback info after ${SystemClock.elapsedRealtime() - loadStartedAt} ms (prefetched=${handoff != null})")
         playSession = info.playSessionId
         closeDanmaku()
         danmakuAvailable = info.danmakuAvailable
@@ -1886,7 +1886,7 @@ class VideoSession(
             else -> rememberedNow ?: serverGuess ?: Engine.Exo
         }
         autoPickDone = (forcedEngine != null) || (rememberedNow != null) || (serverGuess != null)
-        android.util.Log.i(
+        AppLog.i(
             TAG,
             "playSource: 判定=$pickedEngine 已定稿=$autoPickDone " +
                 "(remembered=$rememberedNow server=$serverGuess forced=$forcedEngine)",
@@ -2161,13 +2161,13 @@ class VideoSession(
                 // 2026-12-06：用已解析出的真实总长度登记，缓存命中时 LocalProxy 靠它算 Content-Length
                 xyz.etkn.mobile.player.cache.LocalProxy.register(current.id, url, currentLength)
                 val proxied = xyz.etkn.mobile.player.cache.LocalProxy.urlFor(current.id)
-                android.util.Log.i(TAG, "engine=mpv proxy uri=${proxied ?: url}")
+                AppLog.i(TAG, "engine=mpv proxy uri=${proxied ?: url}")
                 if (proxied != null) android.net.Uri.parse(proxied) else android.net.Uri.parse(url)
             } else {
                 android.net.Uri.parse(url)
             }
         } else {
-            android.util.Log.i(TAG, "engine=${engineNow?.label} direct url (CacheDataSource 负责缓存)")
+            AppLog.i(TAG, "engine=${engineNow?.label} direct url (CacheDataSource 负责缓存)")
             android.net.Uri.parse(url)
         }
 
@@ -2191,7 +2191,7 @@ class VideoSession(
         run {
             val dir = PlaybackCache.partFileById(context, current.id).parentFile
             val all = dir?.listFiles()
-            android.util.Log.i(
+            AppLog.i(
                 TAG,
                 "cache-dir path=${dir?.absolutePath ?: "none"} " +
                     "exists=${dir?.exists() ?: false} " +
@@ -2210,7 +2210,7 @@ class VideoSession(
          */
         val scBytes = xyz.etkn.mobile.player.cache.VideoCache.totalCachedBytes(current.id)
         val scComplete = xyz.etkn.mobile.player.cache.VideoCache.isCompleteCached(current.id)
-        android.util.Log.i(
+        AppLog.i(
             TAG,
             "cache-probe item=${current.id} " +
                 "file=${PlaybackCache.partFileById(context, current.id).parentFile?.path}/" +
@@ -2223,7 +2223,7 @@ class VideoSession(
                 "localPath=${cachedLocal?.absolutePath ?: "none"}",
         )
 
-        android.util.Log.i(TAG, "playUri=${playUri} (local=${cachedLocal?.absolutePath ?: "none"})")
+        AppLog.i(TAG, "playUri=${playUri} (local=${cachedLocal?.absolutePath ?: "none"})")
         val media = MediaItem.Builder()
             .setUri(playUri)
             .setMediaId(current.id)
@@ -2241,7 +2241,7 @@ class VideoSession(
             // Full-disc ISO: libbluray opens the server's probed main playlist when it sent one.
             .setTag(BlurayTag(disc, chosen.raw.int("BlurayPlaylist", -1), discHints(chosen)))
             .build()
-        Log.i(TAG, "play ${chosen.id} on ${engine?.label} container=${chosen.container} disc=$disc playlist=${chosen.raw.int("BlurayPlaylist", -1)} " +
+        AppLog.i(TAG, "play ${chosen.id} on ${engine?.label} container=${chosen.container} disc=$disc playlist=${chosen.raw.int("BlurayPlaylist", -1)} " +
             "host=${Uri.parse(url).host} streams=" + chosen.streams.filterNot { it.isExternal }.joinToString(" ") {
                 "${it.type}:${it.codec}${if (it.transportStreamId > 0) "@" + it.transportStreamId else ""}:${it.language}"
             })
@@ -2266,7 +2266,7 @@ class VideoSession(
         }
         player.prepare()
         player.playWhenReady = true
-        android.util.Log.i(
+        AppLog.i(
             TAG,
             "cache hit=${cachedLocal != null} complete=$cacheComplete " +
                 "bytes=${cachedLocal?.length() ?: 0} url=${Uri.parse(url).host}",
@@ -2336,7 +2336,7 @@ class VideoSession(
             if (next == null) {
                 next = runCatching { siblingNext(itemId) }.getOrNull()
                 if (next != null) {
-                    android.util.Log.i(TAG, "next 兜底命中（同父级兄弟集）: ${next.name}")
+                    AppLog.i(TAG, "next 兜底命中（同父级兄弟集）: ${next.name}")
                 }
             }
             if (item?.id != itemId) return@launch
@@ -2453,7 +2453,7 @@ class VideoSession(
          */
         if (!cacheUsageLogged) {
             cacheUsageLogged = true
-            android.util.Log.i(
+            AppLog.i(
                 "ETKN-Cache",
                 "disk usage=${xyz.etkn.mobile.player.cache.VideoCache.usedBytes() / 1048576}MB " +
                     "cap=${settings.cacheDiskGb}GB",
@@ -2475,7 +2475,7 @@ class VideoSession(
          */
         if (!tickLogged) {
             tickLogged = true
-            android.util.Log.i(TAG, "tickCache 首次驱动 pos=${positionMs}ms dur=${durationMs}ms len=$currentLength")
+            AppLog.i(TAG, "tickCache 首次驱动 pos=${positionMs}ms dur=${durationMs}ms len=$currentLength")
         }
 
         /**
@@ -2687,7 +2687,7 @@ class VideoSession(
         val shouldPreload = settings.preloadNext &&
             (PlaybackCache.currentCompleteFlag() || nearEndNoRoom)
         if (settings.preloadNext && !shouldPreload) {
-            android.util.Log.i(
+            AppLog.i(
                 TAG,
                 "preload wait: pos=${positionMs / 1000}s dur=${effDurMs / 1000}s " +
                     "complete=${PlaybackCache.currentCompleteFlag()}（缓冲未到片尾，不铺下一集）",
@@ -2852,7 +2852,7 @@ class VideoSession(
                         xyz.etkn.mobile.player.cache.VideoCache
                             .cachedBytesFrom(currentItem.id, pb, totalB - pb)
                     } else 0L
-                    android.util.Log.i(
+                    AppLog.i(
                         "ETKN-Cache",
                         "calc pos=${posMs / 1000}s dur=${durMs / 1000}s(arg=${durationMs / 1000}/srv=${serverDurationMs / 1000}/ply=${(player?.duration ?: 0L) / 1000}) " +
                             "total=${totalB / 1048576}MB posB=${pb / 1048576}MB aheadB=${aheadB / 1048576}MB " +
@@ -2968,7 +2968,6 @@ class VideoSession(
         }
     }
 
-
     /**
      * 用户口径（2026-11-23）：直接用本地缓存文件起播（零网络）。
      *
@@ -3036,7 +3035,7 @@ class VideoSession(
         p.prepare()
         p.playWhenReady = true
         startProgressLoop()
-        android.util.Log.i(TAG, "simple-cache play item=${base.id} at=${startMs}ms engine=$engineWant")
+        AppLog.i(TAG, "simple-cache play item=${base.id} at=${startMs}ms engine=$engineWant")
     }
 
     private fun playLocalFile(base: Item, file: java.io.File, startMs: Long) {
@@ -3062,7 +3061,7 @@ class VideoSession(
                 .setSelectionFlags(if (isPicked) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
         }
-        android.util.Log.i("ETKN-Sub", "playLocalFile id=${base.id} saved=$savedPick localSubs=${localSubtitles.size}")
+        AppLog.i("ETKN-Sub", "playLocalFile id=${base.id} saved=$savedPick localSubs=${localSubtitles.size}")
         if (savedPick == "off") {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -3083,7 +3082,7 @@ class VideoSession(
                     .build(),
             )
             .build()
-        android.util.Log.i(TAG, "playLocal uri=$uri on ${engine?.label}")
+        AppLog.i(TAG, "playLocal uri=$uri on ${engine?.label}")
         /**
          * 2026-12-06：本地文件起播同样要「先 setMediaItem 再 seekTo」，
          * 理由同在线起播那处 —— setMediaItem(media, startMs) 不吃 SeekParameters。
@@ -3115,7 +3114,7 @@ class VideoSession(
     private fun startNextIfIdle(current: Item) {
         // 「预加载下一集」开关：只管下一集，和当前集的缓存窗口无关
         if (!settings.preloadNext) {
-            android.util.Log.i(TAG, "preload skip: 开关关闭")
+            AppLog.i(TAG, "preload skip: 开关关闭")
             return
         }
         /**
@@ -3126,7 +3125,7 @@ class VideoSession(
         if (nextItem == null) {
             // 只在请求确实完成、且服务端确认没有下一集时才报，避免误导。
             if (nextResolved && !nextFetching) {
-                android.util.Log.i(TAG, "preload skip: next 为空（nextEpisode 返回无下一集）")
+                AppLog.i(TAG, "preload skip: next 为空（nextEpisode 返回无下一集）")
             }
             return
         }
@@ -3198,11 +3197,11 @@ class VideoSession(
                 }
                 if (prev == null) {
                     val msg = if (index < 0) "未在剧集列表中找到当前集" else "已经是第一集"
-                    Log.w(TAG, "playPrevious no prev: item=${current.id} season=${current.seasonId} start=${page.startIndex} size=${list.size} total=${page.total} index=$index")
+                    AppLog.w(TAG, "playPrevious no prev: item=${current.id} season=${current.seasonId} start=${page.startIndex} size=${list.size} total=${page.total} index=$index")
                     _ui.update { it.copy(error = msg) }
                     return@launch
                 }
-                Log.i(
+                AppLog.i(
                     TAG,
                     "playPrevious cur=${current.id}(ep=${current.indexNumber},name=${current.name}) " +
                         "-> prev=${prev.id}(ep=${prev.indexNumber},name=${prev.name}) " +
@@ -3278,7 +3277,7 @@ class VideoSession(
                 runCatching {
                     xyz.etkn.mobile.player.cache.VideoCache.stopPreload()
                     xyz.etkn.mobile.player.cache.VideoCache.remove(id)
-                    android.util.Log.i("ETKN-Cache", "播完清理本集缓存 item=$id")
+                    AppLog.i("ETKN-Cache", "播完清理本集缓存 item=$id")
                 }
             }
         }
@@ -3373,7 +3372,7 @@ class VideoSession(
                                 ),
                             )
                         }
-                        android.util.Log.i(
+                        AppLog.i(
                             "ETKN-Skip",
                             "LiveChapters 更新 rev=${live.revision} chapters=${live.chapters.size}",
                         )
@@ -3382,7 +3381,7 @@ class VideoSession(
                     throw e
                 } catch (e: Throwable) {
                     failures++
-                    android.util.Log.d("ETKN-Skip", "LiveChapters 轮询失败#$failures: ${e.message}")
+                    AppLog.d("ETKN-Skip", "LiveChapters 轮询失败#$failures: ${e.message}")
                 }
                 delay(if (failures > 0) 20_000L else 15_000L)
             }
@@ -3533,7 +3532,7 @@ class VideoSession(
             SkipSegment.Kind.Intro -> {
                 if (autoSkippedIntro) return false
                 autoSkippedIntro = true
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Skip",
                     "autoSkip Intro start=${segment.startMs}ms end=${segment.endMs}ms",
                 )
@@ -3543,7 +3542,7 @@ class VideoSession(
             SkipSegment.Kind.Ad -> {
                 val key = "${segment.startMs}-${segment.endMs}"
                 if (!autoSkippedAds.add(key)) return false
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Skip",
                     "autoSkip Ad start=${segment.startMs}ms end=${segment.endMs}ms",
                 )
@@ -3589,7 +3588,7 @@ class VideoSession(
         // 先兜底从 _ui.sources 取当前源；仍取不到就按下面第 3 种情况后台补拉。
         val cur = source ?: _ui.value.sources.getOrNull(_ui.value.sourceIndex)
         if (canSwitch) {
-            Log.i(TAG, "Exo 不可拖动(seekable=false dur=${p.duration}ms)，自动切换 MPV 并跳转至 ${safeTarget}ms")
+            AppLog.i(TAG, "Exo 不可拖动(seekable=false dur=${p.duration}ms)，自动切换 MPV 并跳转至 ${safeTarget}ms")
             forcedEngine = Engine.Mpv
             item?.id?.let { EngineMemory.remember(context, it, Engine.Mpv) }
             showNotice("当前片源已切换 MPV 以支持拖动")
@@ -3597,10 +3596,10 @@ class VideoSession(
             val localFile = curItem?.let { PlaybackCache.localFileById(context, it.id) }
             when {
                 cur != null -> runCatching { playSource(cur, safeTarget) }
-                    .onFailure { Log.e(TAG, "seek 自动切 MPV 失败", it) }
+                    .onFailure { AppLog.e(TAG, "seek 自动切 MPV 失败", it) }
                 localFile != null && curItem != null ->
                     runCatching { playLocalFile(curItem, localFile, safeTarget) }
-                        .onFailure { Log.e(TAG, "seek 自动切 MPV(本地文件) 失败", it) }
+                        .onFailure { AppLog.e(TAG, "seek 自动切 MPV(本地文件) 失败", it) }
                 curItem != null -> scope.launch {
                     runCatching {
                         val info = api.playbackInfo(curItem.id)
@@ -3609,7 +3608,7 @@ class VideoSession(
                             _ui.update { it.copy(sources = info.sources, sourceIndex = 0, sourcesItemId = curItem.id) }
                             playSource(info.sources.first(), safeTarget)
                         }
-                    }.onFailure { Log.e(TAG, "seek 自动切 MPV(补拉片源) 失败", it) }
+                    }.onFailure { AppLog.e(TAG, "seek 自动切 MPV(补拉片源) 失败", it) }
                 }
             }
             return
@@ -3646,7 +3645,7 @@ class VideoSession(
         }
         if (!released) {
             runCatching { playSource(cur, pos) }
-                .onFailure { Log.e(TAG, "挂载本地字幕失败", it) }
+                .onFailure { AppLog.e(TAG, "挂载本地字幕失败", it) }
             showNotice(if (diffHint.isNullOrBlank()) "已应用本地字幕" else "已应用字幕（$diffHint）")
         }
     }
@@ -3678,14 +3677,14 @@ class VideoSession(
         val player = player ?: return
         when (segment.kind) {
             SkipSegment.Kind.Intro -> {
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Skip",
                     "manualSkip Intro start=${segment.startMs}ms end=${segment.endMs}ms",
                 )
                 player.seekTo(segment.endMs)
             }
             SkipSegment.Kind.Ad -> {
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Skip",
                     "manualSkip Ad start=${segment.startMs}ms end=${segment.endMs}ms",
                 )
@@ -3855,7 +3854,7 @@ class VideoSession(
             params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             changed = true
         }
-        android.util.Log.i("ETKN-Sub",
+        AppLog.i("ETKN-Sub",
             "applyServerTracks pending=$pendingDefaults pref=$subtitlePreference saved=$savedPick " +
                 "localPick=$localPickName groups=${tracks.groups.count { it.type == C.TRACK_TYPE_TEXT }}")
         /**
@@ -3876,7 +3875,7 @@ class VideoSession(
                 if (group.type != C.TRACK_TYPE_TEXT) continue
                 for (t in 0 until group.length) {
                     val fmt = group.getTrackFormat(t)
-                    android.util.Log.i("ETKN-Sub",
+                    AppLog.i("ETKN-Sub",
                         "textTrack id=${fmt.id} supported=${group.isTrackSupported(t)} " +
                             "selected=${group.isTrackSelected(t)} target=$target")
                     // 兼容 MPV 的 `local-xxx.srt` 与 Exo MergingMediaSource 的 `1:local-xxx.srt`
@@ -3906,7 +3905,7 @@ class VideoSession(
             settle(C.TRACK_TYPE_TEXT, src.subtitles.firstOrNull { it.index == subtitle }, src.subtitles)
         }
         if (changed) {
-            android.util.Log.i("ETKN-Sub",
+            AppLog.i("ETKN-Sub",
                 "apply changed=true disabled=${params.build().disabledTrackTypes}")
             player.trackSelectionParameters = params.build()
         }
@@ -3974,7 +3973,7 @@ class VideoSession(
             else -> null
         } ?: return
         subPrefs.edit().putString("pick_$id", saved).apply()
-        android.util.Log.i("ETKN-Sub", "remember id=$id saved=$saved formatId=$formatId")
+        AppLog.i("ETKN-Sub", "remember id=$id saved=$saved formatId=$formatId")
     }
 
     /** 读这集记住的字幕选择（"off" / "local:<文件名>" / "server:<index>"）。 */
@@ -4007,7 +4006,7 @@ class VideoSession(
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
         item?.id?.let { subPrefs.edit().putString("pick_$it", "off").apply() }
-        android.util.Log.i("ETKN-Sub", "disableSubtitles id=${item?.id}")
+        AppLog.i("ETKN-Sub", "disableSubtitles id=${item?.id}")
     }
 
     // ---------- Hand-off ----------
@@ -4383,8 +4382,8 @@ class VideoSession(
         _player.value = null
         core?.removeListener(listener)
         // Stop before release: playback must end with the screen even if a core's release fails.
-        runCatching { core?.stop() }.onFailure { Log.e(TAG, "stop on release", it) }
-        runCatching { core?.release() }.onFailure { Log.e(TAG, "release", it) }
+        runCatching { core?.stop() }.onFailure { AppLog.e(TAG, "stop on release", it) }
+        runCatching { core?.release() }.onFailure { AppLog.e(TAG, "release", it) }
     }
 
     /**

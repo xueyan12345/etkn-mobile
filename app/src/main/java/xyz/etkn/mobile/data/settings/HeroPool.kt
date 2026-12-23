@@ -11,6 +11,7 @@ import kotlinx.serialization.json.put
 import xyz.etkn.mobile.data.api.EtknApi
 import xyz.etkn.mobile.data.api.LibraryQuery
 import xyz.etkn.mobile.data.model.Item
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * **轮播图专用影片池**（2026-11-30 重构）。
@@ -131,7 +132,7 @@ object HeroPool {
         if (p0.getString(KEY_BUILT_DAY, null) == today) {
             val cached = p0.getInt(KEY_COUNT, 0)
             if (cached > 0) {
-                android.util.Log.i(
+                AppLog.i(
                     "ETKN-Hero",
                     "池子今天($today)已建过，跳过重建（$cached 条）",
                 )

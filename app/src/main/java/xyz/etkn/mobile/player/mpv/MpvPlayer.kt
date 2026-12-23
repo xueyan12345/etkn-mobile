@@ -7,7 +7,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
+
 import android.view.LayoutInflater
 import android.view.SurfaceHolder
 import androidx.media3.common.C
@@ -31,6 +31,7 @@ import java.io.File
 import java.io.IOException
 import java.util.Locale
 import kotlin.math.abs
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * libmpv as a Media3 [Player], so the player screen, gestures, danmaku, PiP and the ETKN
@@ -421,7 +422,7 @@ class MpvPlayer(
                  *  · 这里只需要确保 DV 元数据不被丢弃
                  */
                 MPVLib.setPropertyBoolean("vd-lavc-dr", true)
-                android.util.Log.i("ETKN-Mpv", "DV 源 → 交给 mpv 原生 DV 处理（不设不存在的属性）")
+                AppLog.i("ETKN-Mpv", "DV 源 → 交给 mpv 原生 DV 处理（不设不存在的属性）")
             }
         }
         runCatching {
@@ -464,7 +465,7 @@ class MpvPlayer(
         }
         requestPause(!playWhenReady)
         MPVLib.command("loadfile", uri.toString(), "replace")
-        Log.i(TAG, "load host=${uri.host} start=${startMs / 1000}s hwdec=${decoder.name}")
+        AppLog.i(TAG, "load host=${uri.host} start=${startMs / 1000}s hwdec=${decoder.name}")
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
@@ -534,12 +535,12 @@ class MpvPlayer(
         runCatching {
             MPVLib.setPropertyBoolean("pause", true)
             MPVLib.command("stop")
-        }.onFailure { Log.e(TAG, "mpv stop", it) }
+        }.onFailure { AppLog.e(TAG, "mpv stop", it) }
         MPVLib.removeObserver(this)
         // The view must stop touching mpv before the core goes.
         runCatching { view.holder.removeCallback(view) }
-        runCatching { MPVLib.destroy() }.onFailure { Log.e(TAG, "mpv destroy", it) }
-        Log.i(TAG, "released")
+        runCatching { MPVLib.destroy() }.onFailure { AppLog.e(TAG, "mpv destroy", it) }
+        AppLog.i(TAG, "released")
         return Futures.immediateVoidFuture()
     }
 
@@ -560,7 +561,7 @@ class MpvPlayer(
     fun setVideoRotate(degrees: Int) {
         runCatching {
             MPVLib.setPropertyString("video-rotate", (degrees % 360).toString())
-            android.util.Log.i("ETKN-Mpv", "video-rotate=$degrees")
+            AppLog.i("ETKN-Mpv", "video-rotate=$degrees")
         }
     }
 
@@ -613,7 +614,7 @@ class MpvPlayer(
     private inline fun onMain(crossinline block: () -> Unit) {
         main.post {
             if (released) return@post
-            runCatching { block() }.onFailure { Log.e(TAG, "mpv event", it) }
+            runCatching { block() }.onFailure { AppLog.e(TAG, "mpv event", it) }
             invalidateState()
         }
     }
@@ -709,7 +710,7 @@ class MpvPlayer(
                 val reason = runCatching { data.asMap()?.get("reason")?.asString() }.getOrNull()
                 val code = runCatching { data.asMap()?.get("error")?.asString() }.getOrNull()
                 if (reason == "error" || reason == "4") {
-                    Log.e(TAG, "end-file error ${code.orEmpty()}")
+                    AppLog.e(TAG, "end-file error ${code.orEmpty()}")
                     onMain {
                         error = PlaybackException(
                             "mpv: ${code ?: "error"}",

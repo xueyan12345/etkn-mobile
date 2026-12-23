@@ -6,6 +6,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import java.util.concurrent.ConcurrentHashMap
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 /**
  * Remembers where a stream address redirects (ETKN `original.strm` → 115 / storage CDN), so the
@@ -27,7 +28,7 @@ class ResolvedRedirects(private val upstream: DataSource.Factory) : DataSource.F
                 try {
                     val len = inner.open(dataSpec.withUri(target))
                     if (dataSpec.position > 0 && len == androidx.media3.common.C.LENGTH_UNSET.toLong()) {
-                        android.util.Log.w("ETKN-Play", "redirect target returned unset length on seek pos=${dataSpec.position}")
+                        AppLog.w("ETKN-Play", "redirect target returned unset length on seek pos=${dataSpec.position}")
                     }
                     return len
                 } catch (_: HttpDataSource.HttpDataSourceException) {
@@ -40,7 +41,7 @@ class ResolvedRedirects(private val upstream: DataSource.Factory) : DataSource.F
             } catch (t: Throwable) {
                 val httpCode = (t as? HttpDataSource.InvalidResponseCodeException)?.responseCode
                 val dsReason = (t as? androidx.media3.datasource.DataSourceException)?.reason
-                android.util.Log.w(
+                AppLog.w(
                     "ETKN-Play",
                     "http open failed pos=${dataSpec.position} len=${dataSpec.length} " +
                         "host=${dataSpec.uri.host} http=$httpCode reason=$dsReason err=${t.javaClass.simpleName}",
@@ -51,7 +52,7 @@ class ResolvedRedirects(private val upstream: DataSource.Factory) : DataSource.F
             val headers = inner.responseHeaders
             val acceptRanges = headers.entries.firstOrNull { it.key.equals("Accept-Ranges", true) }?.value?.firstOrNull()
             if (dataSpec.position > 0) {
-                android.util.Log.i("ETKN-Play", "http range open pos=${dataSpec.position} len=$length acceptRanges=$acceptRanges host=${landed?.host}")
+                AppLog.i("ETKN-Play", "http range open pos=${dataSpec.position} len=$length acceptRanges=$acceptRanges host=${landed?.host}")
                 /**
                  * 2026-12-11 **上游不支持 Range 就熔断预加载**。
                  *
@@ -100,13 +101,13 @@ class ResolvedRedirects(private val upstream: DataSource.Factory) : DataSource.F
                     when {
                         explicitNone || fullBodyDespiteRange -> {
                             xyz.etkn.mobile.player.cache.VideoCache.recordPreloadFailure(key)
-                            android.util.Log.w(
+                            AppLog.w(
                                 "ETKN-Cache",
                                 "range unusable (none=$explicitNone full=$fullBodyDespiteRange) key=$key",
                             )
                         }
                         acceptRanges == null -> {
-                            android.util.Log.w(
+                            AppLog.w(
                                 "ETKN-Play",
                                 "acceptRanges missing (not fatal) pos=${dataSpec.position} key=$key",
                             )

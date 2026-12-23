@@ -41,6 +41,7 @@ import xyz.etkn.mobile.data.settings.UiScale
 import xyz.etkn.mobile.graph
 import xyz.etkn.mobile.ui.components.LocalImages
 import xyz.etkn.mobile.ui.theme.EtknTheme
+import xyz.etkn.mobile.data.diagnostics.AppLog
 
 class PlayerActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -343,7 +344,7 @@ class PlayerActivity : ComponentActivity() {
     private fun allowOrientationOverride() {
         // Activity 里读 resources 是当前实时值（非 Compose 组合缓存），这里没问题
         val smallest = resources.configuration.smallestScreenWidthDp
-        android.util.Log.i(
+        AppLog.i(
             "ETKN-Rotate",
             "init smallestWidthDp=$smallest sdk=${Build.VERSION.SDK_INT} large=${smallest >= 600}",
         )
@@ -369,7 +370,7 @@ class PlayerActivity : ComponentActivity() {
             }.getOrDefault(false)
             tried += "$cls.$method=$ok"
         }
-        android.util.Log.i("ETKN-Rotate", "compat-switches ${tried.joinToString()}")
+        AppLog.i("ETKN-Rotate", "compat-switches ${tried.joinToString()}")
     }
 
     private fun hideSystemBars() {
