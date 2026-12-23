@@ -3582,7 +3582,7 @@ class VideoSession(
         val canSwitch = engine == Engine.Exo &&
             settings.engine == PlayerEngine.Auto &&
             !p.isCurrentMediaItemSeekable &&
-            p.duration > 0L &&
+            (p.duration > 0L || p.playbackState == Player.STATE_READY) &&
             !released
         // 2026-12-16：simple-cache 起播时 source 一直是 null → 自动切 MPV 分支进不去。
         // 先兜底从 _ui.sources 取当前源；仍取不到就按下面第 3 种情况后台补拉。
