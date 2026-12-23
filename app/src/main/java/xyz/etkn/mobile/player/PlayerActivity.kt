@@ -32,6 +32,7 @@ import androidx.media3.common.VideoSize
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -104,7 +105,30 @@ class PlayerActivity : ComponentActivity() {
         allowOrientationOverride()
 
         val active = graph.sessions.current
-        if (active == null || !open(intent)) {
+        if (active != null) {
+            startPlayer(active)
+            return
+        }
+        if (graph.sessions.state.value !is xyz.etkn.mobile.data.session.SessionState.Restoring) {
+            finish()
+            return
+        }
+        lifecycleScope.launch {
+            val settled = kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                graph.sessions.state.first { it !is xyz.etkn.mobile.data.session.SessionState.Restoring }
+            }
+            val signedIn = (settled as? xyz.etkn.mobile.data.session.SessionState.SignedIn)?.session
+            if (signedIn == null) {
+                finish()
+                return@launch
+            }
+            startPlayer(signedIn)
+        }
+    }
+
+    /** Starts the player once a session is available (cold start from a home-screen widget may need to wait for [graph.sessions]). */
+    private fun startPlayer(active: xyz.etkn.mobile.data.session.ActiveSession) {
+        if (!open(intent)) {
             finish()
             return
         }

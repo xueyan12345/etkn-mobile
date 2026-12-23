@@ -188,10 +188,12 @@ object Diagnostics {
          * 现在：只建空文件，内容完全来自「开启之后」的新日志。
          * 这样导出的日志 = 本次实际发生的事，不多一行。
          */
-        runCatching { file.writeText("") }
+        val from = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+        runCatching {
+            file.writeText("$from [session-open] pid=${Process.myPid()} API=${Build.VERSION.SDK_INT} ${Build.MANUFACTURER} ${Build.MODEL}\n")
+        }
 
         // ② 开常驻进程持续跟随（只跟新日志）
-        val from = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
         val process = runCatching {
             /**
              * 用户口径（2026-12-23）**不要给 logcat 传 `-T` 时间**。
@@ -215,34 +217,31 @@ object Diagnostics {
         sessionFile = file
 
         Thread({
+            var lineCount = 0
             runCatching {
                 var written = file.length()
-                var lineCount = 0
-                var keepContinuation = false
                 val limit = 8L * 1024 * 1024
                 process.inputStream.bufferedReader().useLines { lines ->
                     java.io.FileWriter(file, true).use { out ->
                         for (line in lines) {
-                            val hasStamp = DAY.matches(line.take(10)) && line.length >= 23
-                            val keep = if (hasStamp) {
-                                val ok = line.take(23) >= from
-                                keepContinuation = ok
-                                ok
-                            } else {
-                                keepContinuation
-                            }
-                            if (!keep) continue
+                            val isOlderStamped = DAY.matches(line.take(10)) && line.length >= 23 && line.take(23) < from
+                            if (isOlderStamped) continue
                             out.write(line)
                             out.write("\n")
                             written += line.length + 1
                             lineCount++
-                            if (lineCount <= 20 || lineCount % 20 == 0) out.flush()
+                            if (lineCount <= 30 || lineCount % 20 == 0) out.flush()
                             if (written >= limit) break
                         }
                         out.flush()
                     }
                 }
-            }.onFailure { Log.w(TAG, "log writer stopped", it) }
+                val code = runCatching { process.waitFor() }.getOrNull()
+                file.appendText("[logcat-exit] code=$code lines=$lineCount\n")
+            }.onFailure {
+                Log.w(TAG, "log writer stopped", it)
+                runCatching { file.appendText("[logcat-error] ${it.message}\n") }
+            }
         }, "etkn-log-writer").start()
 
         /**
