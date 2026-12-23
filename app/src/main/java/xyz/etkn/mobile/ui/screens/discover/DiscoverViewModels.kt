@@ -25,6 +25,7 @@ import xyz.etkn.mobile.data.discover.DiscoverOptions
 import xyz.etkn.mobile.data.discover.DiscoverPerson
 import xyz.etkn.mobile.data.discover.DiscoverSeason
 import xyz.etkn.mobile.data.discover.DoubanChart
+import xyz.etkn.mobile.data.discover.LibraryIndex
 import xyz.etkn.mobile.data.discover.DiscoverSource
 import xyz.etkn.mobile.data.discover.PersonMatch
 import xyz.etkn.mobile.data.discover.withValues
@@ -36,6 +37,21 @@ import xyz.etkn.mobile.data.net.str
 import xyz.etkn.mobile.ui.common.Load
 import xyz.etkn.mobile.ui.common.Paged
 import xyz.etkn.mobile.ui.common.userMessage
+
+/**
+ * 2026-12-23 **探索页共享的「已入库」索引**（进程内单例）。
+ *
+ * 索引与账号绑定（`graph.sessions.current?.key`），切账号自动重建；
+ * 列表与详情页共用同一份内存快照，避免各自拉一遍片库。
+ */
+internal object DiscoverLibraryIndex {
+    private val holder = HashMap<String, LibraryIndex>()
+
+    fun of(graph: AppGraph): LibraryIndex {
+        val key = graph.sessions.current?.key ?: "anonymous"
+        return holder.getOrPut(key) { LibraryIndex({ graph.api }, { graph.sessions.current?.key }) }
+    }
+}
 
 /** Poster wall: page numbers from 1, stops on an empty page or `total_pages` (≤ 500). */
 class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
@@ -140,6 +156,7 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun retry() {
         _paged.update { it.copy(error = null) }
+        refreshLibraryIndex(force = true)
         loadMore()
     }
 
@@ -252,11 +269,14 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
             runCatching { douban.fetchDouban(kind, sort, tags, target) }
                 .onSuccess { result ->
                     page = target
-                    result.items.forEach(graph.discover::put)
+                    /** 先用内存索引立刻 annotate（微秒级，首屏零等待），后台再刷新索引。 */
+                    val annotated = DiscoverLibraryIndex.of(graph).annotateAll(result.items)
+                    annotated.forEach(graph.discover::put)
                     _paged.update {
-                        val items = (it.items + result.items).distinctBy { item -> item.kind to item.id }
+                        val items = (it.items + annotated).distinctBy { item -> item.kind to item.id }
                         it.copy(items = items, loading = false, endReached = result.items.isEmpty() || target >= result.totalPages)
                     }
+                    refreshLibraryIndex()
                 }
                 .onFailure { error -> _paged.update { it.copy(loading = false, error = error.userMessage()) } }
         }
@@ -272,13 +292,31 @@ class DiscoverViewModel(private val graph: AppGraph) : ViewModel() {
             runCatching { douban.fetchDoubanChart(chart, target) }
                 .onSuccess { result ->
                     page = target
-                    result.items.forEach(graph.discover::put)
+                    val annotated = DiscoverLibraryIndex.of(graph).annotateAll(result.items)
+                    annotated.forEach(graph.discover::put)
                     _paged.update {
-                        val items = (it.items + result.items).distinctBy { item -> item.kind to item.id }
+                        val items = (it.items + annotated).distinctBy { item -> item.kind to item.id }
                         it.copy(items = items, loading = false, endReached = result.items.isEmpty() || target >= result.totalPages)
                     }
+                    refreshLibraryIndex()
                 }
                 .onFailure { error -> _paged.update { it.copy(loading = false, error = error.userMessage()) } }
+        }
+    }
+
+    /** 后台刷新入库索引；索引重建后对当前列表再 annotate 一遍，把刚点亮的角标推进 UI。 */
+    private fun refreshLibraryIndex(force: Boolean = false) {
+        viewModelScope.launch {
+            val index = DiscoverLibraryIndex.of(graph)
+            val before = index.generation()
+            index.ensureLoaded(force = force)
+            if (index.generation() == before) return@launch
+            val updated = _paged.value.items.map { saved ->
+                val next = index.annotate(saved)
+                if (next !== saved) graph.discover.put(next)
+                next
+            }
+            _paged.update { it.copy(items = updated) }
         }
     }
 
@@ -346,6 +384,14 @@ class DiscoverDetailViewModel(private val graph: AppGraph, id: String, kind: Dis
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
     init {
+        val index = DiscoverLibraryIndex.of(graph)
+        /** 进来立刻用内存索引 annotate 一次（微秒级）；索引若还没建好，后台再补。 */
+        _item.value = index.annotate(_item.value)
+        viewModelScope.launch {
+            index.ensureLoaded()
+            val annotated = index.annotate(_item.value)
+            if (annotated !== _item.value) update(annotated)
+        }
         val current = _item.value
         viewModelScope.launch {
             /**
@@ -400,8 +446,9 @@ class DiscoverDetailViewModel(private val graph: AppGraph, id: String, kind: Dis
     }
 
     private fun update(item: DiscoverItem) {
-        _item.value = item
-        graph.discover.put(item)
+        val annotated = DiscoverLibraryIndex.of(graph).annotate(item)
+        _item.value = annotated
+        graph.discover.put(annotated)
     }
 
     /** Subscribes the movie (season null) or one season; returns a message for the user. */
