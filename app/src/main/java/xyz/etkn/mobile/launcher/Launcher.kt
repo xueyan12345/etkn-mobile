@@ -60,7 +60,6 @@ object LauncherEntries {
     private const val THUMB_H = 180
     private const val THUMB_DIR = "widget_thumbs"
 
-    const val ACTION_WIDGET_DUO_NEXT = "xyz.etkn.mobile.WIDGET_DUO_NEXT"
     const val ACTION_WIDGET_SINGLE_PREV = "xyz.etkn.mobile.WIDGET_SINGLE_PREV"
     const val ACTION_WIDGET_SINGLE_NEXT = "xyz.etkn.mobile.WIDGET_SINGLE_NEXT"
 
@@ -253,12 +252,17 @@ class ContinueDuoWidget : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == LauncherEntries.ACTION_WIDGET_DUO_NEXT) {
+        if (intent.action == ACTION_PREV_PAGE || intent.action == ACTION_NEXT_PAGE) {
             val entries = LauncherEntries.loadEntries(context)
             val pages = (entries.size + 1) / 2
-            if (pages > 1) {
+            if (pages > 0) {
                 val prefs = LauncherEntries.snapshot(context)
-                val page = (prefs.getInt(LauncherEntries.KEY_DUO_PAGE, 0).coerceIn(0, pages - 1) + 1) % pages
+                val cur = prefs.getInt(LauncherEntries.KEY_DUO_PAGE, 0).coerceIn(0, pages - 1)
+                val page = if (intent.action == ACTION_PREV_PAGE) {
+                    (cur - 1).coerceAtLeast(0)
+                } else {
+                    (cur + 1).coerceAtMost((pages - 1).coerceAtLeast(0))
+                }
                 prefs.edit().putInt(LauncherEntries.KEY_DUO_PAGE, page).apply()
                 refresh(context)
             }
@@ -312,6 +316,7 @@ class ContinueDuoWidget : AppWidgetProvider() {
             )
             views.setViewVisibility(R.id.duo_slot_1, android.view.View.GONE)
             views.setViewVisibility(R.id.duo_next_btn, android.view.View.GONE)
+            views.setViewVisibility(R.id.duo_prev_btn, android.view.View.GONE)
             return views
         }
 
@@ -320,21 +325,40 @@ class ContinueDuoWidget : AppWidgetProvider() {
 
         if (pages <= 1) {
             views.setViewVisibility(R.id.duo_next_btn, android.view.View.GONE)
-        } else {
+        } else if (page < pages - 1) {
             views.setViewVisibility(R.id.duo_next_btn, android.view.View.VISIBLE)
             val next = PendingIntent.getBroadcast(
                 context,
                 4201,
                 Intent(context, ContinueDuoWidget::class.java)
-                    .setAction(LauncherEntries.ACTION_WIDGET_DUO_NEXT),
+                    .setAction(ACTION_NEXT_PAGE),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             views.setOnClickPendingIntent(R.id.duo_next_btn, next)
+        } else {
+            views.setViewVisibility(R.id.duo_next_btn, android.view.View.GONE)
+        }
+
+        if (page > 0) {
+            views.setViewVisibility(R.id.duo_prev_btn, android.view.View.VISIBLE)
+            val prev = PendingIntent.getBroadcast(
+                context,
+                4202,
+                Intent(context, ContinueDuoWidget::class.java)
+                    .setAction(ACTION_PREV_PAGE),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            views.setOnClickPendingIntent(R.id.duo_prev_btn, prev)
+        } else {
+            views.setViewVisibility(R.id.duo_prev_btn, android.view.View.GONE)
         }
         return views
     }
 
     companion object {
+        const val ACTION_PREV_PAGE = "xyz.etkn.mobile.WIDGET_DUO_PREV"
+        const val ACTION_NEXT_PAGE = "xyz.etkn.mobile.WIDGET_DUO_NEXT"
+
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, ContinueDuoWidget::class.java)) }.getOrNull() ?: return

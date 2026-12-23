@@ -95,6 +95,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="xyz.etkn.mobile.WIDGET_DUO_NEXT" />
+                <action android:name="xyz.etkn.mobile.WIDGET_DUO_PREV" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
