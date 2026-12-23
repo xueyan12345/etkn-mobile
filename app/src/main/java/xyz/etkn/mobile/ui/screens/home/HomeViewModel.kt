@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -415,7 +416,11 @@ class HomeViewModel(
                 val fromCache = (_state.value as? Load.Ready) != null && lastLoad == 0L
                 lastLoad = System.currentTimeMillis()
                 _state.value = Load.Ready(data)
-                LauncherEntries.publishResume(graph.app, data.resume, keep = graph.sessions.current?.privateAccount == false)
+                val cur = graph.sessions.current
+                val defaultKey = graph.sessions.accounts.firstOrNull()?.defaultKey
+                if (defaultKey == null || cur?.key == defaultKey) {
+                    LauncherEntries.publishResume(graph.app, data.resume, keep = cur?.privateAccount == false)
+                }
 
                 /**
                  * **每次 load 都重算 hero**（2026-11-30 重构）。

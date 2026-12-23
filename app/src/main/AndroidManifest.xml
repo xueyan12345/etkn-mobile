@@ -89,13 +89,30 @@
         </activity>
 
         <receiver
-            android:name=".launcher.ResumeWidget"
+            android:name=".launcher.ContinueDuoWidget"
             android:exported="false"
-            android:label="@string/widget_resume">
+            android:label="@string/widget_continue_duo">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="xyz.etkn.mobile.WIDGET_DUO_NEXT" />
             </intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_resume_info" />
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_continue_duo_info" />
+        </receiver>
+
+        <receiver
+            android:name=".launcher.ContinueSingleWidget"
+            android:exported="false"
+            android:label="@string/widget_continue_single">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="xyz.etkn.mobile.WIDGET_SINGLE_PREV" />
+                <action android:name="xyz.etkn.mobile.WIDGET_SINGLE_NEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_continue_single_info" />
         </receiver>
 
         <activity
