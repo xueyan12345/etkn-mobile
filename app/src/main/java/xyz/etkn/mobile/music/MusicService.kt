@@ -2035,7 +2035,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
     private var cardBuilt = false
 
     /** 建/刷新那条常驻媒体通知。任何能拿到 session 的地方都可以调。 */
-    fun updateMediaCard() {
+    fun updateMediaCard(forceForeground: Boolean = false) {
         val s = session ?: return
         /**
          * 2026-12-03（#367）**必须读原始 player，不能读 `s.player`**。
@@ -2046,7 +2046,9 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 我们自己的 startForeground 又插一脚，和 Media3 的通知互顶。
          */
         val p = applicationContext.graph.music.player
-        if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+        if (!forceForeground &&
+            !androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
+        ) {
             return
         }
         /**
@@ -2395,6 +2397,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
         }
         lastKeyStartAt = now
         AppLog.i("ETKN-Music", "onStartCommand: 未在播 + key=$pressed → 开始播放")
+        updateMediaCard(forceForeground = true)
         // DIG: 记录按下播放时播放器的真实状态
         runCatching {
             val dp = applicationContext.graph.music.player
