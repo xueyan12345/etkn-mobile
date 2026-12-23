@@ -773,9 +773,6 @@ class MusicConnection(private val context: Context, private val graph: AppGraph)
      * 注意：这里**只 prepare 不 play**，不会自己出声，用户点播放才播。
      */
     fun restoreForResumption() {
-        if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-            return
-        }
         // DIG: 冷启动"抽一下"定位 —— 打出调用栈，确认谁触发了恢复
         AppLog.i("ETKN-Diag", "restoreForResumption ENTER\n" + AppLog.getStackTraceString(Throwable()))
         AppLog.i(
