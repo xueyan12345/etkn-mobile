@@ -245,7 +245,7 @@ class ContinueDuoWidget : AppWidgetProvider() {
         if (ids.isEmpty()) return
         val entries = LauncherEntries.loadEntries(context)
         val prefs = LauncherEntries.snapshot(context)
-        val pages = (entries.size + 1) / 2
+        val pages = (entries.size + 2) / 3
         val page = if (pages > 0) prefs.getInt(LauncherEntries.KEY_DUO_PAGE, 0).coerceIn(0, pages - 1) else 0
         val views = build(context, entries, page, pages)
         ids.forEach { manager.updateAppWidget(it, views) }
@@ -254,7 +254,7 @@ class ContinueDuoWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_PREV_PAGE || intent.action == ACTION_NEXT_PAGE) {
             val entries = LauncherEntries.loadEntries(context)
-            val pages = (entries.size + 1) / 2
+            val pages = (entries.size + 2) / 3
             if (pages > 0) {
                 val prefs = LauncherEntries.snapshot(context)
                 val cur = prefs.getInt(LauncherEntries.KEY_DUO_PAGE, 0).coerceIn(0, pages - 1)
@@ -273,8 +273,9 @@ class ContinueDuoWidget : AppWidgetProvider() {
 
     private fun build(context: Context, entries: List<WidgetEntry>, page: Int, pages: Int): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_continue_duo)
-        val first = entries.getOrNull(page * 2)
-        val second = entries.getOrNull(page * 2 + 1)
+        val first = entries.getOrNull(page * 3)
+        val second = entries.getOrNull(page * 3 + 1)
+        val third = entries.getOrNull(page * 3 + 2)
 
         fun bindSlot(slot: Int, imgId: Int, titleId: Int, progressId: Int, entry: WidgetEntry?, requestOffset: Int) {
             if (entry == null) {
@@ -315,6 +316,7 @@ class ContinueDuoWidget : AppWidgetProvider() {
                 ),
             )
             views.setViewVisibility(R.id.duo_slot_1, android.view.View.GONE)
+            views.setViewVisibility(R.id.duo_slot_2, android.view.View.GONE)
             views.setViewVisibility(R.id.duo_next_btn, android.view.View.GONE)
             views.setViewVisibility(R.id.duo_prev_btn, android.view.View.GONE)
             return views
@@ -322,6 +324,7 @@ class ContinueDuoWidget : AppWidgetProvider() {
 
         bindSlot(R.id.duo_slot_0, R.id.duo_img_0, R.id.duo_title_0, R.id.duo_progress_0, first, 0)
         bindSlot(R.id.duo_slot_1, R.id.duo_img_1, R.id.duo_title_1, R.id.duo_progress_1, second, 1)
+        bindSlot(R.id.duo_slot_2, R.id.duo_img_2, R.id.duo_title_2, R.id.duo_progress_2, third, 2)
 
         if (pages <= 1) {
             views.setViewVisibility(R.id.duo_next_btn, android.view.View.GONE)

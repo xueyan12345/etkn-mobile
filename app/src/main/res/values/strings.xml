@@ -4,6 +4,6 @@
     <string name="shortcut_search">搜索</string>
     <string name="shortcut_downloads">下载</string>
     <string name="widget_resume">继续观看</string>
-    <string name="widget_continue_duo">继续观看（双卡）</string>
+    <string name="widget_continue_duo">继续观看（三卡）</string>
     <string name="widget_continue_single">继续观看（单卡）</string>
 </resources>

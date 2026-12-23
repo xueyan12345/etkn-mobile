@@ -191,32 +191,21 @@ object Diagnostics {
         runCatching { file.writeText("") }
 
         // ② 开常驻进程持续跟随（只跟新日志）
+        val from = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
         val process = runCatching {
             /**
-             * 用户口径（2026-11-27）**不用 -T 传时间，避免格式不匹配导致静默退出**。
+             * 用户口径（2026-12-23）**不要给 logcat 传 `-T` 时间**。
              *
-             * 这是「清空后再也不产生日志」的根因（用户原话：
-             * 「开关保持不管，把日志清空，我在干啥都没有新的日志生成」）。
-             *
-             * 根因链：
-             *  · 之前用 `logcat -T "<时间>"` 指定「从此刻开始」
-             *  · `-T` 要求的时间格式必须与 `-v threadtime` 输出**完全一致**
-             *    （日期是 `MM-DD`，两位大写；写成 `dd`/`HH` 小写就对不上）
-             *  · 解析不出时间 → logcat 认为没有更晚的日志 → 进程立即退出
-             *  · 于是文件建好了，但一个字都写不进来
-             *
-             * 现在改成最稳的方式：先 `logcat -c` 清空系统缓冲，
-             * 再不带 -T 跟随 —— 从清空那一刻起写的每行都是本次真实记录。
-             * 代价：会清掉系统日志缓冲（只影响调试，不影响功能）。
+             * 部分 ROM（Android 17 / 荣耀 MagicOS）解析不了带年份的 `yyyy-MM-dd HH:mm:ss.SSS`，
+             * logcat 直接退出 → 日志文件永远 0 字节。所以改成不带 `-T`：
+             * logcat 从头跟随，Kotlin 侧按时间戳字符串过滤出 `>= from` 的行。
              */
-            val from = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
-            ProcessBuilder(listOf("logcat", "-v", "threadtime,year", "-T", from) + filter)
+            ProcessBuilder(listOf("logcat", "-v", "threadtime,year") + filter)
                 .redirectErrorStream(true).start()
         }.onFailure {
             Log.w(TAG, "log recorder (pid filter) unavailable", it)
         }.getOrNull() ?: runCatching {
-            val from = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
-            ProcessBuilder(listOf("logcat", "-v", "threadtime,year", "-T", from) + FALLBACK_FILTER)
+            ProcessBuilder(listOf("logcat", "-v", "threadtime,year") + FALLBACK_FILTER)
                 .redirectErrorStream(true).start()
         }.onFailure {
             Log.w(TAG, "log recorder unavailable", it)
@@ -229,15 +218,25 @@ object Diagnostics {
             runCatching {
                 var written = file.length()
                 var lineCount = 0
+                var keepContinuation = false
                 val limit = 8L * 1024 * 1024
                 process.inputStream.bufferedReader().useLines { lines ->
                     java.io.FileWriter(file, true).use { out ->
                         for (line in lines) {
+                            val hasStamp = DAY.matches(line.take(10)) && line.length >= 23
+                            val keep = if (hasStamp) {
+                                val ok = line.take(23) >= from
+                                keepContinuation = ok
+                                ok
+                            } else {
+                                keepContinuation
+                            }
+                            if (!keep) continue
                             out.write(line)
                             out.write("\n")
                             written += line.length + 1
                             lineCount++
-                            if (lineCount % 20 == 0) out.flush()
+                            if (lineCount <= 20 || lineCount % 20 == 0) out.flush()
                             if (written >= limit) break
                         }
                         out.flush()

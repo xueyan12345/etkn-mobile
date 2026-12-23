@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 继续观看（双卡）：4×1，一屏并排 2 部剧的 16:9 封面，右侧 › 翻页。 -->
+<!-- 继续观看（三卡）：4×1，一屏并排 3 部剧的 16:9 封面，左右 ‹ › 翻页。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_duo_root"
     android:layout_width="match_parent"
@@ -11,14 +11,14 @@
 
     <FrameLayout
         android:id="@+id/duo_prev_btn"
-        android:layout_width="28dp"
+        android:layout_width="22dp"
         android:layout_height="match_parent"
-        android:layout_marginEnd="6dp"
+        android:layout_marginEnd="5dp"
         android:background="@drawable/widget_btn_pill"
         android:visibility="gone">
         <ImageView
-            android:layout_width="16dp"
-            android:layout_height="16dp"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:src="@drawable/ic_widget_chevron_left" />
@@ -28,7 +28,7 @@
         android:id="@+id/duo_slot_0"
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_marginEnd="6dp"
+        android:layout_marginEnd="5dp"
         android:layout_weight="1">
 
         <ImageView
@@ -51,9 +51,9 @@
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
             android:orientation="vertical"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="6dp">
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="5dp">
 
             <TextView
                 android:id="@+id/duo_title_0"
@@ -62,7 +62,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="#FFFFFFFF"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <ProgressBar
@@ -70,7 +70,7 @@
                 style="@android:style/Widget.ProgressBar.Horizontal"
                 android:layout_width="match_parent"
                 android:layout_height="3dp"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="2dp"
                 android:max="1000"
                 android:progressDrawable="@drawable/widget_progress_bar" />
         </LinearLayout>
@@ -80,7 +80,7 @@
         android:id="@+id/duo_slot_1"
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_marginEnd="6dp"
+        android:layout_marginEnd="5dp"
         android:layout_weight="1">
 
         <ImageView
@@ -103,9 +103,9 @@
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
             android:orientation="vertical"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="6dp">
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="5dp">
 
             <TextView
                 android:id="@+id/duo_title_1"
@@ -114,7 +114,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="#FFFFFFFF"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <ProgressBar
@@ -122,7 +122,59 @@
                 style="@android:style/Widget.ProgressBar.Horizontal"
                 android:layout_width="match_parent"
                 android:layout_height="3dp"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="2dp"
+                android:max="1000"
+                android:progressDrawable="@drawable/widget_progress_bar" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/duo_slot_2"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginEnd="5dp"
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/duo_img_2"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_poster_placeholder" />
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_scrim_bottom" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:orientation="vertical"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="5dp">
+
+            <TextView
+                android:id="@+id/duo_title_2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <ProgressBar
+                android:id="@+id/duo_progress_2"
+                style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:layout_marginTop="2dp"
                 android:max="1000"
                 android:progressDrawable="@drawable/widget_progress_bar" />
         </LinearLayout>
@@ -130,13 +182,13 @@
 
     <FrameLayout
         android:id="@+id/duo_next_btn"
-        android:layout_width="28dp"
+        android:layout_width="22dp"
         android:layout_height="match_parent"
         android:background="@drawable/widget_btn_pill">
 
         <ImageView
-            android:layout_width="16dp"
-            android:layout_height="16dp"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:src="@drawable/ic_widget_chevron_right" />
