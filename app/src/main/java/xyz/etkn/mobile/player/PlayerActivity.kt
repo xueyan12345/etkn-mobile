@@ -97,6 +97,11 @@ class PlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                exitPlayer()
+            }
+        })
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -204,7 +209,7 @@ class PlayerActivity : ComponentActivity() {
                             PlayerScreen(
                                 session = video,
                                 inPip = inPip,
-                                onBack = { finish() },
+                                onBack = { exitPlayer() },
                                 onPip = { enterPip() },
                             )
                         }
@@ -212,6 +217,21 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * 从桌面小组件直接拉起的播放器返回栈里没有 MainActivity，直接 finish() 会退回手机桌面。
+     * 这里（widget 启动 或 当前就是任务栈根）先把首页拉起来再关掉自己，保证左上角 ← 和系统侧滑都回 OSM 首页。
+     */
+    private fun exitPlayer() {
+        val fromWidget = intent.getBooleanExtra(PlayerLauncher.EXTRA_FROM_WIDGET, false)
+        if (fromWidget || isTaskRoot) {
+            startActivity(
+                Intent(this, xyz.etkn.mobile.MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }
+        finish()
     }
 
     override fun onNewIntent(intent: Intent) {

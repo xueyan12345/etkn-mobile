@@ -102,6 +102,22 @@ object Diagnostics {
     /** 当前会话的日志文件（关闭时为空）。 */
     @Volatile private var sessionFile: File? = null
 
+    private val writeLock = Any()
+
+    /** 直接写入当前会话日志文件（不依赖 logcat，适配 Android 17 / 荣耀系统）。 */
+    fun record(tag: String, msg: String) {
+        val file = sessionFile ?: return
+        if (!enabled) return
+        runCatching {
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+            synchronized(writeLock) {
+                if (file.length() < 8L * 1024 * 1024) {
+                    file.appendText("$stamp [$tag] $msg\n")
+                }
+            }
+        }
+    }
+
     /** 本次会话的日志文件路径，供导出页列出。 */
     fun currentFile(): File? = sessionFile?.takeIf { it.isFile }
 
@@ -226,18 +242,20 @@ object Diagnostics {
                         for (line in lines) {
                             val isOlderStamped = DAY.matches(line.take(10)) && line.length >= 23 && line.take(23) < from
                             if (isOlderStamped) continue
-                            out.write(line)
-                            out.write("\n")
-                            written += line.length + 1
-                            lineCount++
-                            if (lineCount <= 30 || lineCount % 20 == 0) out.flush()
+                            synchronized(writeLock) {
+                                out.write(line)
+                                out.write("\n")
+                                written += line.length + 1
+                                lineCount++
+                                if (lineCount <= 30 || lineCount % 20 == 0) out.flush()
+                            }
                             if (written >= limit) break
                         }
                         out.flush()
                     }
                 }
                 val code = runCatching { process.waitFor() }.getOrNull()
-                file.appendText("[logcat-exit] code=$code lines=$lineCount\n")
+                synchronized(writeLock) { file.appendText("[logcat-exit] code=$code lines=$lineCount\n") }
             }.onFailure {
                 Log.w(TAG, "log writer stopped", it)
                 runCatching { file.appendText("[logcat-error] ${it.message}\n") }
@@ -251,6 +269,28 @@ object Diagnostics {
         Thread({
             Thread.sleep(1_500)
             Log.i(TAG, "log session size after 1.5s = ${file.length()} bytes")
+            /**
+             * 荣耀 Android 17 上第三方 App 的 logcat 进程可能挂着但吐 0 行。
+             * 这里在 logcat 还没写出任何正文（文件里只有 session-open 那一行）时，
+             * 另起一次短探针 `logcat -d -t 5` 记录退出码与输出摘要，方便判断是「被系统禁了」还是「在跑没输出」。
+             */
+            if (file.length() < 200) {
+                runCatching {
+                    val probe = ProcessBuilder("logcat", "-d", "-t", "5").redirectErrorStream(true).start()
+                    val code = runCatching { probe.waitFor() }.getOrNull()
+                    val sample = probe.inputStream.bufferedReader().let { r ->
+                        val sb = StringBuilder()
+                        var n = 0
+                        while (n < 5) {
+                            val l = r.readLine() ?: break
+                            sb.append(l).append(' ')
+                            n++
+                        }
+                        sb.toString()
+                    }
+                    record("logcat-probe", "code=$code out=${sample.take(300)}")
+                }.onFailure { record("logcat-probe", "failed: ${it.message}") }
+            }
         }, "etkn-log-check").start()
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()

@@ -129,6 +129,7 @@ object LauncherEntries {
             .putExtra(PlayerLauncher.EXTRA_SEASON, entry.seasonId.ifEmpty { null })
             .putExtra(PlayerLauncher.EXTRA_RESUME, true)
             .putExtra(PlayerLauncher.EXTRA_START_MS, entry.positionMs)
+            .putExtra(PlayerLauncher.EXTRA_FROM_WIDGET, true)
 
     internal fun loadEntries(context: Context): List<WidgetEntry> {
         val raw = snapshot(context).getString(KEY_ITEMS, null) ?: return emptyList()

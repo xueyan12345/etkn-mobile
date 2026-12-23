@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import xyz.etkn.mobile.AppGraph
+import xyz.etkn.mobile.data.diagnostics.Diagnostics
 import xyz.etkn.mobile.data.api.EtknApi
 import xyz.etkn.mobile.data.cast.CastDevice
 import xyz.etkn.mobile.data.downloads.DownloadEntry
@@ -527,6 +528,20 @@ class VideoSession(
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
                 Player.STATE_READY -> {
+                    runCatching {
+                        val exo = player as? ExoPlayer
+                        val audioFormat = lastTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.length > 0 }
+                            ?.let { g -> runCatching { g.getTrackFormat(0) }.getOrNull() }
+                        val videoFormat = lastTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.length > 0 }
+                            ?.let { g -> runCatching { g.getTrackFormat(0) }.getOrNull() }
+                        Diagnostics.record(
+                            "ETKN-Audio",
+                            "ready engine=${engine?.label} vol=${player?.volume} pwr=${player?.playWhenReady} " +
+                                "audioSessionId=${exo?.audioSessionId} " +
+                                "video=${videoFormat?.sampleMimeType}/${videoFormat?.codecs} " +
+                                "audio=${audioFormat?.sampleMimeType}/${audioFormat?.codecs}/${audioFormat?.channelCount}ch/${audioFormat?.sampleRate}Hz",
+                        )
+                    }
                     _ui.update { it.copy(loading = false, error = null) }
                     if (!started) {
                         started = true
@@ -553,6 +568,17 @@ class VideoSession(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            runCatching {
+                val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                val sb = StringBuilder("tracks audioGroups=${audio.size}")
+                for (g in audio) {
+                    for (i in 0 until g.length) {
+                        val f = runCatching { g.getTrackFormat(i) }.getOrNull() ?: continue
+                        sb.append(" | mime=${f.sampleMimeType} codecs=${f.codecs} ch=${f.channelCount} sr=${f.sampleRate} lang=${f.language} sel=${g.isTrackSelected(i)}")
+                    }
+                }
+                Diagnostics.record("ETKN-Audio", sb.toString())
+            }
             if (!tracks.isEmpty) lastTracks = tracks
             /**
              * 用户口径（2026-11-26）：识别 Dolby Vision 片源。
@@ -829,6 +855,12 @@ class VideoSession(
                     "item=${item?.id}",
                 error,
             )
+            runCatching {
+                Diagnostics.record(
+                    "ETKN-Audio",
+                    "error engine=${engine?.label} code=${error.errorCodeName} msg=${error.message} cause=${error.cause}",
+                )
+            }
             Log.e(TAG, "playback error on ${engine?.label} ${error.errorCodeName}", error)
             if (engine == Engine.Exo && recoverAudio(error)) return
             /**
@@ -1464,6 +1496,12 @@ class VideoSession(
     }
 
     fun start(itemId: String, type: String?, seriesId: String?, seasonId: String?, startMs: Long, resume: Boolean, sourceId: String?) {
+        runCatching {
+            Diagnostics.record(
+                "ETKN-Audio",
+                "start item=$itemId type=$type startMs=$startMs resume=$resume engine=${engine?.label ?: "?"}",
+            )
+        }
         loadJob?.cancel()
         loadJob = scope.launch {
             try {

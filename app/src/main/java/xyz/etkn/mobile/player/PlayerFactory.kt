@@ -141,6 +141,48 @@ object PlayerFactory {
                 super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, raw)
                 raw.forEach { out.add(OffsetTextRenderer(it, subtitleOffsetMs)) }
             }
+
+            /**
+             * 2026-12-23 **荣耀 MEP-AN00（Android 17 / API 37）「自动」模式无声音**。
+             *
+             * 实测：该机 Exo 走硬件音频解码时无声（MPV 与 Exo「软解优先」都有声），
+             * 但全局切「软解优先」会把视频也拖去软解导致快进掉帧。
+             * 这里只对荣耀 API 37+ 且当前是「自动」(EXTENSION_RENDERER_MODE_ON) 时，
+             * 把**音频**的扩展渲染器模式提升为 PREFER（走内置 NextLib FFmpeg 软解音频），
+             * 视频渲染器与原有文本渲染器逻辑完全不动。
+             */
+            override fun buildAudioRenderers(
+                context: android.content.Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                audioSink: androidx.media3.exoplayer.audio.AudioSink,
+                eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
+                out: ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                val honorSilentHwAudio =
+                    android.os.Build.MANUFACTURER.equals("HONOR", ignoreCase = true) &&
+                        android.os.Build.VERSION.SDK_INT >= 37
+                val audioMode = if (
+                    honorSilentHwAudio &&
+                    extensionRendererMode == DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                ) {
+                    DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                } else {
+                    extensionRendererMode
+                }
+                super.buildAudioRenderers(
+                    context,
+                    audioMode,
+                    mediaCodecSelector,
+                    enableDecoderFallback,
+                    audioSink,
+                    eventHandler,
+                    eventListener,
+                    out,
+                )
+            }
         }
             .setExtensionRendererMode(
                 when (decoder) {

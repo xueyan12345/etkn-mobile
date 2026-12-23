@@ -15,6 +15,7 @@ object PlayerLauncher {
     const val EXTRA_START_MS = "start_ms"
     const val EXTRA_SOURCE = "source_id"
     const val EXTRA_DOWNLOAD = "download_id"
+    const val EXTRA_FROM_WIDGET = "from_widget"
 
     /**
      * 用户口径（2026-11-27，#16）**详情页选中的音轨/字幕要带到播放器**。
