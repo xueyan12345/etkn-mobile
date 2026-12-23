@@ -231,8 +231,7 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
             /** 对外是否处于「已经开播、只是还在缓冲」的掩码态。 */
             private fun isMasking(): Boolean {
                 val raw = super.getPlaybackState()
-                return (raw == androidx.media3.common.Player.STATE_BUFFERING ||
-                    raw == androidx.media3.common.Player.STATE_IDLE) &&
+                return raw == androidx.media3.common.Player.STATE_BUFFERING &&
                     super.getPlayWhenReady() &&
                     super.getMediaItemCount() > 0
             }
