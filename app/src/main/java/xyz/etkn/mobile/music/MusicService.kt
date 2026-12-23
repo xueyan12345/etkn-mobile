@@ -2047,6 +2047,9 @@ class MusicService : androidx.media3.session.MediaLibraryService() {
          * 我们自己的 startForeground 又插一脚，和 Media3 的通知互顶。
          */
         val p = applicationContext.graph.music.player
+        if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            return
+        }
         /**
          * 2026-12-03（#360）**进入播放/缓冲流程后，通知交给 Media3 打理**。
          *
