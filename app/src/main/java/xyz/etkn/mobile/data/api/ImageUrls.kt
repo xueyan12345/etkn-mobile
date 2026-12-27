@@ -71,6 +71,34 @@ class ImageUrls(private val server: String, private val userId: String) {
         return null
     }
 
+    /**
+     * 详情页头图（单集页 / 剧集页共用）。
+     *
+     * 实测（2026-12-27，ETKN 服务端）：`BackdropImageTags` 对 **Episode** 也会返回
+     * 一个 tag（`4-<id>-backdrop-0-<hash>`），但 `media.image_assets` 里 episode
+     * 根本没有 backdrop 行、磁盘上也没有文件 → `/Images/Backdrop` 恒 404。
+     * 所以单集**绝不能**用自己的 `backdropTags` 取头图，否则头图空白。
+     *
+     * 顺序：剧集层 Backdrop → 剧集层 Primary →（单集）按 seriesId 取剧集 Primary（无 tag）。
+     */
+    fun headerArt(item: Item, widthPx: Int, series: Item? = null): String? {
+        val host = series ?: item
+        if (!host.isEpisode) {
+            host.backdropTags.firstOrNull()?.let { tag ->
+                return image(host.id, "Backdrop", widthPx, tag)
+            }
+            host.imageTags["Primary"]?.let { tag -> return image(host.id, "Primary", widthPx, tag) }
+        }
+        if (item.isEpisode) {
+            // 单集页：只用剧集层的 Primary，**不带 tag**（URL 在 seriesItem 到位前后完全一致，
+            // 不会因为 tag 变化触发 Coil 重新请求；服务端不带 tag 也能返回图片，实测 200）。
+            val sid = series?.id ?: item.seriesId ?: return null
+            return "$server/api/tv/Items/${enc(sid)}/Images/Primary?maxWidth=${bucket(widthPx)}&quality=90"
+        }
+        item.imageTags["Primary"]?.let { tag -> return image(item.id, "Primary", widthPx, tag) }
+        return null
+    }
+
     fun backdrop(item: Item, widthPx: Int): String? {
         item.backdropTags.firstOrNull()?.let { return image(item.id, "Backdrop", widthPx, it) }
         val parent = item.parentBackdropItemId

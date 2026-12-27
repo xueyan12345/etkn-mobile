@@ -771,14 +771,18 @@ private fun DetailHeader(data: DetailData, centered: Boolean, vm: DetailViewMode
          * 现在：Backdrop → Primary，两级都只用 `stableId + tag`。
          * 同一部剧里 tag 不变，所以两拍 URL 完全相同。
          */
-        val rawHeaderArt = artFor.backdropTags.firstOrNull()?.let { tag ->
-            runCatching { urls.image(stableId, "Backdrop", widthPx, tag) }.getOrNull()
-        } ?: artFor.imageTags["Primary"]?.let { tag ->
-            runCatching { urls.image(stableId, "Primary", widthPx, tag) }.getOrNull()
-        } ?: seasonArt
-        ?: urls.backdrop(artFor, widthPx)
-        ?: urls.landscape(artFor, widthPx)
-        ?: urls.poster(artFor, widthPx)
+        /**
+         * 头图 URL 统一走 `urls.headerArt`：
+         *  - 服务端对 **Episode** 也返回 BackdropImageTags，但该 backdrop 图不存在（404），
+         *    所以单集不看自己的 backdropTags；只取剧集层的 Backdrop → Primary。
+         *  - seriesItem 没到位时也直接用 `item.seriesId` 拼剧集 Primary，URL 前后一致。
+         */
+        val rawHeaderArt = runCatching {
+            urls.headerArt(item, widthPx, data.seriesItem)
+        }.getOrNull() ?: seasonArt
+            ?: urls.backdrop(artFor, widthPx)
+            ?: urls.landscape(artFor, widthPx)
+            ?: urls.poster(artFor, widthPx)
         /**
          * **头图 URL 一旦拿到就锁住**（2026-11-30 修「背景图闪一下」）。
          *

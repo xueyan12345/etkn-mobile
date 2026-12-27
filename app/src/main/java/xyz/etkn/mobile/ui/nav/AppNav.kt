@@ -74,15 +74,7 @@ class AppNav(
         runCatching {
             val session = context.graph.sessions.current ?: return
             val urls = xyz.etkn.mobile.data.api.ImageUrls(session.server, session.userId)
-            /**
-             * 详情页头图的实际算法（见 DetailScreen）：
-             * ```
-             * stableId = artFor.seriesId ?: artFor.id
-             * 优先 Backdrop + tag，其次 Primary + tag
-             * ```
-             * 宽度取 1080（详情页手机端 bucket），保证 URL 完全一致。
-             */
-            val stableId = item.seriesId?.takeIf { it.isNotBlank() } ?: item.id
+            /** 详情页头图的实际算法就在 `ImageUrls.headerArt`，直接调用保证 URL 完全一致。 */
             /**
              * **宽度必须和详情页算出来的完全一致**，否则 URL 不同、缓存命中不了。
              * 详情页用 `maxWidth.px()`（屏幕宽度像素），再经 `bucket()` 归档。
@@ -91,11 +83,9 @@ class AppNav(
             // 详情页的 widthPx 就是屏幕宽度像素；image() 内部会再 bucket 归档，
             // 这里传屏幕真实宽度即可，两边的最终 URL 因此完全一致。
             val targetPx = context.resources.displayMetrics.widthPixels
-            val url = item.backdropTags.firstOrNull()?.let { tag ->
-                runCatching { urls.image(stableId, "Backdrop", targetPx, tag) }.getOrNull()
-            } ?: item.imageTags["Primary"]?.let { tag ->
-                runCatching { urls.image(stableId, "Primary", targetPx, tag) }.getOrNull()
-            } ?: return
+            /** 与详情页头图同一个入口（单集不走自己的 backdropTags —— 服务端给分集的
+             *  backdropTag 是虚构的，请求 404）。 */
+            val url = urls.headerArt(item, targetPx, null) ?: return
             scope.launch {
                 runCatching {
                     coil3.SingletonImageLoader.get(context).enqueue(
