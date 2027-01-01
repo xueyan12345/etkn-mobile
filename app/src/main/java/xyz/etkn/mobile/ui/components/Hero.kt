@@ -365,7 +365,24 @@ private fun HeroPage(
                 .padding(horizontal = Etkn.space.screen).padding(bottom = 30.dp),
             horizontalAlignment = align,
         ) {
-            val logo = urls.logo(item, 720)
+            /**
+             * 2027-01-01（轮播标题不回退到剧名）**Logo 也要按顺序回退**。
+             *
+             * 现象（用户截图）：继续播放位只显示「S01E334」，没有剧名。
+             *
+             * 根因：`urls.logo(item)` 先取本集自己的 `imageTags["Logo"]` ——
+             * 服务端给 Episode 也塞了 Logo tag，但 `media.image_assets` 里
+             * 那条文件不存在，`/Items/<id>/Images/Logo` 实测 **404**；
+             * 父级（剧集）的 Logo 是 200 正常的。
+             * Artwork 加载失败后留空，又没有兜底文字 → 标题区空白。
+             *
+             * 现在：本集 Logo → 父级 Logo（seriesLogo）→ 都失败画文字标题（=剧名）。
+             */
+            val logoCandidates = androidx.compose.runtime.remember(item.id) {
+                listOfNotNull(urls.logo(item, 720), urls.seriesLogo(item, 720)).distinct()
+            }
+            var logoAttempt by androidx.compose.runtime.remember(item.id) { mutableIntStateOf(0) }
+            val logo = logoCandidates.getOrNull(logoAttempt)
             if (logo != null) {
                 Artwork(
                     logo,
@@ -373,6 +390,10 @@ private fun HeroPage(
                     heroTitle(item),
                     contentScale = ContentScale.Fit,
                     background = Color.Transparent,
+                    onError = {
+                        if (logoAttempt + 1 < logoCandidates.size) logoAttempt++
+                        else logoAttempt = logoCandidates.size
+                    },
                 )
             } else {
                 /**
