@@ -375,7 +375,7 @@ private fun DetailContent(
                     }
                 }
                 // 用户口径（2026-11-23）：先「章节」后「演职人员」，和参考图顺序一致。
-                ChaptersSection(item, nav)
+                ChaptersSection(item, data.seriesItem, nav)
                 /**
                  * 用户口径（2026-11-27）**季卡区搬到「演职人员」上方**。
                  *
@@ -499,6 +499,7 @@ private fun DetailContent(
  */
 private fun androidx.compose.foundation.lazy.LazyListScope.ChaptersSection(
     item: Item,
+    seriesItem: Item?,
     nav: AppNav,
 ) {
     /**
@@ -526,6 +527,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.ChaptersSection(
                     ChapterCard(
                         chapter = chapter,
                         item = item,
+                        seriesItem = seriesItem,
                         onPlay = {
                             /**
                              * 点击章节 = 从该时间点起播。
@@ -550,7 +552,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.ChaptersSection(
  * （浅色底 + 书本/章节图标），保证一排卡片高度一致、不留空洞。
  */
 @Composable
-private fun ChapterCard(chapter: Chapter, item: Item, onPlay: () -> Unit) {
+private fun ChapterCard(chapter: Chapter, item: Item, seriesItem: Item?, onPlay: () -> Unit) {
     /**
      * 用户口径（2026-11-23）**章节缩略图不能是纯黑**。
      *
@@ -582,8 +584,9 @@ private fun ChapterCard(chapter: Chapter, item: Item, onPlay: () -> Unit) {
      */
     val thumb: String? = when {
         hasOwnImage -> urls.chapter(item, chapter, 480)
-        // 用户口径（2026-11-24）：只用系列级封面（父级 Thumb → 父级 Backdrop → 系列海报）
-        else -> urls.seriesCover(item, 480)
+        // Reuse data.seriesItem (same source as DetailHeader) so landscape cover resolves
+        // reliably: Thumb → Backdrop → Primary poster, falling back to seriesCover(item).
+        else -> seriesItem?.let { urls.landscape(it, 480) } ?: urls.seriesCover(item, 480)
     }
     Column(
         Modifier
