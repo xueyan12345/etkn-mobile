@@ -54,6 +54,18 @@ object MadreelJump {
         val mt = jsQuote(mediaType)
         return """
 (function(){
+  /**
+   * 只跑一次，且**跨页面记住**（2027-01-02 第二次修）：
+   * ① Kotlin 侧原来用 AtomicBoolean 一次性注入 —— 但 WebView 在 loadUrl 之前
+   *    会为 about:blank 触发一次 onPageFinished，那个标记被提前消费，
+   *    真正的首页加载完不再注入 → 表现就是「点了 MADREEL 停在网站首页」。
+   * ② 现在 Kotlin 每次 onPageFinished 都注入，由脚本自己判重：
+   *    sessionStorage 在同源页面之间保留，跳到 /r/xxx 后新页面不会再来一轮。
+   */
+  try {
+    if (sessionStorage.getItem('etknMadreelJump')) return;
+    sessionStorage.setItem('etknMadreelJump', '1');
+  } catch (e) {}
   if (window.__etknMadreelJump) return;
   window.__etknMadreelJump = true;
   var TITLE = $q;

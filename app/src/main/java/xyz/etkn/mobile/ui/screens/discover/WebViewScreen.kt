@@ -115,8 +115,6 @@ fun MadreelWebScreen(
     jumpMediaType: String = "",
     onClose: () -> Unit,
 ) {
-    /** 2027-01-02：注入脚本只跑一次（页面跳走后再 onPageFinished 不重复注入）。 */
-    val injectOnce = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     /** 有 MADREEL 跳转目标就现拼脚本（短参数 → JS，不放路由里）。 */
     val jumpJs = remember(jumpTitle, jumpTmdbId, jumpMediaType) {
         if (jumpTitle.isNotBlank()) {
@@ -608,14 +606,19 @@ fun MadreelWebScreen(
                                 view?.evaluateJavascript(LinkSniffer.scannerJs(), null)
                                 /**
                                  * 2027-01-02 **MADREEL 资源页直达**：页面加载完成后注入
-                                 * 签名搜索脚本（见 [MadreelJump]），只注入一次 ——
-                                 * 命中后脚本自己 `location.href = detail_url`，
-                                 * 新页面 onPageFinished 时不再重复注入。
+                                 * 签名搜索脚本（见 [MadreelJump]）。
+                                 *
+                                 * **不能只注入一次**（第二次修）：WebView 在 loadUrl
+                                 * 之前会对 about:blank 回调一次 onPageFinished，
+                                 * 用 AtomicBoolean 的话那次就把机会用掉了，真正的首页
+                                 * 加载完不再注入 → 表现「点了 MADREEL 停在网站首页」。
+                                 * 现在每次都注入，由脚本内的 sessionStorage 自己判重
+                                 * （同源页面间保留，跳到 /r/xxx 后新页面不会再来一轮）。
                                  */
                                 val jumpScript = jumpJs
-                                if (jumpScript.isNotBlank() && injectOnce.compareAndSet(false, true)) {
+                                if (jumpScript.isNotBlank() && u != null && u.startsWith("http")) {
                                     view?.evaluateJavascript(jumpScript, null)
-                                    AppLog.i("ETKN-Jump", "inject madreel jump script (${jumpScript.length} chars)")
+                                    AppLog.i("ETKN-Jump", "inject madreel jump script url=$u (${jumpScript.length} chars)")
                                 }
                                 /**
                                  * 2026-12-14 全程日志（用户要求「一条 ETKN-Jump 都没有」要能查）：
