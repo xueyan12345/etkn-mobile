@@ -110,8 +110,21 @@ import xyz.etkn.mobile.data.diagnostics.AppLog
 fun MadreelWebScreen(
     title: String,
     url: String,
+    jumpTitle: String = "",
+    jumpTmdbId: Int = 0,
+    jumpMediaType: String = "",
     onClose: () -> Unit,
 ) {
+    /** 2027-01-02：注入脚本只跑一次（页面跳走后再 onPageFinished 不重复注入）。 */
+    val injectOnce = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    /** 有 MADREEL 跳转目标就现拼脚本（短参数 → JS，不放路由里）。 */
+    val jumpJs = remember(jumpTitle, jumpTmdbId, jumpMediaType) {
+        if (jumpTitle.isNotBlank()) {
+            runCatching {
+                xyz.etkn.mobile.webview.MadreelJump.script(jumpTitle, jumpTmdbId, jumpMediaType)
+            }.getOrDefault("")
+        } else ""
+    }
     val context = LocalContext.current
     /** ★ 不能叫 settings：`WebView.settings`（WebSettings）会遮蔽同名外层变量。 */
     val appSettings by context.graph.settings.flow.collectAsStateWithLifecycle(initialValue = Settings())
@@ -593,6 +606,17 @@ fun MadreelWebScreen(
                                  */
                                 u?.let { intake(it) }
                                 view?.evaluateJavascript(LinkSniffer.scannerJs(), null)
+                                /**
+                                 * 2027-01-02 **MADREEL 资源页直达**：页面加载完成后注入
+                                 * 签名搜索脚本（见 [MadreelJump]），只注入一次 ——
+                                 * 命中后脚本自己 `location.href = detail_url`，
+                                 * 新页面 onPageFinished 时不再重复注入。
+                                 */
+                                val jumpScript = jumpJs
+                                if (jumpScript.isNotBlank() && injectOnce.compareAndSet(false, true)) {
+                                    view?.evaluateJavascript(jumpScript, null)
+                                    AppLog.i("ETKN-Jump", "inject madreel jump script (${jumpScript.length} chars)")
+                                }
                                 /**
                                  * 2026-12-14 全程日志（用户要求「一条 ETKN-Jump 都没有」要能查）：
                                  * 页面加载完成时记下真实地址，便于确认是否真的打开了 `/r/{key}`。

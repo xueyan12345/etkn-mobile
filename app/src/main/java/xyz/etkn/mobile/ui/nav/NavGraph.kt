@@ -119,7 +119,14 @@ internal fun AppNavHost(controller: NavHostController, tabs: List<TopLevel>, pag
                  * 都要真正退出这一页（原来只调 onBackPressed，嵌套导航下可能被吞）。
                  */
                 val nav = LocalNav.current
-                MadreelWebScreen(route.title, route.url, onClose = { nav.back() })
+                MadreelWebScreen(
+                    route.title,
+                    route.url,
+                    jumpTitle = route.jumpTitle,
+                    jumpTmdbId = route.jumpTmdbId,
+                    jumpMediaType = route.jumpMediaType,
+                    onClose = { nav.back() },
+                )
             }
             page<SettingsRoute> { entry ->
                 val page = entry.toRoute<SettingsRoute>().page

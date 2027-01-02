@@ -65,13 +65,20 @@ import androidx.compose.ui.unit.dp
 /**
  * 2026-12-14 内置浏览器路由。
  *
- * **不再带检索参数**：MADREEL 的资源页地址是
- * `/r/{tmdbId+mediaType 的 XOR-base64}`，客户端能直接算出来（见 [MadreelKey]），
- * 不需要进站后再搜索、再模拟点击（那条路依赖动态 DOM，一改版就断）。
+ * **2027-01-02 改**：站点把 `/r/{key}` 的 key 换成服务端下发的随机串了，
+ * 客户端算不出来（旧 XOR 算法现在返「资源地址无效」）。
+ * 所以改成：打开站点首页后注入一段 JS，走 v2 浏览器签名调 `/tmdb/search`
+ * 拿到 `detail_url` 再跳（见 [xyz.etkn.mobile.webview.MadreelJump]）。
+ *
+ * 路由里只放短参数（标题/TMDB ID/类型），JS 在页面里现拼 ——
+ * 别把 3KB 的脚本塞进导航 route。
  */
 @Serializable data class WebViewRoute(
     val title: String,
     val url: String,
+    val jumpTitle: String = "",
+    val jumpTmdbId: Int = 0,
+    val jumpMediaType: String = "",
 )
 
 /**
