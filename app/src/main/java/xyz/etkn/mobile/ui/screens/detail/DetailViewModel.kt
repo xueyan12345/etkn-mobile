@@ -44,6 +44,7 @@ data class DetailData(
     /** TMDb collections a movie belongs to. */
     val collections: List<Item> = emptyList(),
     val selectedSource: Int = 0,
+    val isHomeVideoSeries: Boolean = false,
 )
 
 /**
@@ -148,6 +149,22 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
     /** 同剧切换时「相似推荐 / 所属合集」也不变，一并缓存（#21）。 */
     private var cacheSimilar: List<Item> = emptyList()
     private var cacheCollections: List<Item> = emptyList()
+
+    /** 家庭视频库 id 集合（懒缓存），用于「系列式 homevideos 的季卡用系列竖版海报」判断。 */
+    private var homeVideoLibraryIds: Set<String>? = null
+
+    private suspend fun isHomeVideoSeries(seriesHost: Item?, seasons: List<Item>): Boolean {
+        if (seriesHost == null || seasons.isEmpty()) return false
+        if (seriesHost.collectionType == "homevideos") return true
+        val parentId = seriesHost.parentId ?: return false
+        val ids = homeVideoLibraryIds ?: runCatching {
+            api.libraries()
+                .filter { it.collectionType == "homevideos" }
+                .map { it.id }
+                .toSet()
+        }.getOrNull()?.also { homeVideoLibraryIds = it } ?: return false
+        return parentId in ids
+    }
 
     /**
      * 取选集列表里已经加载好的那一集（用于"秒切"）。
@@ -365,6 +382,7 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                 seriesItem = resolvedSeries,
                 similar = similar,
                 collections = collections,
+                isHomeVideoSeries = isHomeVideoSeries(resolvedSeries ?: resolved.takeIf { it.isSeries }, seasons),
             )
         }
     }.getOrNull()
@@ -619,11 +637,15 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                         }
                     } else null
                     val full = detailed?.await()
+                    val finalSeasons = if (seasons != null) {
+                        seasons.await().also { cacheSeasons = it; cachedSeriesId = seriesId }
+                    } else cachedSeasons
+                    val finalSeriesItem = if (seriesItem != null) {
+                        seriesItem.await().also { cacheSeriesItem = it }
+                    } else cachedSeriesItem
                     DetailData(
                         item = if (full != null) base.copy(mediaSources = full.mediaSources, chapters = full.chapters.ifEmpty { base.chapters }) else base,
-                        seasons = if (seasons != null) {
-                            seasons.await().also { cacheSeasons = it; cachedSeriesId = seriesId }
-                        } else cachedSeasons,
+                        seasons = finalSeasons,
                         target = target?.await(),
                         similar = if (similar != null) {
                             similar.await().also { cacheSimilar = it }
@@ -632,9 +654,8 @@ class DetailViewModel(private val graph: AppGraph, routeId: String) : ViewModel(
                             collections.await().also { cacheCollections = it }
                         } else cacheCollections,
                         /** 剧集那条数据：单集页头部大图/艺术字用它，切集时保持不变。 */
-                        seriesItem = if (seriesItem != null) {
-                            seriesItem.await().also { cacheSeriesItem = it }
-                        } else cachedSeriesItem,
+                        seriesItem = finalSeriesItem,
+                        isHomeVideoSeries = isHomeVideoSeries(finalSeriesItem ?: base.takeIf { it.isSeries }, finalSeasons),
                     )
                 }
                 // A newer episode was picked while this one loaded.

@@ -405,6 +405,8 @@ private fun DetailContent(
                                 items(data.seasons, key = { it.id }) { season ->
                                     SeasonCard(
                                         season = season,
+                                        seriesItem = data.seriesItem ?: data.item.takeIf { it.isSeries },
+                                        forceSeriesPoster = data.isHomeVideoSeries,
                                         selected = season.id == episodes.seasonId,
                                         onClick = { seriesId?.let { vm.selectSeason(it, season.id) } },
                                     )
@@ -3075,6 +3077,8 @@ internal fun formatRuntime(ms: Long): String? {
 @Composable
 private fun SeasonCard(
     season: Item,
+    seriesItem: Item?,
+    forceSeriesPoster: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -3112,8 +3116,13 @@ private fun SeasonCard(
                     else Modifier,
                 ),
         ) {
+            val posterUrl = if (forceSeriesPoster && seriesItem != null) {
+                urls.poster(seriesItem, width.px()) ?: urls.poster(season, width.px())
+            } else {
+                urls.poster(season, width.px())
+            }
             Artwork(
-                urls.poster(season, width.px()),
+                posterUrl,
                 Modifier.fillMaxSize(),
                 season.name,
                 placeholder = Icons.Rounded.Tv,
